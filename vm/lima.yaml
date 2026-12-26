@@ -1,5 +1,10 @@
 minimumLimaVersion: 2.3.2
 vmType: vz
+# Full Linux graphics (queue item 10): the VZ virtio-gpu scanout gives the
+# guest a DRM device and opens a lima window on the mac; headless fallback
+# and the investigation are in docs/de.md.
+video:
+  display: vz
 arch: aarch64
 cpus: 2
 memory: 2GiB
