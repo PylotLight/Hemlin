@@ -104,6 +104,8 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         if (!strcmp(tool, "lsblk")) return fixture(argc, argv);
         record(tool, argc, argv);
+        if (!strcmp(tool, "userdel") && getenv("TEST_USERDEL_EXIT"))
+            return atoi(getenv("TEST_USERDEL_EXIT"));
         if (!strcmp(tool, "losetup")) {
             for (int i = 1; i < argc; i++)
                 if (!strcmp(argv[i], "--show") || !strcmp(argv[i], "-s")) {
@@ -172,7 +174,10 @@ int main(int argc, char **argv) {
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"9x\"}", "400", "invalid user name");
     check("DELETE /api/users/ghost HTTP/1.1\r\n\r\n", "404", "unknown user");
     check("DELETE /api/users/Alice HTTP/1.1\r\n\r\n", "400", "invalid user name");
+    setenv("TEST_USERDEL_EXIT", "12", 1);
+    check("DELETE /api/users/alice HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"error\"");
     check("DELETE /api/users/bob HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    unsetenv("TEST_USERDEL_EXIT");
     assert(strstr(read_log(), "userdel -r bob\n"));
     check(USERS_GET, "200 OK", "{\"users\":[{\"name\":\"alice\",\"uid\":1001");
     check("DELETE /api/users/alice HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");

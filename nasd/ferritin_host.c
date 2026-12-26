@@ -642,6 +642,7 @@ typedef struct {
     char home[256];
     char shell[64];
     bool found;
+    bool complete;
 } PasswdFact;
 
 static PasswdFact passwd_lookup(const char *name) {
@@ -670,6 +671,7 @@ static PasswdFact passwd_lookup(const char *name) {
             break;
         }
     }
+    f.complete = feof(p) && !ferror(p);
     fclose(p);
     size_t n = strlen(f.shell);
     while (n && (f.shell[n - 1] == '\n' || f.shell[n - 1] == '\r')) f.shell[--n] = 0;
@@ -1125,6 +1127,12 @@ static void route_user_remove(Resp *r, const char *name) {
     int code = -1;
     char *out = argv_capture(argv, &code);
     bool ok = out != NULL && code == 0;
+    /* shadow-utils: account absent (6) or home cleanup failed (12).
+     * Keep the diagnostic, but avoid recreating a deleted account. */
+    if (out && (code == 6 || code == 12)) {
+        PasswdFact after = passwd_lookup(name);
+        ok = after.complete && !after.found;
+    }
     if (ok) {
         char *saved = STATE.user[idx];
         for (int i = idx; i < STATE.n_users - 1; i++) STATE.user[i] = STATE.user[i + 1];
