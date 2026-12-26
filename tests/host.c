@@ -308,6 +308,21 @@ int main(int argc, char **argv) {
     assert(!strstr(state, "mnt/data0/data *(rw"));
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
+    /* onboarding: derived from state, drives the first boot */
+    const char *onb = "GET /api/onboarding HTTP/1.1\r\n\r\n";
+    check(onb, "200 OK", "\"complete\":false");
+    check(onb, "200 OK", "\"next\":\"user\"");
+    check(onb, "200 OK", "{\"name\":\"user\",\"done\":false");
+    check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"ferrit\"}", "200 OK", "\"state\":\"done\"");
+    check(onb, "200 OK", "\"next\":\"disk\"");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "\"state\":\"done\"");
+    check(onb, "200 OK", "\"next\":\"share\"");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}",
+          "200 OK", "\"state\":\"done\"");
+    check(onb, "200 OK", "\"complete\":true");
+    check(onb, "200 OK", "\"next\":null");
+
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
@@ -326,6 +341,10 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/exports", dir);
+    rmdir(path);
+    snprintf(path, sizeof(path), "%s/mnt/data0/data", dir);
+    rmdir(path);
+    snprintf(path, sizeof(path), "%s/mnt/data0", dir);
     rmdir(path);
     snprintf(path, sizeof(path), "%s/mnt", dir);
     rmdir(path);

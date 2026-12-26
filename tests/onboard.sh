@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# First-boot onboarding, end to end: the real Blood daemon over HTTP with
+# synthetic loop-file disks. This is the sequence the portal banner and
+# `bash scripts/vm.sh onboard` drive: user -> data disk -> share -> done.
+# Every write verb is a stand-in that records its argv array, so the script
+# proves what the allowlist executed, not just what answered.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+pid=
+cleanup() {
+  if [[ -n $pid ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+(cd nasd && blood build --release -o ../bin/ferritin-nasd-native)
+cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
+for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs; do
+  ln -s lsblk "$tmp/$tool"
+done
+mkdir -p "$tmp/state" "$tmp/dev"
+touch "$tmp/dev/loop9"
+printf 'root:x:0:0:root:/root:/bin/sh\n' > "$tmp/passwd"
+printf '/dev/sda1 / ext4 rw 0 0\n' > "$tmp/mounts"
+
+unset FERRITIN_CONTAINER FERRITIN_WEB
+export FERRITIN_STATE="$tmp/state"
+export FERRITIN_PASSWD="$tmp/passwd"
+export FERRITIN_MOUNTS="$tmp/mounts"
+export FERRITIN_DEVS="$tmp"
+export FERRITIN_FIXTURE_LOG="$tmp/log"
+export FIXTURE=ok
+
+url=http://127.0.0.1:8199
+request() { curl -q --noproxy '*' -sS --max-time 5 "$@"; }
+post() { request -f -X POST -H 'content-type: application/json' -d "$2" "$url$1"; }
+
+PATH="$tmp" bin/ferritin-nasd-native &
+pid=$!
+for attempt in {1..20}; do
+  kill -0 "$pid"
+  request -f "$url/api/health" >/dev/null 2>&1 && break
+  sleep 0.1
+done
+
+request -f "$url/api/health" | grep -F '"name":"ferritin"'
+
+# step 1 — onboarding points at the first user
+request -f "$url/api/onboarding" | grep -F '"complete":false' | grep -F '"next":"user"'
+request -f "$url/api/onboarding" | grep -F '{"name":"user","done":false'
+
+# step 2 — create the first user
+post /api/users '{"name":"admin"}' | grep -F '"state":"done"'
+grep -F 'useradd -m admin' "$tmp/log" >/dev/null
+request -f "$url/api/onboarding" | grep -F '"next":"disk"'
+request -f "$url/api/users" | grep -F '"name":"admin","exists":false'
+
+# step 3 — create, format and mount a data disk
+post /api/disks '{"name":"data0","size_mb":64}' | grep -F '"state":"done"'
+for recorded in \
+  'truncate -s 67108864' \
+  'losetup --find --show' \
+  'mkfs.ext4 -q /dev/loop9' \
+  'mount /dev/loop9'; do
+  grep -F "$recorded" "$tmp/log" >/dev/null
+done
+# The kernel records the mount in the (synthetic) mount table.
+echo "/dev/loop9 $tmp/state/mnt/data0 ext4 rw 0 0" >> "$tmp/mounts"
+request -f "$url/api/disks" | grep -F '"name":"data0"' | grep -F '"mounted":true'
+request -f "$url/api/onboarding" | grep -F '"next":"share"'
+
+# step 4 — export a share on the disk
+post /api/shares '{"name":"data","disk":"data0"}' | grep -F '"state":"done"'
+grep -F 'exportfs -r' "$tmp/log" >/dev/null
+grep -F 'mnt/data0/data *(rw,sync,no_subtree_check)' "$tmp/state/exports/ferritin.exports"
+request -f "$url/api/onboarding" | grep -F '"complete":true' | grep -F '"next":null'
+
+# step 5 — the portal's views agree, and the job ring shows the sequence
+request -f "$url/api/users" | grep -F '"name":"admin"'
+request -f "$url/api/disks" | grep -F '"name":"data0"' | grep -F '"mounted":true'
+request -f "$url/api/shares" | grep -F '"name":"data","disk":"data0"'
+request -f "$url/api/jobs" | grep -F '"verb":"user-add"'
+request -f "$url/api/jobs" | grep -F '"verb":"disk-create"'
+request -f "$url/api/jobs" | grep -F '"verb":"share-add"'
+
+echo "Onboarding sequence passed: user -> disk -> share -> complete"

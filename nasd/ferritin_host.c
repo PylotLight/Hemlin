@@ -1595,6 +1595,36 @@ static void route_share_remove(Resp *r, const char *name) {
 }
 
 /* ------------------------------------------------------------------ */
+/* onboarding — the first-boot sequence, derived from state            */
+/* ------------------------------------------------------------------ */
+
+/* No writes here: onboarding is a view of the same state the users, disks
+ * and shares routes mutate. The portal and the CLI script the steps in
+ * this order; each step is done when its state exists. */
+static void route_onboarding(Resp *r) {
+    bool user_done = STATE.n_users > 0;
+    bool disk_done = STATE.n_disks > 0;
+    bool share_done = STATE.n_shares > 0;
+    jb_add(&r->body, "{\"complete\":%s,\"next\":",
+           (user_done && disk_done && share_done) ? "true" : "false");
+    if (!user_done) jb_str(&r->body, "user");
+    else if (!disk_done) jb_str(&r->body, "disk");
+    else if (!share_done) jb_str(&r->body, "share");
+    else jb_add(&r->body, "null");
+    jb_add(&r->body, ",\"steps\":[");
+    jb_add(&r->body, "{\"name\":\"user\",\"done\":%s,\"detail\":",
+           user_done ? "true" : "false");
+    jb_str(&r->body, user_done ? "a managed user exists" : "create the first user");
+    jb_add(&r->body, "},{\"name\":\"disk\",\"done\":%s,\"detail\":",
+           disk_done ? "true" : "false");
+    jb_str(&r->body, disk_done ? "a data disk is mounted" : "create a data disk");
+    jb_add(&r->body, "},{\"name\":\"share\",\"done\":%s,\"detail\":",
+           share_done ? "true" : "false");
+    jb_str(&r->body, share_done ? "a share is exported" : "export a share");
+    jb_add(&r->body, "]}");
+}
+
+/* ------------------------------------------------------------------ */
 /* server loop                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -1682,6 +1712,8 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_share_add(&r, body);
     } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/shares/", 12) == 0) {
         route_share_remove(&r, path + 12);
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/onboarding") == 0) {
+        route_onboarding(&r);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/") == 0 && WEB_HTML) {
         r.ctype = "text/html; charset=utf-8";
         jb_ensure(&r.body, strlen(WEB_HTML) + 1);
