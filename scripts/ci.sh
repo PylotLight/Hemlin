@@ -116,6 +116,11 @@ if want host-c; then
   fi
 fi
 
+# Portal file contract (docs/ui-plan.md) — static greps, no daemon needed.
+if want portal; then
+  run portal bash tests/portal.sh
+fi
+
 # Blood packages: test, lint and a release build of each manifest.
 # bin/ferritin-nasd stays the Linux ARM64 artifact (scripts/build.sh);
 # the host build goes to bin/ferritin-nasd-native like test-native.sh.

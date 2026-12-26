@@ -5,166 +5,474 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ferritin — Blood NAS</title>
 <style>
-  :root {
-    --bg: #14100e; --panel: #1e1815; --panel2: #241d19;
-    --ink: #f0e6df; --dim: #a8968a; --line: #3a2e27;
-    --accent: #d4553f; --accent2: #e8a33d; --ok: #7fb069; --err: #c9605a;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  header {
-    padding: 18px 22px; border-bottom: 1px solid var(--line);
-    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
-  }
-  header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
-  header h1 b { color: var(--accent); }
-  header .sub { color: var(--dim); font-size: 12px; }
-  header .sp { flex: 1; }
-  .pill {
-    border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px;
-    font-size: 11px; color: var(--dim);
-  }
-  .pill.ok { color: var(--ok); border-color: var(--ok); }
-  .pill.next { color: var(--accent2); border-color: var(--accent2); }
-  main { padding: 18px 22px; display: grid; gap: 18px;
-         grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-  section {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; padding: 14px 16px;
-  }
-  section h2 {
-    margin: 0 0 10px; font-size: 12px; letter-spacing: 1.2px;
-    text-transform: uppercase; color: var(--dim);
-  }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th { text-align: left; color: var(--dim); font-weight: normal;
-       padding: 4px 8px; border-bottom: 1px solid var(--line); }
-  td { padding: 4px 8px; border-bottom: 1px solid #2a221d; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 12.5px; }
-  .kv dt { color: var(--dim); }
-  .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
-  button {
-    background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
-    border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12px;
-    cursor: pointer;
-  }
-  button:hover { border-color: var(--accent); }
-  input, select {
-    background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
-    border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px;
-    min-width: 140px;
-  }
-  input:focus, select:focus { outline: none; border-color: var(--accent); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-  .jobs { max-height: 260px; overflow: auto; }
-  .state-done { color: var(--ok); }
-  .state-error { color: var(--err); }
-  .state-running { color: var(--accent2); }
-  pre.out {
-    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
-    padding: 10px; font-size: 11.5px; overflow: auto; max-height: 220px;
-    white-space: pre-wrap; margin: 8px 0 0;
-  }
-  footer { padding: 10px 22px 22px; color: var(--dim); font-size: 11px; }
-  .warn { color: var(--accent2); }
+/* ------------------------------------------------------------------ */
+/* Design tokens — fishkit_ui FishPalette (dark) + glass geometry,     */
+/* ported from Surffish's native Blood UI per docs/ui-plan.md.        */
+/* One material per surface, whisper translucency, borderless pills.   */
+/* ------------------------------------------------------------------ */
+:root {
+  /* ink ladder (tokens.blood Dark) */
+  --text:   rgba(244, 248, 252, 0.96);
+  --muted:  rgba(212, 220, 230, 0.78);
+  --subtle: rgba(180, 192, 206, 0.58);
+  /* tones */
+  --accent:     #7ee8da;
+  --accent-ink: #06281f;
+  --accent-bg:  rgba(126, 232, 218, 0.10);
+  --danger:     #f87171;
+  --danger-bg:  rgba(248, 113, 113, 0.12);
+  --warn:       #fbbf24;
+  --warn-bg:    rgba(251, 191, 36, 0.12);
+  /* interaction tints — whisper thin, no strokes on controls at rest */
+  --hover-bg:    rgba(255, 255, 255, 0.05);
+  --press-bg:    rgba(255, 255, 255, 0.09);
+  --selected-bg: rgba(255, 255, 255, 0.07);
+  --hairline:    rgba(255, 255, 255, 0.08);
+  /* the material: one translucent treatment for every surface */
+  --panel:      rgba(255, 255, 255, 0.035);
+  --panel-top:  rgba(255, 255, 255, 0.055);
+  --well:       rgba(0, 0, 0, 0.22);
+  --scrim:      rgba(10, 14, 19, 0.55);
+  /* geometry (chrome.blood / components.blood) */
+  --r-panel: 16px;   /* window glass radius */
+  --r-card:  14px;
+  --r-ctl:   8px;    /* pill buttons, fields, rows */
+  --row-h:   32px;
+  --rail-w:  84px;
+  --top-h:   52px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  color: var(--text);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  /* the backdrop the glass sits on: deep neutral + faint ferritin/rust glows */
+  background:
+    radial-gradient(1100px 700px at 88% -12%, rgba(126, 232, 218, 0.07), transparent 60%),
+    radial-gradient(900px 650px at -8% 112%, rgba(212, 85, 63, 0.07), transparent 55%),
+    linear-gradient(160deg, #0d1116 0%, #0a0d11 55%, #0c1015 100%);
+  background-attachment: fixed;
+}
+::selection { background: rgba(126, 232, 218, 0.25); }
+
+/* ------------------------------------------------------------------ */
+/* topbar — 52 px glass band, hairline below (Surffish toolbar)       */
+/* ------------------------------------------------------------------ */
+.topbar {
+  position: fixed; inset: 0 0 auto 0; height: var(--top-h); z-index: 20;
+  display: flex; align-items: center; gap: 12px; padding: 0 18px;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid var(--hairline);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: 0.2px; }
+.brand h1 b { color: var(--accent); font-weight: 700; }
+.brand .tag { color: var(--subtle); font-size: 11.5px; }
+.spacer { flex: 1; }
+.pillmeta {
+  border: 1px solid var(--hairline); border-radius: 999px;
+  padding: 3px 11px; font-size: 11px; color: var(--muted);
+  background: var(--panel); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pillmeta.ok { color: var(--accent); border-color: rgba(126, 232, 218, 0.35); }
+.pillmeta.bad { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+
+/* ------------------------------------------------------------------ */
+/* rail — icon tiles + labels (rail_icon_tile geometry)                */
+/* ------------------------------------------------------------------ */
+.rail {
+  position: fixed; top: var(--top-h); bottom: 0; left: 0; width: var(--rail-w);
+  z-index: 10; display: flex; flex-direction: column; gap: 6px;
+  padding: 14px 10px; overflow-y: auto;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-right: 1px solid var(--hairline);
+}
+.rail button {
+  appearance: none; border: 0; background: transparent; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 8px 2px 7px; border-radius: 12px; color: var(--muted);
+  font: inherit; transition: background 0.16s ease, color 0.16s ease;
+}
+.rail button:hover { background: var(--hover-bg); color: var(--text); }
+.rail button:active { background: var(--press-bg); }
+.rail button.on { background: var(--selected-bg); color: var(--accent); }
+.rail button.on .tile { border-color: rgba(126, 232, 218, 0.4); }
+.rail .tile {
+  width: 36px; height: 36px; border-radius: 10px;  /* 34pt tile, r≈9–10 */
+  display: grid; place-items: center;
+  border: 1px solid var(--hairline); background: var(--panel);
+}
+.rail .lbl { font-size: 10px; letter-spacing: 0.02em; }
+.rail button:focus-visible, .pill:focus-visible, .field:focus-visible {
+  outline: 2px solid rgba(126, 232, 218, 0.6); outline-offset: 1px;
+}
+.rail .foot { margin-top: auto; color: var(--subtle); font-size: 9.5px; text-align: center; }
+
+/* ------------------------------------------------------------------ */
+/* stage + screens                                                     */
+/* ------------------------------------------------------------------ */
+.stage {
+  margin-left: var(--rail-w); padding: calc(var(--top-h) + 22px) 26px 40px;
+  display: flex; justify-content: center;
+}
+.screen { display: none; width: 100%; max-width: 1020px; }
+.screen.on { display: block; animation: fadein 0.18s ease; }
+@keyframes fadein { from { opacity: 0; transform: translateY(3px); } }
+
+.title { font-size: 18px; font-weight: 600; margin: 0 0 2px; letter-spacing: 0.1px; }  /* title_label */
+.subtitle { color: var(--subtle); font-size: 12px; margin: 0 0 18px; }                   /* body_label */
+.section-label {
+  font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.09em; color: var(--subtle); margin: 0 0 8px;
+}
+.hairline { height: 1px; background: var(--hairline); border: 0; margin: 14px 0; }
+
+/* the material — one treatment for every card (no per-panel seams) */
+.card {
+  background: linear-gradient(180deg, var(--panel-top), var(--panel));
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  border: 1px solid var(--hairline); border-radius: var(--r-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  padding: 14px 16px; margin-bottom: 18px;
+}
+.cardhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cardhead .section-label { margin: 0; }
+.cardhead .spacer { flex: 1; }
+
+/* ------------------------------------------------------------------ */
+/* controls — borderless pills + glass fields                          */
+/* ------------------------------------------------------------------ */
+.pill {
+  appearance: none; border: 1px solid transparent; cursor: pointer;
+  height: 32px; padding: 0 14px; border-radius: 999px;
+  font: inherit; font-size: 12.5px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 7px;
+  background: var(--hover-bg); color: var(--text);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+  white-space: nowrap;
+}
+.pill:hover { background: var(--press-bg); }
+.pill:active { transform: scale(0.98); }
+.pill.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.pill.primary:hover { filter: brightness(1.06); background: var(--accent); }
+.pill.danger { background: var(--danger-bg); color: var(--danger); }
+.pill.danger:hover { background: rgba(248, 113, 113, 0.2); }
+.pill.ghost { background: transparent; color: var(--muted); }
+.pill.ghost:hover { background: var(--hover-bg); color: var(--text); }
+.pill.sm { height: 26px; padding: 0 11px; font-size: 11.5px; }
+.pill[disabled] { opacity: 0.45; cursor: default; }
+
+.field {
+  appearance: none; height: 32px; padding: 0 12px;
+  border-radius: var(--r-ctl); border: 1px solid var(--hairline);
+  background: var(--hover-bg); color: var(--text);
+  font: inherit; font-size: 12.5px; min-width: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.field::placeholder { color: var(--subtle); }
+.field:hover { background: var(--press-bg); }
+.field:focus { outline: none; border-color: rgba(126, 232, 218, 0.55); background: var(--press-bg); }
+select.field { padding-right: 26px; cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23b4c0ce' stroke-width='1.5' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat; background-position: right 10px center; }
+select.field option { background: #141a21; color: var(--text); }
+
+.rowform { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.hint { color: var(--subtle); font-size: 11.5px; }
+
+/* ------------------------------------------------------------------ */
+/* rows — list_row geometry: 32 px, r8, hairline, whisper hover       */
+/* ------------------------------------------------------------------ */
+.rows { display: flex; flex-direction: column; }
+.row {
+  min-height: var(--row-h); display: flex; align-items: center; gap: 10px;
+  padding: 4px 10px; border-radius: var(--r-ctl);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  transition: background 0.14s ease;
+}
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--hover-bg); }
+.row .badge {
+  width: 26px; height: 26px; border-radius: 7px;   /* monogram_badge: side × 0.28 */
+  display: grid; place-items: center; flex: none;
+  font-size: 12px; font-weight: 600;
+}
+.row .main { min-width: 0; flex: 1; }
+.row .name { font-size: 12.5px; font-weight: 500; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { font-size: 11px; color: var(--subtle);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.row .trail { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.row .acts { display: flex; gap: 6px; flex: none; }
+.empty { color: var(--subtle); font-size: 12px; padding: 10px; text-align: center; }
+
+/* chips — state + audit reasons */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  border-radius: 999px; padding: 2px 9px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em;
+  background: var(--hover-bg); color: var(--muted);
+}
+.chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.chip.ok { background: var(--accent-bg); color: var(--accent); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.danger { background: var(--danger-bg); color: var(--danger); }
+.chip.mute { color: var(--subtle); }
+
+/* banners — status_banner: tinted rounded card, icon + title + sub */
+.banner {
+  display: flex; align-items: flex-start; gap: 11px;
+  border-radius: 12px; border: 1px solid var(--hairline);
+  padding: 12px 14px; margin-bottom: 16px;
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+}
+.banner .bicon {
+  width: 26px; height: 26px; border-radius: 8px; flex: none;
+  display: grid; place-items: center; font-size: 13px;
+  background: var(--hover-bg); color: var(--muted);
+}
+.banner .btitle { font-size: 13px; font-weight: 600; }
+.banner .bsub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.banner .bsteps { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.banner.accent { background: linear-gradient(180deg, rgba(126,232,218,0.10), rgba(126,232,218,0.05));
+  border-color: rgba(126, 232, 218, 0.3); }
+.banner.accent .bicon { background: var(--accent-bg); color: var(--accent); }
+.banner.accent .btitle { color: var(--accent); }
+.banner.warn { background: linear-gradient(180deg, rgba(251,191,36,0.10), rgba(251,191,36,0.04));
+  border-color: rgba(251, 191, 36, 0.3); }
+.banner.warn .bicon { background: var(--warn-bg); color: var(--warn); }
+.banner.warn .btitle { color: var(--warn); }
+
+/* ------------------------------------------------------------------ */
+/* data table (inventory) — glass grid                                */
+/* ------------------------------------------------------------------ */
+.grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.grid th {
+  text-align: left; padding: 6px 10px; color: var(--subtle); font-weight: 600;
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
+  border-bottom: 1px solid var(--hairline);
+}
+.grid td { padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  color: var(--muted); }
+.grid tr:last-child td { border-bottom: 0; }
+.grid tbody tr { transition: background 0.14s ease; }
+.grid tbody tr:hover { background: var(--hover-bg); }
+.grid td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.grid td.strong { color: var(--text); font-weight: 500; }
+
+/* kv facts (system) */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; font-size: 12.5px; }
+.kv dt { color: var(--subtle); }
+.kv dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* output well */
+.well {
+  background: var(--well); border: 1px solid var(--hairline); border-radius: 10px;
+  padding: 10px 12px; font: 11.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--muted); overflow: auto; max-height: 220px;
+  white-space: pre-wrap; margin: 10px 0 0; overflow-wrap: anywhere;
+}
+.well[hidden] { display: none; }
+
+footer {
+  margin-left: var(--rail-w); padding: 0 26px 26px;
+  color: var(--subtle); font-size: 11px;
+}
+footer .warn { color: var(--warn); }
+
+/* reduce transparency → opaque fills (DESIGN.md) */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .rail, .card, .banner { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar, .rail { background: #0c1015; }
+  .card { background: #151b22; }
+}
+
+/* narrow: rail becomes a horizontal strip under the topbar */
+@media (max-width: 720px) {
+  .rail { top: var(--top-h); bottom: auto; width: auto; right: 0;
+    flex-direction: row; padding: 8px 10px; border-right: 0;
+    border-bottom: 1px solid var(--hairline); overflow-x: auto; }
+  .rail .foot { display: none; }
+  .stage { margin-left: 0; padding-top: calc(var(--top-h) + 74px); }
+  footer { margin-left: 0; }
+}
 </style>
 </head>
 <body>
-<header>
-  <h1><b>Ferritin</b> · Blood NAS</h1>
-  <span class="sub">storage iron, kept in reserve</span>
-  <span class="sp"></span>
-  <span class="pill" id="health">…</span>
-  <span class="pill" id="clock"></span>
+
+<header class="topbar">
+  <div class="brand">
+    <h1><b>Ferritin</b> · Blood NAS</h1>
+    <span class="tag">storage iron, kept in reserve</span>
+  </div>
+  <span class="spacer"></span>
+  <span class="pillmeta" id="health">…</span>
+  <span class="pillmeta" id="clock"></span>
 </header>
 
-<main>
-  <section>
-    <h2>First boot</h2>
-    <div class="row" id="onboardsteps"><span class="pill">…</span></div>
-  </section>
+<nav class="rail" id="rail" aria-label="sections">
+  <button data-nav="overview" class="on" aria-label="Overview">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M12 3.8v2.6M12 17.6v2.6M3.8 12h2.6M17.6 12h2.6"/></svg></span>
+    <span class="lbl">Overview</span>
+  </button>
+  <button data-nav="inventory" aria-label="Inventory">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg></span>
+    <span class="lbl">Inventory</span>
+  </button>
+  <button data-nav="disks" aria-label="Disks">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6"/><path d="M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8"/></svg></span>
+    <span class="lbl">Disks</span>
+  </button>
+  <button data-nav="shares" aria-label="Shares">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3"/></svg></span>
+    <span class="lbl">Shares</span>
+  </button>
+  <button data-nav="users" aria-label="Users">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5"/></svg></span>
+    <span class="lbl">Users</span>
+  </button>
+  <button data-nav="jobs" aria-label="Jobs">
+    <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l5 5-5 5M11.5 17.5H20"/></svg></span>
+    <span class="lbl">Jobs</span>
+  </button>
+  <div class="foot">ferritin<br>nasd · hostd</div>
+</nav>
 
-  <section>
-    <h2>Disks</h2>
-    <table>
-      <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th><th>parent</th><th>read-only</th><th>blocked by</th></tr></thead>
-      <tbody id="disks"><tr><td colspan="8">loading…</td></tr></tbody>
-    </table>
-  </section>
+<main class="stage">
 
-  <section>
-    <h2>Data disks</h2>
-    <div class="row">
-      <input id="diskname" type="text" placeholder="disk name" spellcheck="false" autocomplete="off">
-      <input id="disksize" type="number" min="1" step="1" placeholder="size MB" style="min-width:80px">
-      <button id="diskadd">create loop disk</button>
+  <!-- ================= overview ================= -->
+  <section class="screen on" id="s-overview">
+    <h2 class="title">Overview</h2>
+    <p class="subtitle">onboarding state, system facts and health at a glance</p>
+    <div id="onboard"></div>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">System</span></div>
+      <dl class="kv" id="system"><dt>…</dt><dd></dd></dl>
     </div>
-    <table>
-      <thead><tr><th>name</th><th>size</th><th>loop</th><th>fs</th><th>mount</th><th>mounted</th><th></th></tr></thead>
-      <tbody id="datadisks"><tr><td colspan="7">loading…</td></tr></tbody>
-    </table>
-    <pre class="out" id="diskmsg" hidden></pre>
   </section>
 
-  <section>
-    <h2>Shares</h2>
-    <div class="row">
-      <input id="sharename" type="text" placeholder="share name" spellcheck="false" autocomplete="off">
-      <select id="sharedisk"></select>
-      <button id="shareadd">export share</button>
+  <!-- ================= inventory ================= -->
+  <section class="screen" id="s-inventory">
+    <h2 class="title">Inventory</h2>
+    <p class="subtitle">raw device facts from lsblk — audit reasons live on Disks; never infer a free disk from one mountpoint</p>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Devices</span></div>
+      <table class="grid">
+        <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th><th>parent</th><th>read-only</th></tr></thead>
+        <tbody id="disks"><tr><td colspan="7">loading…</td></tr></tbody>
+      </table>
     </div>
-    <table>
-      <thead><tr><th>name</th><th>disk</th><th>path</th><th></th></tr></thead>
-      <tbody id="shares"><tr><td colspan="4">loading…</td></tr></tbody>
-    </table>
-    <pre class="out" id="sharemsg" hidden></pre>
   </section>
 
-  <section>
-    <h2>Users</h2>
-    <div class="row">
-      <input id="username" type="text" placeholder="new user name" spellcheck="false" autocomplete="off">
-      <button id="useradd">create</button>
+  <!-- ================= disks ================= -->
+  <section class="screen" id="s-disks">
+    <h2 class="title">Disks</h2>
+    <p class="subtitle">loop-file data disks: candidates carry one primary reason each; creation runs truncate → losetup → mkfs → mount as a job</p>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Create data disk</span></div>
+      <div class="rowform">
+        <input class="field" id="diskname" type="text" placeholder="disk name (e.g. data1)" spellcheck="false" autocomplete="off" style="width:180px">
+        <input class="field" id="disksize" type="number" min="1" step="1" placeholder="size MiB" style="width:110px">
+        <button class="pill primary" id="diskadd">create</button>
+      </div>
+      <div class="well" id="diskmsg" hidden></div>
     </div>
-    <table>
-      <thead><tr><th>name</th><th>uid</th><th>home</th><th>shell</th><th>system</th><th></th></tr></thead>
-      <tbody id="users"><tr><td colspan="6">loading…</td></tr></tbody>
-    </table>
-    <pre class="out" id="usermsg" hidden></pre>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Managed disks</span></div>
+      <div class="rows" id="manageddisks"><div class="empty">loading…</div></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Candidates</span><span class="spacer"></span><span class="hint" id="candnote"></span></div>
+      <div class="rows" id="candidates"><div class="empty">loading…</div></div>
+      <div class="well" id="canderr" hidden></div>
+    </div>
   </section>
 
-  <section>
-    <h2>System</h2>
-    <dl class="kv" id="system"><dt>…</dt><dd></dd></dl>
+  <!-- ================= shares ================= -->
+  <section class="screen" id="s-shares">
+    <h2 class="title">Shares</h2>
+    <p class="subtitle">a share is a directory on a managed disk, exported via the exports fragment and reloaded with exportfs</p>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Create share</span></div>
+      <div class="rowform">
+        <input class="field" id="sharename" type="text" placeholder="share name (e.g. photos)" spellcheck="false" autocomplete="off" style="width:180px">
+        <select class="field" id="sharedisk" style="width:160px"></select>
+        <button class="pill primary" id="shareadd">export</button>
+      </div>
+      <div class="hint" id="sharehint" hidden>create a data disk first — a share needs a disk to live on</div>
+      <div class="well" id="sharemsg" hidden></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Exported shares</span></div>
+      <div class="rows" id="sharelist"><div class="empty">loading…</div></div>
+    </div>
   </section>
 
-  <section>
-    <h2>Jobs</h2>
-    <div class="row" id="verbrow"></div>
-    <div class="jobs">
-      <table>
+  <!-- ================= users ================= -->
+  <section class="screen" id="s-users">
+    <h2 class="title">Users</h2>
+    <p class="subtitle">desired state in state.json; useradd creates the account — drift (managed but not on the system) stays visible</p>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Create user</span></div>
+      <div class="rowform">
+        <input class="field" id="username" type="text" placeholder="new user name" spellcheck="false" autocomplete="off" style="width:180px">
+        <button class="pill primary" id="useradd">create</button>
+      </div>
+      <div class="well" id="usermsg" hidden></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Managed users</span></div>
+      <div class="rows" id="userlist"><div class="empty">loading…</div></div>
+    </div>
+  </section>
+
+  <!-- ================= jobs ================= -->
+  <section class="screen" id="s-jobs">
+    <h2 class="title">Jobs</h2>
+    <p class="subtitle">every write is a job against atomic state.json; verbs are argv-allowlisted in hostd</p>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Read-only verbs</span></div>
+      <div class="rowform" id="verbrow"></div>
+      <div class="well" id="lastout">last verb output appears here</div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><span class="section-label">Job history</span></div>
+      <table class="grid">
         <thead><tr><th>id</th><th>verb</th><th>state</th><th>ms</th></tr></thead>
         <tbody id="jobs"><tr><td colspan="4">none yet</td></tr></tbody>
       </table>
     </div>
-    <pre class="out" id="lastout">last verb output appears here</pre>
   </section>
+
 </main>
 
 <footer>
-  ferritin · nasd (Blood) + hostd (C) · verbs are argv-allowlisted in hostd ·
-  writes are jobs against atomic state.json · polls every 3s ·
-  <span class="warn">no TLS yet</span>
+  ferritin · nasd (Blood) + hostd (C) · writes are jobs against atomic state.json ·
+  design system: fishkit_ui tokens (<a href="#" style="color:inherit">docs/ui-plan.md</a>) ·
+  polls every 3s · <span class="warn">no TLS yet</span>
 </footer>
 
 <script>
+"use strict";
 const $ = (id) => document.getElementById(id);
 const VERBS = ["lsblk", "df", "uptime", "free", "meminfo", "zpool"];
 
+/* ---------------------------------------------------------------- */
+/* helpers                                                            */
+/* ---------------------------------------------------------------- */
 function human(n) {
   n = Number(n);
   if (!isFinite(n)) return String(n);
@@ -177,231 +485,348 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+/* deterministic badge hue — the kit's site_badge palette (components.blood) */
+const HUES = ["#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316", "#6366f1"];
+function fnv1a(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+function badge(name, label) {
+  const hue = HUES[fnv1a(name || "?") % HUES.length];
+  const ch = esc((label || name || "?").slice(0, 1).toUpperCase());
+  return `<span class="badge" style="background:${hue}26;color:${hue}">${ch}</span>`;
+}
+function chip(text, tone) { return `<span class="chip ${tone || "mute"}">${esc(text)}</span>`; }
 
 async function j(url, opt) {
   const r = await fetch(url, opt);
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error || r.statusText);
+  if (!r.ok) { const e = new Error(data.error || r.statusText); e.status = r.status; throw e; }
   return data;
 }
+const post = (url, body) => j(url, {
+  method: "POST", headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+const del = (url) => j(url, { method: "DELETE" });
 
+function say(el, text) { el.hidden = false; el.textContent = text; }
+function jobline(r) { return `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`; }
+
+/* ---------------------------------------------------------------- */
+/* state + routing                                                     */
+/* ---------------------------------------------------------------- */
+const S = { health: null, inv: null, sys: null, jobs: null,
+            users: null, disks: null, shares: null, onboard: null };
+let SCREEN = "overview";
+
+function go(name) {
+  SCREEN = name;
+  for (const b of document.querySelectorAll("#rail [data-nav]"))
+    b.classList.toggle("on", b.dataset.nav === name);
+  for (const s of document.querySelectorAll(".screen"))
+    s.classList.toggle("on", s.id === "s-" + name);
+  if (location.hash !== "#/" + name) history.replaceState(null, "", "#/" + name);
+  render();
+}
+function routeFromHash() {
+  const name = (location.hash.match(/^#\/(\w+)/) || [])[1];
+  const known = ["overview", "inventory", "disks", "shares", "users", "jobs"];
+  return known.includes(name) ? name : "overview";
+}
+
+/* ---------------------------------------------------------------- */
+/* render: overview                                                    */
+/* ---------------------------------------------------------------- */
+function onboardData() {
+  /* /api/onboarding when the daemon has it; otherwise derive the same
+   * three steps from the users/disks/shares counts (slice-4 adapt). */
+  if (S.onboard) return S.onboard;
+  const nu = S.users ? S.users.users.length : 0;
+  const nd = S.disks ? S.disks.disks.length : 0;
+  const ns = S.shares ? S.shares.shares.length : 0;
+  const steps = [
+    { name: "user", done: nu > 0, detail: nu > 0 ? "a managed user exists" : "create the first user" },
+    { name: "disk", done: nd > 0, detail: nd > 0 ? "a data disk is mounted" : "create a data disk" },
+    { name: "share", done: ns > 0, detail: ns > 0 ? "a share is exported" : "export a share" },
+  ];
+  const complete = steps.every((s) => s.done);
+  const next = (steps.find((s) => !s.done) || {}).name || null;
+  return { complete, next, steps };
+}
+
+function renderOnboard() {
+  const el = $("onboard");
+  const o = onboardData();
+  const chipsHtml = o.steps.map((s) =>
+    chip(s.name + (s.done ? " ✓" : ""), s.done ? "ok" : "mute")).join("");
+  if (o.complete) {
+    el.innerHTML =
+      `<div class="banner accent"><span class="bicon">✓</span><div>` +
+      `<div class="btitle">Onboarding complete</div>` +
+      `<div class="bsub">a managed user, a data disk and a share exist</div>` +
+      `<div class="bsteps">${chipsHtml}</div></div></div>`;
+  } else {
+    const step = o.steps.find((s) => !s.done);
+    el.innerHTML =
+      `<div class="banner warn"><span class="bicon">→</span><div>` +
+      `<div class="btitle">Next step: ${esc(step ? step.name : "onboard")}</div>` +
+      `<div class="bsub">${esc(step ? step.detail : "")} — open ${esc(step ? step.name : "")} in the rail</div>` +
+      `<div class="bsteps">${chipsHtml}</div></div></div>`;
+  }
+}
+
+function renderSystem() {
+  const el = $("system");
+  const s = S.sys;
+  if (!s) { el.innerHTML = `<dt>error</dt><dd></dd>`; return; }
+  el.innerHTML =
+    `<dt>host</dt><dd>${esc(s.host)}</dd>` +
+    `<dt>kernel</dt><dd>${esc(s.kernel)}</dd>` +
+    `<dt>mem</dt><dd>${human(s.mem_avail)} / ${human(s.mem_total)} avail</dd>` +
+    `<dt>uptime</dt><dd>${(s.uptime_s / 60).toFixed(1)} min</dd>` +
+    `<dt>load</dt><dd>${s.load.map((x) => x.toFixed(2)).join(" ")}</dd>`;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: inventory                                                   */
+/* ---------------------------------------------------------------- */
+function renderInventory() {
+  const tb = $("disks");
+  const inv = S.inv;
+  if (!inv) { tb.innerHTML = `<tr><td colspan="7">Inventory unavailable</td></tr>`; return; }
+  tb.innerHTML = (inv.devices || []).map((d) =>
+    `<tr><td class="strong">${esc(d.name)}</td><td>${esc(d.type)}</td>` +
+    `<td class="num">${human(d.size)}</td>` +
+    `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td>` +
+    `<td>${esc(d.parent || "—")}</td>` +
+    `<td>${d.read_only === true ? "yes" : d.read_only === false ? "no" : "unknown"}</td></tr>`
+  ).join("") || `<tr><td colspan="7">no devices</td></tr>`;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: disks                                                       */
+/* ---------------------------------------------------------------- */
+const REASON_TONE = {
+  system_root: "mute", has_dependents: "warn",
+  unverified_ownership: "ok", read_only: "danger",
+};
+function renderDisks() {
+  const managed = $("manageddisks"), cands = $("candidates");
+  const d = S.disks;
+  if (!d) {
+    managed.innerHTML = `<div class="empty">unavailable</div>`;
+    cands.innerHTML = `<div class="empty">unavailable</div>`;
+    return;
+  }
+  managed.innerHTML = (d.disks || []).map((x) =>
+    `<div class="row">${badge(x.name)}<div class="main">` +
+    `<div class="name">${esc(x.name)}</div>` +
+    `<div class="sub">${esc(x.fs || "fs")} · ${esc(x.loop || "—")} · ${esc(x.file || "")}</div>` +
+    `</div><span class="trail">${human(x.size)}</span>` +
+    chip(x.mounted ? "mounted" : "not mounted", x.mounted ? "ok" : "warn") +
+    `<span class="acts"><button class="pill sm danger" data-diskdel="${esc(x.name)}">remove</button></span></div>`
+  ).join("") || `<div class="empty">no managed disks — create one above</div>`;
+
+  cands.innerHTML = (d.candidates || []).map((c) =>
+    `<div class="row">${badge(c.name)}<div class="main">` +
+    `<div class="name">${esc(c.name)}</div>` +
+    `<div class="sub">${esc(c.type)} · ${human(c.size)}${c.mountpoint ? " · " + esc(c.mountpoint) : ""}</div>` +
+    `</div>` + chip(c.reason, REASON_TONE[c.reason] || "mute") + `</div>`
+  ).join("") || `<div class="empty">no candidates</div>`;
+
+  $("candnote").textContent =
+    (d.candidates || []).length ? "one primary reason per row — advisory only" : "";
+  const err = $("canderr");
+  if (d.candidates_error) say(err, d.candidates_error); else err.hidden = true;
+
+  /* share screen's disk picker follows the managed disks */
+  const sel = $("sharedisk");
+  const keep = sel.value;
+  sel.innerHTML = (d.disks || []).map((x) =>
+    `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  $("sharehint").hidden = (d.disks || []).length > 0;
+  $("shareadd").disabled = (d.disks || []).length === 0;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: shares                                                      */
+/* ---------------------------------------------------------------- */
+function renderShares() {
+  const el = $("sharelist");
+  const sh = S.shares;
+  if (!sh) { el.innerHTML = `<div class="empty">shares unavailable on this daemon</div>`; return; }
+  el.innerHTML = (sh.shares || []).map((x) =>
+    `<div class="row">${badge(x.name)}<div class="main">` +
+    `<div class="name">${esc(x.name)}</div>` +
+    `<div class="sub">${esc(x.path || (x.disk ? x.disk + " → " + x.name : ""))}</div>` +
+    `</div><span class="trail">on ${esc(x.disk)}</span>` +
+    `<span class="acts"><button class="pill sm danger" data-sharedel="${esc(x.name)}">remove</button></span></div>`
+  ).join("") || `<div class="empty">no shares — export one above</div>`;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: users                                                       */
+/* ---------------------------------------------------------------- */
+function renderUsers() {
+  const el = $("userlist");
+  const u = S.users;
+  if (!u) { el.innerHTML = `<div class="empty">unavailable</div>`; return; }
+  el.innerHTML = (u.users || []).map((x) =>
+    `<div class="row">${badge(x.name, "U")}<div class="main">` +
+    `<div class="name">${esc(x.name)}</div>` +
+    `<div class="sub">${x.exists ? esc(x.home || "") + " · " + esc(x.shell || "") : "managed, not on the system"}</div>` +
+    `</div>` +
+    (x.exists ? `<span class="trail">uid ${x.uid}</span>` + chip("on system", "ok")
+              : chip("drift", "warn")) +
+    `<span class="acts"><button class="pill sm danger" data-userdel="${esc(x.name)}">remove</button></span></div>`
+  ).join("") || `<div class="empty">no managed users — create one above</div>`;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: jobs                                                        */
+/* ---------------------------------------------------------------- */
+function renderJobs() {
+  const tb = $("jobs");
+  const jr = S.jobs;
+  tb.innerHTML = (jr && jr.jobs || []).slice().reverse().map((jb) =>
+    `<tr><td>${jb.id}</td><td class="strong">${esc(jb.verb)}</td>` +
+    `<td>${chip(jb.state, jb.state === "done" ? "ok" : jb.state === "error" ? "danger" : "warn")}</td>` +
+    `<td class="num">${jb.ms}</td></tr>`
+  ).join("") || `<tr><td colspan="4">none yet</td></tr>`;
+}
+
+function render() {
+  renderOnboard(); renderSystem(); renderInventory();
+  renderDisks(); renderShares(); renderUsers(); renderJobs();
+}
+
+/* ---------------------------------------------------------------- */
+/* polling                                                             */
+/* ---------------------------------------------------------------- */
 async function tick() {
-  try {
-    const h = await j("/api/health");
-    $("health").textContent = h.name + " " + h.version + (h.ok ? " · ok" : " · ?");
-  } catch (e) { $("health").textContent = "unreachable"; }
+  const settled = await Promise.allSettled([
+    j("/api/health"), j("/api/inventory"), j("/api/system"), j("/api/jobs"),
+    j("/api/users"), j("/api/disks"), j("/api/shares"), j("/api/onboarding"),
+  ]);
+  const put = (k, i) => { if (settled[i].status === "fulfilled") S[k] = settled[i].value; };
+  put("health", 0); put("inv", 1); put("sys", 2); put("jobs", 3);
+  put("users", 4); put("disks", 5); put("shares", 6); put("onboard", 7);
 
-  try {
-    const ob = await j("/api/onboarding");
-    $("onboardsteps").innerHTML = (ob.steps || []).map((s) => {
-      const isNext = s.name === ob.next;
-      const cls = s.done ? "ok" : isNext ? "next" : "";
-      const mark = s.done ? "✓" : isNext ? "←" : "·";
-      return `<span class="pill ${cls}" title="${esc(s.detail || "")}">${esc(s.name)} ${mark}</span>`;
-    }).join("") + (ob.complete ? `<span class="pill ok">onboarded</span>` : "");
-  } catch (e) { /* keep previous */ }
-
-  try {
-    const inv = await j("/api/disks");
-    if (inv.candidates_error) {
-      $("disks").innerHTML = `<tr><td colspan="8">Inventory unavailable</td></tr>`;
-    } else {
-      $("disks").innerHTML = (inv.candidates || []).map((d) =>
-        `<tr><td>${esc(d.name)}</td><td>${esc(d.type)}</td>` +
-        `<td class="num">${human(d.size)}</td>` +
-        `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td>` +
-        `<td>${esc(d.parent || "—")}</td><td>${d.read_only === true ? "yes" : d.read_only === false ? "no" : "unknown"}</td>` +
-        `<td class="warn">${esc(d.reason || "—")}</td></tr>`
-      ).join("") || `<tr><td colspan="8">no devices</td></tr>`;
-    }
-    $("datadisks").innerHTML = (inv.disks || []).map((x) =>
-      `<tr><td>${esc(x.name)}</td><td class="num">${human(x.size)}</td>` +
-      `<td>${esc(x.loop)}</td><td>${esc(x.fs)}</td><td>${esc(x.mountpoint)}</td>` +
-      `<td>${x.mounted === true ? "yes" : "no"}</td>` +
-      `<td><button data-diskdel="${esc(x.name)}">remove</button></td></tr>`
-    ).join("") || `<tr><td colspan="7">no managed disks</td></tr>`;
-    const sel = $("sharedisk");
-    const prev = sel.value;
-    sel.innerHTML = (inv.disks || []).map((x) =>
-      `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("") ||
-      `<option value="">no disks</option>`;
-    if (prev) sel.value = prev;
-  } catch (e) { $("disks").innerHTML = `<tr><td colspan="8">Inventory unavailable</td></tr>`; }
-
-  try {
-    const sh = await j("/api/shares");
-    $("shares").innerHTML = (sh.shares || []).map((x) =>
-      `<tr><td>${esc(x.name)}</td><td>${esc(x.disk)}</td>` +
-      `<td>${esc(x.path || "—")}</td>` +
-      `<td><button data-sharename="${esc(x.name)}">remove</button></td></tr>`
-    ).join("") || `<tr><td colspan="4">no shares exported</td></tr>`;
-  } catch (e) { /* keep previous */ }
-
-  try {
-    const u = await j("/api/users");
-    $("users").innerHTML = (u.users || []).map((x) =>
-      `<tr><td>${esc(x.name)}</td>` +
-      `<td class="num">${x.exists ? x.uid : "—"}</td>` +
-      `<td>${esc(x.exists ? x.home : "—")}</td>` +
-      `<td>${esc(x.exists ? x.shell : "—")}</td>` +
-      `<td>${x.exists === true ? "yes" : "no"}</td>` +
-      `<td><button data-userdel="${esc(x.name)}">remove</button></td></tr>`
-    ).join("") || `<tr><td colspan="6">no managed users</td></tr>`;
-  } catch (e) { /* keep previous */ }
-
-  try {
-    const s = await j("/api/system");
-    $("system").innerHTML =
-      `<dt>host</dt><dd>${esc(s.host)}</dd>` +
-      `<dt>kernel</dt><dd>${esc(s.kernel)}</dd>` +
-      `<dt>mem</dt><dd>${human(s.mem_avail)} / ${human(s.mem_total)} avail</dd>` +
-      `<dt>uptime</dt><dd>${(s.uptime_s / 60).toFixed(1)} min</dd>` +
-      `<dt>load</dt><dd>${s.load.map((x) => x.toFixed(2)).join(" ")}</dd>`;
-  } catch (e) { $("system").innerHTML = `<dt>error</dt><dd></dd>`; }
-
-  try {
-    const jr = await j("/api/jobs");
-    $("jobs").innerHTML = (jr.jobs || []).slice().reverse().map((jb) =>
-      `<tr><td>${jb.id}</td><td>${esc(jb.verb)}</td>` +
-      `<td class="state-${esc(jb.state)}">${esc(jb.state)}</td>` +
-      `<td class="num">${jb.ms}</td></tr>`
-    ).join("") || `<tr><td colspan="4">none yet</td></tr>`;
-  } catch (e) { /* keep previous */ }
-
-  $("clock").textContent = new Date().toLocaleTimeString();
+  const h = $("health");
+  if (S.health) {
+    h.textContent = `${S.health.name} ${S.health.version} · ok`;
+    h.className = "pillmeta ok";
+  } else { h.textContent = "unreachable"; h.className = "pillmeta bad"; }
+  render();
 }
 
+/* ---------------------------------------------------------------- */
+/* actions                                                             */
+/* ---------------------------------------------------------------- */
 async function runVerb(v) {
-  $("lastout").textContent = v + " …";
+  say($("lastout"), v + " …");
   try {
-    const r = await j("/api/jobs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ verb: v }),
-    });
-    $("lastout").textContent =
-      `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms\n` +
-      JSON.stringify(r, null, 2);
-  } catch (e) { $("lastout").textContent = v + " failed: " + e; }
+    const r = await post("/api/jobs", { verb: v });
+    say($("lastout"), jobline(r));
+  } catch (e) { say($("lastout"), v + " failed: " + e.message); }
   tick();
 }
-
-async function writeJson(url, method, body) {
-  return j(url, {
-    method,
-    headers: { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
-
 async function userCreate() {
-  const name = $("username").value.trim();
-  const msg = $("usermsg");
+  const name = $("username").value.trim(), msg = $("usermsg");
   if (!name) return;
-  msg.hidden = false;
-  msg.textContent = `user-add ${name} …`;
+  say(msg, `user-add ${name} …`);
   try {
-    const r = await writeJson("/api/users", "POST", { name });
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-    $("username").value = "";
-  } catch (e) { msg.textContent = "user-add failed: " + e; }
+    const r = await post("/api/users", { name });
+    say(msg, jobline(r)); $("username").value = "";
+  } catch (e) { say(msg, "user-add failed: " + e.message); }
   tick();
 }
-
 async function userRemove(name) {
   const msg = $("usermsg");
-  msg.hidden = false;
-  msg.textContent = `user-del ${name} …`;
-  try {
-    const r = await writeJson("/api/users/" + encodeURIComponent(name), "DELETE");
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-  } catch (e) { msg.textContent = "user-del failed: " + e; }
+  say(msg, `user-del ${name} …`);
+  try { say(msg, jobline(await del("/api/users/" + encodeURIComponent(name)))); }
+  catch (e) { say(msg, "user-del failed: " + e.message); }
   tick();
 }
-
-$("useradd").addEventListener("click", userCreate);
-$("username").addEventListener("keydown", (ev) => { if (ev.key === "Enter") userCreate(); });
-$("users").addEventListener("click", (ev) => {
-  const n = ev.target && ev.target.dataset && ev.target.dataset.userdel;
-  if (n) userRemove(n);
-});
-
 async function diskCreate() {
-  const name = $("diskname").value.trim();
-  const size = Number($("disksize").value);
+  const name = $("diskname").value.trim(), size = $("disksize").value.trim();
   const msg = $("diskmsg");
   if (!name || !size) return;
-  msg.hidden = false;
-  msg.textContent = `disk-create ${name} (${size} MB) …`;
+  say(msg, `disk-add ${name} (${size} MiB) …`);
   try {
-    const r = await writeJson("/api/disks", "POST", { name, size_mb: size });
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-    if (r.state === "done") { $("diskname").value = ""; $("disksize").value = ""; }
-  } catch (e) { msg.textContent = "disk-create failed: " + e; }
+    const r = await post("/api/disks", { name, size_mb: Number(size) });
+    say(msg, jobline(r)); $("diskname").value = ""; $("disksize").value = "";
+  } catch (e) { say(msg, "disk-add failed: " + e.message); }
   tick();
 }
-
 async function diskRemove(name) {
   const msg = $("diskmsg");
-  msg.hidden = false;
-  msg.textContent = `disk-remove ${name} …`;
-  try {
-    const r = await writeJson("/api/disks/" + encodeURIComponent(name), "DELETE");
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-  } catch (e) { msg.textContent = "disk-remove failed: " + e; }
+  say(msg, `disk-del ${name} …`);
+  try { say(msg, jobline(await del("/api/disks/" + encodeURIComponent(name)))); }
+  catch (e) { say(msg, "disk-del failed: " + e.message); }
   tick();
 }
-
-$("diskadd").addEventListener("click", diskCreate);
-$("diskname").addEventListener("keydown", (ev) => { if (ev.key === "Enter") diskCreate(); });
-$("disksize").addEventListener("keydown", (ev) => { if (ev.key === "Enter") diskCreate(); });
-$("datadisks").addEventListener("click", (ev) => {
-  const n = ev.target && ev.target.dataset && ev.target.dataset.diskdel;
-  if (n) diskRemove(n);
-});
-
 async function shareCreate() {
-  const name = $("sharename").value.trim();
-  const disk = $("sharedisk").value;
+  const name = $("sharename").value.trim(), disk = $("sharedisk").value;
   const msg = $("sharemsg");
   if (!name || !disk) return;
-  msg.hidden = false;
-  msg.textContent = `share-add ${name} on ${disk} …`;
+  say(msg, `share-add ${name} on ${disk} …`);
   try {
-    const r = await writeJson("/api/shares", "POST", { name, disk });
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-    if (r.state === "done") $("sharename").value = "";
-  } catch (e) { msg.textContent = "share-add failed: " + e; }
+    const r = await post("/api/shares", { name, disk });
+    say(msg, jobline(r)); $("sharename").value = "";
+  } catch (e) { say(msg, "share-add failed: " + e.message); }
   tick();
 }
-
 async function shareRemove(name) {
   const msg = $("sharemsg");
-  msg.hidden = false;
-  msg.textContent = `share-del ${name} …`;
-  try {
-    const r = await writeJson("/api/shares/" + encodeURIComponent(name), "DELETE");
-    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
-  } catch (e) { msg.textContent = "share-del failed: " + e; }
+  say(msg, `share-del ${name} …`);
+  try { say(msg, jobline(await del("/api/shares/" + encodeURIComponent(name)))); }
+  catch (e) { say(msg, "share-del failed: " + e.message); }
   tick();
 }
 
-$("shareadd").addEventListener("click", shareCreate);
-$("sharename").addEventListener("keydown", (ev) => { if (ev.key === "Enter") shareCreate(); });
-$("shares").addEventListener("click", (ev) => {
-  const n = ev.target && ev.target.dataset && ev.target.dataset.sharedel;
-  if (n) shareRemove(n);
+/* ---------------------------------------------------------------- */
+/* wiring                                                              */
+/* ---------------------------------------------------------------- */
+$("rail").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-nav]");
+  if (b) go(b.dataset.nav);
 });
+window.addEventListener("hashchange", () => go(routeFromHash()));
 
 $("verbrow").innerHTML = VERBS.map((v) =>
-  `<button data-v="${v}">${v}</button>`).join("");
+  `<button class="pill ghost" data-v="${v}">${v}</button>`).join("");
 $("verbrow").addEventListener("click", (ev) => {
-  const v = ev.target && ev.target.dataset && ev.target.dataset.v;
-  if (v) runVerb(v);
+  const v = ev.target.closest("[data-v]");
+  if (v) runVerb(v.dataset.v);
+});
+$("useradd").addEventListener("click", userCreate);
+$("username").addEventListener("keydown", (ev) => { if (ev.key === "Enter") userCreate(); });
+$("userlist").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-userdel]");
+  if (b) userRemove(b.dataset.userdel);
+});
+$("diskadd").addEventListener("click", diskCreate);
+$("disksize").addEventListener("keydown", (ev) => { if (ev.key === "Enter") diskCreate(); });
+$("manageddisks").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-diskdel]");
+  if (b) diskRemove(b.dataset.diskdel);
+});
+$("shareadd").addEventListener("click", shareCreate);
+$("sharename").addEventListener("keydown", (ev) => { if (ev.key === "Enter") shareCreate(); });
+$("sharelist").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-sharedel]");
+  if (b) shareRemove(b.dataset.sharedel);
 });
 
+go(routeFromHash());
 tick();
 setInterval(tick, 3000);
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString(); }, 1000);
+$("clock").textContent = new Date().toLocaleTimeString();
 </script>
 </body>
 </html>
