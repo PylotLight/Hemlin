@@ -1,0 +1,25 @@
+/// Ferritin NAS daemon — Blood control plane (Blood 0.0.21).
+/// PoC shape mirrors wallfish/native/server: a ~20-line Blood orchestrator
+/// over a C host service. Blood owns state/API/jobs; the C host (hostd)
+/// owns argv-allowlisted system verbs, HTTP, and the portal files.
+namespace ferritin.nasd
+
+pub extern service FerritinHost {
+    fn start(port: i32) -> u64 = "frt_srv_start"
+    fn tick(handle: u64) -> u32 = "frt_srv_tick"
+    fn stop(handle: u64) -> () = "frt_srv_stop"
+}
+
+pub fn main() -> u8 {
+    provide { ferritin.nasd.FerritinHost } {
+        let handle = FerritinHost.start(8199)
+        if handle == 0u64 { return 1u8 }
+        while true {
+            if FerritinHost.tick(handle) == 0u32 {
+                break
+            }
+        }
+        FerritinHost.stop(handle)
+        0u8
+    }
+}
