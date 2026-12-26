@@ -91,6 +91,12 @@ test("lost responses clear rows, dependent controls and health until recovery", 
 test("onboarding counts configuration only and requires complete fallback inputs", async () => {
   const { data, elements: el, tick } = await portal();
   expect(el.onboard.innerHTML).toContain("only count saved records");
+  data.onboarding.publication = "disabled";
+  await tick();
+  expect(el.onboard.innerHTML).toContain("Network publication is disabled");
+  data.onboarding.publication = "ready";
+  await tick();
+  expect(el.onboard.innerHTML).toContain("Verify access from a client");
   data.onboarding = null;
   await tick();
   expect(el.onboard.innerHTML).toContain("only count saved records");

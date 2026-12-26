@@ -567,7 +567,9 @@ function renderOnboard() {
     el.innerHTML =
       `<div class="banner accent"><span class="bicon">✓</span><div>` +
       `<div class="btitle">User, disk and share configured</div>` +
-      `<div class="bsub">These checks only count saved records. They do not verify accounts, mounts or NFS exports.</div>` +
+      `<div class="bsub">${o.publication === "ready" ? "Share configuration applied. Verify access from a client." :
+        o.publication === "disabled" ? "Local share ready. Network publication is disabled." :
+        "These checks only count saved records. They do not verify accounts, mounts or NFS exports."}</div>` +
       `<div class="bsteps">${chipsHtml}</div></div></div>`;
   } else {
     const step = o.steps.find((s) => !s.done);

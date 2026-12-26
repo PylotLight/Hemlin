@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/frt-test"
-for tool in lsblk truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter; do
+for tool in lsblk truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter chown; do
   ln -s frt-test "$tmp/$tool"
 done
 PATH="$tmp" "$tmp/frt-test"

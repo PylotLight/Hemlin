@@ -19,7 +19,7 @@ trap cleanup EXIT
 
 (cd nasd && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
-for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do
+for tool in chown losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do
   ln -s lsblk "$tmp/$tool"
 done
 mkdir -p "$tmp/state" "$tmp/dev" "$tmp/publish" "$tmp/samba"
@@ -30,6 +30,7 @@ printf '/dev/sda1 / ext4 rw 0 0\n' > "$tmp/mounts"
 unset FERRITIN_CONTAINER FERRITIN_WEB
 export FERRITIN_STATE="$tmp/state"
 export FERRITIN_PASSWD="$tmp/passwd"
+export FERRITIN_LOSETUP_BACKING="$tmp/state/disks/data0.img"
 export FERRITIN_MOUNTS="$tmp/mounts"
 export FERRITIN_DEVS="$tmp"
 export FERRITIN_FIXTURE_LOG="$tmp/log"
@@ -61,13 +62,13 @@ request -f "$url/api/onboarding" | grep -F '{"name":"user","done":false'
 # step 2 — create the first user
 post /api/users '{"name":"admin"}' | grep -F '"state":"done"'
 grep -F 'useradd -m admin' "$tmp/log" >/dev/null
-request -f "$url/api/onboarding" | grep -F '"next":"disk"'
 request -f "$url/api/users" | grep -F '"name":"admin","exists":false'
+echo 'admin:x:1001:1001::/home/admin:/bin/sh' >> "$tmp/passwd"
+request -f "$url/api/onboarding" | grep -F '"next":"disk"'
 
 # step 3 — create, format and mount a data disk
 post /api/disks '{"name":"data0","size_mb":64}' | grep -F '"state":"done"'
 for recorded in \
-  'truncate -s 67108864' \
   'losetup --find --show' \
   'mkfs.ext4 -q /dev/loop9' \
   'mount /dev/loop9'; do

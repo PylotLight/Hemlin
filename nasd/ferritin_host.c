@@ -942,7 +942,9 @@ static const char *disk_reason(const Device *d, const Device *rows, int n) {
 
 /* The kernel mount table is the truth about "mounted"; state.json is the
  * truth about what was wanted. Drift between them is visible, not hidden. */
-static bool mountpoint_active(const char *mp) {
+static bool loop_attached(const char *dev, const char *file);
+
+static bool mount_matches(const char *mp, const char *source) {
     FILE *f = fopen(frt_env("FERRITIN_MOUNTS", "/proc/mounts"), "r");
     if (!f) return false;
     char line[2048];
@@ -950,14 +952,25 @@ static bool mountpoint_active(const char *mp) {
     while (fgets(line, sizeof(line), f)) {
         char *s = line;
         while (*s && *s != ' ' && *s != '\t') s++;
+        size_t device_len = (size_t)(s - line);
         while (*s == ' ' || *s == '\t') s++;
         char *end = s;
         while (*end && *end != ' ' && *end != '\t' && *end != '\n') end++;
         size_t len = (size_t)(end - s);
-        if (len == strlen(mp) && !strncmp(s, mp, len)) { found = true; break; }
+        if (len == strlen(mp) && !strncmp(s, mp, len)) {
+            if (found) { found = false; break; }
+            if (source && (device_len != strlen(source) || memcmp(line, source, device_len))) break;
+            found = true;
+        }
     }
     fclose(f);
     return found;
+}
+
+static bool mountpoint_active(const char *mp) { return mount_matches(mp, NULL); }
+
+static bool disk_ready(const Disk *d) {
+    return mount_matches(d->mountpoint, d->loop) && loop_attached(d->loop, d->file);
 }
 
 /* Offline diagnostics use exactly the same snapshot as the portal. */
@@ -1204,7 +1217,7 @@ static void route_disks(Resp *r) {
         jb_add(&r->body, ",\"mountpoint\":");
         jb_str(&r->body, d->mountpoint);
         jb_add(&r->body, ",\"mounted\":%s}",
-               mountpoint_active(d->mountpoint) ? "true" : "false");
+               disk_ready(d) ? "true" : "false");
     }
     jb_add(&r->body, "],\"candidates\":[");
     int n = 0;
@@ -1233,7 +1246,7 @@ static void route_disks(Resp *r) {
  * partial creation until state_save commits it. Output belongs to the caller. */
 typedef struct {
     Disk disk;
-    bool truncated, mounted;
+    bool created, mounted;
 } DiskCreate;
 
 typedef struct {
@@ -1246,14 +1259,13 @@ typedef struct {
 static bool ext4_create(DiskCreate *txn, const char *owned, unsigned long long mb,
                         char **output) {
     Disk *disk = &txn->disk;
-    char disks_dir[512], mount_root[512], size_str[32];
+    char disks_dir[512], mount_root[512];
     char *file = disk->file, *mountpoint = disk->mountpoint;
     snprintf(disks_dir, sizeof(disks_dir), "%s/disks", state_dir());
     snprintf(mount_root, sizeof(mount_root), "%s/mnt", state_dir());
     snprintf(file, sizeof(disk->file), "%s/disks/%s.img", state_dir(), owned);
     snprintf(mountpoint, sizeof(disk->mountpoint), "%s/%s", mount_root, owned);
     unsigned long long bytes = mb * (1024ULL * 1024ULL);
-    snprintf(size_str, sizeof(size_str), "%llu", bytes);
 
     char step[32] = "state";
     char *out = NULL;
@@ -1261,11 +1273,11 @@ static bool ext4_create(DiskCreate *txn, const char *owned, unsigned long long m
     char *loop = disk->loop;
     bool ok = mkdir_p(state_dir()) && mkdir_p(disks_dir) && mkdir_p(mount_root);
     if (ok) {
-        snprintf(step, sizeof(step), "%s", "truncate");
-        char *argv[] = {"truncate", "-s", size_str, file, NULL};
-        out = argv_capture(argv, &code);
-        txn->truncated = out != NULL; /* the image exists even on a failed resize */
-        ok = out != NULL && code == 0;
+        strcpy(step, "exclusive image creation");
+        int fd = open(file, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        txn->created = fd >= 0;
+        ok = fd >= 0 && ftruncate(fd, (off_t)bytes) == 0;
+        if (fd >= 0 && close(fd) != 0) ok = false;
     }
     if (ok) {
         snprintf(step, sizeof(step), "%s", "losetup");
@@ -1303,6 +1315,23 @@ static bool ext4_create(DiskCreate *txn, const char *owned, unsigned long long m
         txn->mounted = code == 0;
     }
     if (ok) {
+        snprintf(step, sizeof(step), "%s", "ownership");
+        /* mkfs.ext4 leaves the fs root and lost+found root-owned, and
+         * the label step below sets the security xattr on them — hand
+         * both to the daemon's own user first (needs CAP_CHOWN). The step
+         * also permits creating shares without SELinux publication. */
+        if (getuid() != 0) {
+            char own[32], lost[512];
+            snprintf(own, sizeof(own), "%lu:%lu",
+                     (unsigned long)getuid(), (unsigned long)getgid());
+            snprintf(lost, sizeof(lost), "%s/lost+found", mountpoint);
+            char *argv[] = {"chown", own, mountpoint, lost, NULL};
+            free(out);
+            out = argv_capture(argv, &code);
+            ok = out != NULL && code == 0;
+        }
+    }
+    if (ok) {
         snprintf(step, sizeof(step), "%s", "label");
         free(out);
         ok = label_selinux(mountpoint, &out, &code);
@@ -1331,10 +1360,8 @@ static void ext4_rollback(DiskCreate *txn) {
         if (code != 0) return;
         d->loop[0] = 0;
     }
-    if (txn->truncated) unlink(d->file);
+    if (txn->created && !unlink(d->file)) txn->created = false;
 }
-
-static bool loop_attached(const char *dev, const char *file);
 
 static bool ext4_remove(Disk disk, char **output) {
     char step[32] = "umount";
@@ -1342,7 +1369,8 @@ static bool ext4_remove(Disk disk, char **output) {
     int code = -1;
     bool ok = true;
     bool attached = devnode_exists(disk.loop);
-    if (attached && !loop_attached(disk.loop, disk.file)) {
+    if ((attached && !loop_attached(disk.loop, disk.file)) ||
+        (mountpoint_active(disk.mountpoint) && !disk_ready(&disk))) {
         *output = step_failure("loop ownership", NULL);
         return false;
     }
@@ -1360,10 +1388,6 @@ static bool ext4_remove(Disk disk, char **output) {
         free(out);
         out = argv_capture(argv, &code);
         ok = out != NULL && code == 0;
-    }
-    if (ok) {
-        unlink(disk.file);
-        rmdir(disk.mountpoint);
     }
     *output = ok ? out : step_failure(step, out);
     return ok;
@@ -1491,6 +1515,17 @@ static void route_disk_remove(Resp *r, const char *name) {
             STATE.n_disks++;
             output = step_failure("state", output);
             ok = false;
+        } else {
+            /* Make the state rename durable before destroying the image.
+             * An interrupted cleanup leaves an exclusively reserved file. */
+            int dir = open(state_dir(), O_RDONLY | O_DIRECTORY);
+            if (dir < 0 || fsync(dir) != 0 || unlink(disk.file) != 0) {
+                output = step_failure("image cleanup", output);
+                ok = false;
+            } else {
+                rmdir(disk.mountpoint);
+            }
+            if (dir >= 0) close(dir);
         }
     }
     job_finish(job, output, ok);
@@ -1539,21 +1574,55 @@ static bool publish_fragment(const char *env, const char *file, const JBuf *j,
     return code == 0;
 }
 
+static bool publication_ok;
+
+static bool apply_share_acl(char *path, char **out) {
+    const char *group = getenv("FERRITIN_ACL_GROUP");
+    if (!group || !*group) return true;
+    if (!valid_name(group, false)) return false;
+    char acl[128];
+    snprintf(acl, sizeof(acl), "g:%s:rwx,d:g:%s:rwx", group, group);
+    char *argv[] = {"setfacl", "-m", acl, "--", path, NULL};
+    int code = -1;
+    *out = argv_capture(argv, &code);
+    return *out && code == 0;
+}
+static bool publishing(void) {
+    return *frt_env("FERRITIN_NFS_DIR", "") || *frt_env("FERRITIN_SAMBA_DIR", "");
+}
+
+static bool share_ready(const Share *share) {
+    int di = disk_index(share->disk);
+    if (di < 0 || !disk_ready(&STATE.disk[di])) return false;
+    char path[600];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, share->name);
+    return !lstat(path, &st) && S_ISDIR(st.st_mode);
+}
+
 /* Desired state is committed before publication. Always attempt both services. */
-static char *exports_apply(void) {
+static char *exports_apply(bool reconcile) {
+    publication_ok = false;
     char dir[1024];
     int n = snprintf(dir, sizeof(dir), "%s/exports", state_dir());
     if (n < 0 || (size_t)n >= sizeof(dir) || !mkdir_p(dir))
         return step_failure("exports directory", NULL);
     JBuf nfs = {0}, smb = {0};
-    bool smb_valid = true;
+    bool smb_valid = true, complete = true;
     jb_add(&nfs, "# ferritin generated exports — do not edit\n");
     jb_add(&smb, "# ferritin generated shares — do not edit\n");
     for (int i = 0; i < STATE.n_shares; i++) {
         const Share *s = &STATE.share[i];
         int di = disk_index(s->disk);
-        if (di < 0) continue;
+        if (!share_ready(s)) { complete = false; continue; }
         const char *mount = STATE.disk[di].mountpoint;
+        if (reconcile) {
+            char path[600], *out = NULL;
+            snprintf(path, sizeof(path), "%s/%s", mount, s->name);
+            bool ok = apply_share_acl(path, &out);
+            free(out);
+            if (!ok) { complete = false; continue; }
+        }
         if (reserved_share(s->name)) smb_valid = false;
         for (int k = 0; k < i; k++)
             if (!strcasecmp(STATE.share[k].name, s->name)) smb_valid = false;
@@ -1569,7 +1638,9 @@ static char *exports_apply(void) {
              publish_fragment("FERRITIN_SAMBA_DIR", "ferritin.conf", &smb, reload);
     free(nfs.buf);
     free(smb.buf);
-    if (a && b) return NULL;
+    if (!complete) return step_failure("share mount or ACL verification", NULL);
+    publication_ok = a && b;
+    if (publication_ok) return NULL;
     return step_failure(!a && !b ? "NFS and Samba" : !a ? "NFS" : "Samba",
                         strdup("state saved, check fragment and reload"));
 }
@@ -1647,6 +1718,12 @@ static void route_share_add(Resp *r, const char *body) {
         jv_free(jv);
         return;
     }
+    if (!disk_ready(&STATE.disk[di])) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"disk mount unavailable or mismatched\"}");
+        jv_free(jv);
+        return;
+    }
     char *owned = strdup(name);
     char *diskcopy = strdup(disk);
     jv_free(jv);
@@ -1666,18 +1743,9 @@ static void route_share_add(Resp *r, const char *body) {
     int code = -1;
     bool created = mkdir(path, 0755) == 0;
     bool ok = created;
-    const char *group = getenv("FERRITIN_ACL_GROUP");
-    if (ok && group && *group) {
+    if (ok) {
         strcpy(step, "setfacl");
-        ok = valid_name(group, false);
-        if (ok) {
-            char acl[128];
-            snprintf(acl, sizeof(acl), "g:%s:rwx,d:g:%s:rwx", group, group);
-            char *argv[] = {"setfacl", "-m", acl, "--", path, NULL};
-            out = argv_capture(argv, &code);
-            ok = code == 0;
-            if (ok) { free(out); out = NULL; }
-        }
+        ok = apply_share_acl(path, &out);
     }
     if (ok) {
         strcpy(step, "label");
@@ -1696,7 +1764,7 @@ static void route_share_add(Resp *r, const char *body) {
         }
     }
     if (!ok && created) rmdir(path);
-    char *output = ok ? exports_apply() : step_failure(step, out);
+    char *output = ok ? exports_apply(false) : step_failure(step, out);
     job_finish(job, output, ok && !output);
     job_reply(r, job);
     free(owned);
@@ -1717,6 +1785,11 @@ static void route_share_remove(Resp *r, const char *name) {
     }
     Share saved = STATE.share[idx];
     int di = disk_index(saved.disk);
+    if (di < 0 || !disk_ready(&STATE.disk[di])) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"disk mount unavailable or mismatched\"}");
+        return;
+    }
     char path[600] = "";
     if (di >= 0) snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, saved.name);
     Job *job = job_start("share-del");
@@ -1735,7 +1808,7 @@ static void route_share_remove(Resp *r, const char *name) {
             ok = false;
         }
     }
-    char *output = ok ? exports_apply() : step_failure(step, out);
+    char *output = ok ? exports_apply(false) : step_failure(step, out);
     job_finish(job, output, ok && !output);
     job_reply(r, job);
 }
@@ -1748,16 +1821,22 @@ static void route_share_remove(Resp *r, const char *name) {
  * and shares routes mutate. The portal and the CLI script the steps in
  * this order; each step is done when its state exists. */
 static void route_onboarding(Resp *r) {
-    bool user_done = STATE.n_users > 0;
-    bool disk_done = STATE.n_disks > 0;
-    bool share_done = STATE.n_shares > 0;
+    bool user_done = false, disk_done = false, share_done = false;
+    for (int i = 0; i < STATE.n_users && !user_done; i++)
+        user_done = passwd_lookup(STATE.user[i]).found;
+    for (int i = 0; i < STATE.n_disks && !disk_done; i++)
+        disk_done = disk_ready(&STATE.disk[i]);
+    for (int i = 0; i < STATE.n_shares && !share_done; i++)
+        share_done = share_ready(&STATE.share[i]);
+    if (publishing() && !publication_ok) share_done = false;
     jb_add(&r->body, "{\"complete\":%s,\"next\":",
            (user_done && disk_done && share_done) ? "true" : "false");
     if (!user_done) jb_str(&r->body, "user");
     else if (!disk_done) jb_str(&r->body, "disk");
     else if (!share_done) jb_str(&r->body, "share");
     else jb_add(&r->body, "null");
-    jb_add(&r->body, ",\"steps\":[");
+    jb_add(&r->body, ",\"publication\":\"%s\",\"steps\":[",
+           !publishing() ? "disabled" : publication_ok && (!STATE.n_shares || share_done) ? "ready" : "error");
     jb_add(&r->body, "{\"name\":\"user\",\"done\":%s,\"detail\":",
            user_done ? "true" : "false");
     jb_str(&r->body, user_done ? "a managed user exists" : "create the first user");
@@ -1766,7 +1845,7 @@ static void route_onboarding(Resp *r) {
     jb_str(&r->body, disk_done ? "a data disk is mounted" : "create a data disk");
     jb_add(&r->body, "},{\"name\":\"share\",\"done\":%s,\"detail\":",
            share_done ? "true" : "false");
-    jb_str(&r->body, share_done ? "a share is exported" : "export a share");
+    jb_str(&r->body, share_done ? (publishing() ? "share configuration applied" : "local share directory ready") : "create or repair a share");
     jb_add(&r->body, "]}");
 }
 
@@ -1921,8 +2000,9 @@ static bool reconcile_mount_pass(void) {
     bool all = true;
     for (int i = 0; i < STATE.n_disks; i++) {
         Disk *d = &STATE.disk[i];
-        if (mountpoint_active(d->mountpoint)) continue;
+        if (disk_ready(d)) continue;
         all = false;
+        if (mountpoint_active(d->mountpoint)) continue;
         storage_host.restore(d);
     }
     return all;
@@ -1971,6 +2051,11 @@ uint64_t frt_srv_start(int port) {
         return 0;
     }
     state_reconcile();
+    if (publishing() || STATE.n_shares) {
+        char *failure = exports_apply(true);
+        if (failure) fprintf(stderr, "ferritin: %s\n", failure);
+        free(failure);
+    }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return 0;
     int one = 1;

@@ -281,8 +281,13 @@ int main(int argc, char **argv) {
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
-    snprintf(expect, sizeof(expect), "truncate -s 67108864 %s/disks/data0.img\n", dir);
-    assert(strstr(read_log(), expect));
+    struct stat image;
+    assert(!stat(STATE.disk[0].file, &image) && image.st_size == 67108864);
+    DiskCreate collision = {0};
+    assert(!storage_host.create(&collision, "data0", 1, &output));
+    free(output);
+    storage_host.rollback(&collision);
+    assert(!stat(STATE.disk[0].file, &image) && image.st_size == 67108864);
     snprintf(expect, sizeof(expect), "losetup --find --show %s/disks/data0.img\n", dir);
     assert(strstr(read_log(), expect));
     assert(strstr(read_log(), "mkfs.ext4 -q /dev/loop9\n"));
@@ -301,6 +306,7 @@ int main(int argc, char **argv) {
     assert(strstr(state, "\"name\":\"data0\""));
     assert(strstr(state, "\"loop\":\"/dev/loop9\""));
     /* the kernel records the mount: desired state meets reality */
+    setenv("FERRITIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
     snprintf(path, sizeof(path), "%s/mounts", dir);
     pf = fopen(path, "a");
     assert(pf);
@@ -318,6 +324,12 @@ int main(int argc, char **argv) {
     check("DELETE /api/disks/ghost HTTP/1.1\r\n\r\n", "404", "unknown disk");
     check("DELETE /api/disks/Data0 HTTP/1.1\r\n\r\n", "400", "invalid disk name");
     /* removal: unmount, detach, drop from state */
+    snprintf(path, sizeof(path), "%s/state.json.tmp", dir);
+    assert(!mkdir(path, 0700));
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "failed at state");
+    assert(STATE.n_disks == 1 && !access(STATE.disk[0].file, F_OK));
+    assert(!rmdir(path));
+    reset_log();
     setenv("FERRITIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
     snprintf(expect, sizeof(expect),
@@ -393,6 +405,15 @@ int main(int argc, char **argv) {
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"Data\",\"disk\":\"data0\"}", "400", "invalid share name");
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"ghost\"}", "404", "unknown disk");
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"global\",\"disk\":\"data0\"}", "400", "reserved share name");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "mount unavailable");
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n", data0mnt);
+    fclose(pf);
+    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "mount unavailable");
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "200 OK", "\"state\":\"done\"");
     assert(!strstr(read_log(), "exportfs") && !strstr(read_log(), "smbcontrol"));
     check(shares_get, "200 OK", "\"name\":\"data\",\"disk\":\"data0\"");
@@ -433,13 +454,17 @@ int main(int argc, char **argv) {
     check(shares_get, "200 OK", "{\"shares\":[]}");
     setenv("FAIL_TOOL", "exportfs", 1);
     check(add, "200 OK", "failed at NFS");
+    check("GET /api/onboarding HTTP/1.1\r\n\r\n", "200 OK", "\"publication\":\"error\"");
     unsetenv("FAIL_TOOL");
+    assert(!exports_apply(true));
+    check("GET /api/onboarding HTTP/1.1\r\n\r\n", "200 OK", "\"publication\":\"ready\"");
+    assert(count_in_log("setfacl -m") == 3);
     snprintf(expect, sizeof(expect), "setfacl -m g:staff:rwx,d:g:staff:rwx -- %s/mnt/data0/data\n", dir);
     assert(strstr(read_log(), expect));
     for (int pass = 0; pass < 2; pass++) {
         if (pass) check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
-        assert(count_in_log("exportfs -r\n") == pass + 1);
-        assert(count_in_log("smbcontrol smbd reload-config\n") == pass + 1);
+        assert(count_in_log("exportfs -r\n") == pass + 2);
+        assert(count_in_log("smbcontrol smbd reload-config\n") == pass + 2);
         for (int smb = 0; smb < 2; smb++) {
             snprintf(path, sizeof(path), "%s/ferritin.%s", dir, smb ? "conf" : "exports");
             sf = fopen(path, "r");
@@ -475,6 +500,8 @@ int main(int argc, char **argv) {
     assert(strstr(read_log(), expect));
     /* cold-boot retry: an unmounted disk re-enters the mount pass until
      * the attempts budget is spent — device registration settles late */
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    assert(!truncate(path, 0));
     setenv("FERRITIN_RECONCILE_ATTEMPTS", "3", 1);
     setenv("FERRITIN_RECONCILE_DELAY_US", "1000", 1);
     setenv("FAIL_TOOL", "mount", 1);
@@ -486,6 +513,7 @@ int main(int argc, char **argv) {
     setenv("FERRITIN_RECONCILE_ATTEMPTS", "1", 1);
     setenv("FERRITIN_RECONCILE_DELAY_US", "0", 1);
     /* reconcile re-labels the mounted disk at start */
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
     snprintf(path, sizeof(path), "%s/mounts", dir);
     pf = fopen(path, "a");
     assert(pf);
@@ -513,6 +541,11 @@ int main(int argc, char **argv) {
     check(onb, "200 OK", "\"next\":\"user\"");
     check(onb, "200 OK", "{\"name\":\"user\",\"done\":false");
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"ferrit\"}", "200 OK", "\"state\":\"done\"");
+    check(onb, "200 OK", "\"next\":\"user\"");
+    pf = fopen(getenv("FERRITIN_PASSWD"), "a");
+    assert(pf);
+    fputs("ferrit:x:1002:1002::/home/ferrit:/bin/sh\n", pf);
+    fclose(pf);
     check(onb, "200 OK", "\"next\":\"disk\"");
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
@@ -521,6 +554,10 @@ int main(int argc, char **argv) {
           "200 OK", "\"state\":\"done\"");
     check(onb, "200 OK", "\"complete\":true");
     check(onb, "200 OK", "\"next\":null");
+    check(onb, "200 OK", "\"publication\":\"disabled\"");
+    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    check(onb, "200 OK", "\"next\":\"disk\"");
+    unlink(data0img);
 
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     snprintf(path, sizeof(path), "%s/state.json", dir);
