@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Portal contract: the served file must keep its screens, its API calls and
-# the fishkit design tokens it ports (docs/ui-plan.md). Static grep checks —
-# no browser, no daemon; the live render is evidenced by the guest smoke.
+# the fishkit design tokens it ports (docs/ui-plan.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 html=web/index.html
@@ -49,4 +48,9 @@ want "onboarding fallback"         'onboardData'
 want "reduce transparency"         'prefers-reduced-transparency'
 want "monogram hue palette"        '#3b82f6'
 
+if command -v bun >/dev/null; then
+  bun test tests/portal.test.js
+else
+  echo "SKIP portal behavior tests (Bun unavailable)"
+fi
 exit "$fail"

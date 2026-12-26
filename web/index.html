@@ -416,7 +416,7 @@ footer .warn { color: var(--warn); }
       <div class="well" id="sharemsg" hidden></div>
     </div>
     <div class="card">
-      <div class="cardhead"><span class="section-label">Exported shares</span></div>
+      <div class="cardhead"><span class="section-label">Configured shares</span></div>
       <div class="rows" id="sharelist"><div class="empty">loading…</div></div>
     </div>
   </section>
@@ -543,13 +543,14 @@ function onboardData() {
   /* /api/onboarding when the daemon has it; otherwise derive the same
    * three steps from the users/disks/shares counts (slice-4 adapt). */
   if (S.onboard) return S.onboard;
-  const nu = S.users ? S.users.users.length : 0;
-  const nd = S.disks ? S.disks.disks.length : 0;
-  const ns = S.shares ? S.shares.shares.length : 0;
+  if (!S.users || !S.disks || !S.shares) return null;
+  const nu = S.users.users.length;
+  const nd = S.disks.disks.length;
+  const ns = S.shares.shares.length;
   const steps = [
     { name: "user", done: nu > 0, detail: nu > 0 ? "a managed user exists" : "create the first user" },
-    { name: "disk", done: nd > 0, detail: nd > 0 ? "a data disk is mounted" : "create a data disk" },
-    { name: "share", done: ns > 0, detail: ns > 0 ? "a share is exported" : "export a share" },
+    { name: "disk", done: nd > 0, detail: nd > 0 ? "a disk is configured" : "create a data disk" },
+    { name: "share", done: ns > 0, detail: ns > 0 ? "a share is configured" : "export a share" },
   ];
   const complete = steps.every((s) => s.done);
   const next = (steps.find((s) => !s.done) || {}).name || null;
@@ -559,13 +560,14 @@ function onboardData() {
 function renderOnboard() {
   const el = $("onboard");
   const o = onboardData();
+  if (!o) { el.textContent = "Onboarding status unavailable"; return; }
   const chipsHtml = o.steps.map((s) =>
     chip(s.name + (s.done ? " ✓" : ""), s.done ? "ok" : "mute")).join("");
   if (o.complete) {
     el.innerHTML =
       `<div class="banner accent"><span class="bicon">✓</span><div>` +
-      `<div class="btitle">Onboarding complete</div>` +
-      `<div class="bsub">a managed user, a data disk and a share exist</div>` +
+      `<div class="btitle">User, disk and share configured</div>` +
+      `<div class="bsub">These checks only count saved records. They do not verify accounts, mounts or NFS exports.</div>` +
       `<div class="bsteps">${chipsHtml}</div></div></div>`;
   } else {
     const step = o.steps.find((s) => !s.done);
@@ -580,7 +582,7 @@ function renderOnboard() {
 function renderSystem() {
   const el = $("system");
   const s = S.sys;
-  if (!s) { el.innerHTML = `<dt>error</dt><dd></dd>`; return; }
+  if (!s) { el.innerHTML = `<dt>System</dt><dd>unavailable</dd>`; return; }
   el.innerHTML =
     `<dt>host</dt><dd>${esc(s.host)}</dd>` +
     `<dt>kernel</dt><dd>${esc(s.kernel)}</dd>` +
@@ -615,7 +617,15 @@ const REASON_TONE = {
 function renderDisks() {
   const managed = $("manageddisks"), cands = $("candidates");
   const d = S.disks;
+  $("diskadd").disabled = !d;
+  $("sharedisk").disabled = !d || !d.disks.length;
+  $("shareadd").disabled = $("sharedisk").disabled || !S.shares;
   if (!d) {
+    $("candnote").textContent = "";
+    $("canderr").hidden = true;
+    $("canderr").textContent = "";
+    $("sharedisk").innerHTML = "";
+    $("sharehint").hidden = true;
     managed.innerHTML = `<div class="empty">unavailable</div>`;
     cands.innerHTML = `<div class="empty">unavailable</div>`;
     return;
@@ -648,7 +658,6 @@ function renderDisks() {
     `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
   if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
   $("sharehint").hidden = (d.disks || []).length > 0;
-  $("shareadd").disabled = (d.disks || []).length === 0;
 }
 
 /* ---------------------------------------------------------------- */
@@ -673,6 +682,7 @@ function renderShares() {
 function renderUsers() {
   const el = $("userlist");
   const u = S.users;
+  $("useradd").disabled = !u;
   if (!u) { el.innerHTML = `<div class="empty">unavailable</div>`; return; }
   el.innerHTML = (u.users || []).map((x) =>
     `<div class="row">${badge(x.name, "U")}<div class="main">` +
@@ -691,7 +701,8 @@ function renderUsers() {
 function renderJobs() {
   const tb = $("jobs");
   const jr = S.jobs;
-  tb.innerHTML = (jr && jr.jobs || []).slice().reverse().map((jb) =>
+  if (!jr) { tb.innerHTML = `<tr><td colspan="4">Jobs unavailable</td></tr>`; return; }
+  tb.innerHTML = (jr.jobs || []).slice().reverse().map((jb) =>
     `<tr><td>${jb.id}</td><td class="strong">${esc(jb.verb)}</td>` +
     `<td>${chip(jb.state, jb.state === "done" ? "ok" : jb.state === "error" ? "danger" : "warn")}</td>` +
     `<td class="num">${jb.ms}</td></tr>`
@@ -706,12 +717,17 @@ function render() {
 /* ---------------------------------------------------------------- */
 /* polling                                                             */
 /* ---------------------------------------------------------------- */
+let poll = 0, lastRendered = 0;
 async function tick() {
+  const id = ++poll;
+  const options = { signal: AbortSignal.timeout(10000), cache: "no-store" };
   const settled = await Promise.allSettled([
-    j("/api/health"), j("/api/inventory"), j("/api/system"), j("/api/jobs"),
-    j("/api/users"), j("/api/disks"), j("/api/shares"), j("/api/onboarding"),
+    j("/api/health", options), j("/api/inventory", options), j("/api/system", options), j("/api/jobs", options),
+    j("/api/users", options), j("/api/disks", options), j("/api/shares", options), j("/api/onboarding", options),
   ]);
-  const put = (k, i) => { if (settled[i].status === "fulfilled") S[k] = settled[i].value; };
+  if (id < lastRendered) return;
+  lastRendered = id;
+  const put = (k, i) => { S[k] = settled[i].status === "fulfilled" ? settled[i].value : null; };
   put("health", 0); put("inv", 1); put("sys", 2); put("jobs", 3);
   put("users", 4); put("disks", 5); put("shares", 6); put("onboard", 7);
 
@@ -735,6 +751,7 @@ async function runVerb(v) {
   tick();
 }
 async function userCreate() {
+  if ($("useradd").disabled) return;
   const name = $("username").value.trim(), msg = $("usermsg");
   if (!name) return;
   say(msg, `user-add ${name} …`);
@@ -745,6 +762,7 @@ async function userCreate() {
   tick();
 }
 async function userRemove(name) {
+  if (!window.confirm(`Remove user "${name}" and delete their home directory and files?`)) return;
   const msg = $("usermsg");
   say(msg, `user-del ${name} …`);
   try { say(msg, jobline(await del("/api/users/" + encodeURIComponent(name)))); }
@@ -752,6 +770,7 @@ async function userRemove(name) {
   tick();
 }
 async function diskCreate() {
+  if ($("diskadd").disabled) return;
   const name = $("diskname").value.trim(), size = $("disksize").value.trim();
   const msg = $("diskmsg");
   if (!name || !size) return;
@@ -763,6 +782,7 @@ async function diskCreate() {
   tick();
 }
 async function diskRemove(name) {
+  if (!window.confirm(`Remove disk "${name}"? This permanently deletes the disk image and all data on it.`)) return;
   const msg = $("diskmsg");
   say(msg, `disk-del ${name} …`);
   try { say(msg, jobline(await del("/api/disks/" + encodeURIComponent(name)))); }
@@ -770,6 +790,7 @@ async function diskRemove(name) {
   tick();
 }
 async function shareCreate() {
+  if ($("shareadd").disabled) return;
   const name = $("sharename").value.trim(), disk = $("sharedisk").value;
   const msg = $("sharemsg");
   if (!name || !disk) return;
@@ -781,6 +802,7 @@ async function shareCreate() {
   tick();
 }
 async function shareRemove(name) {
+  if (!window.confirm(`Remove share "${name}"? This removes the NFS export and its empty directory.`)) return;
   const msg = $("sharemsg");
   say(msg, `share-del ${name} …`);
   try { say(msg, jobline(await del("/api/shares/" + encodeURIComponent(name)))); }
