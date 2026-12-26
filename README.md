@@ -16,7 +16,8 @@ Earlier design research
 [fleet & ZimaOS comparison](docs/ferritin-fleet.md) ·
 [OMV review + base options](docs/omv-feature-review.md) ·
 [landscape research](docs/blood-nas-os.md) ·
-[colima review (reference for replacement)](docs/colima-review.md)
+[colima review (reference for replacement)](docs/colima-review.md) ·
+[NAS OS research — the steal list](docs/nas-os-research.md)
 
 ## Shape
 
