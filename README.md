@@ -57,7 +57,7 @@ audit means the report was produced. Every device is blocked for writes.
 
 ## Build Ferritin OS
 
-The ARM64 target uses Buildroot 2026.11, Linux 6.18.71, Arm GNU 15.2.rel1,
+The ARM64 target uses Buildroot 2026.11, Linux 7.3.11, Arm GNU 15.2.rel1,
 glibc, BusyBox init and a 128 MiB read-only ext4 root. It supports direct
 kernel boot and QEMU EDK II EFI-stub boot. Normal startup leaves SSH off.
 Hardware installation and a production management plane are still pending.
@@ -184,6 +184,11 @@ With the Fedora guest running, use `bash scripts/vm.sh cluster-up` and
 the isolated kubeconfig, localhost ServiceLB ports, native ARM64 images,
 AMD64 emulation and mixed-platform tests. The [workspace guide](docs/workspace.md)
 covers disposable VZ guests with a writable project mount.
+
+The [end-to-end guide](docs/e2e.md) proves the Colima behaviour: a
+`docker --context ferritin pull` (or a local build) is immediately usable
+in k3s through the shared image store — no registry, no push. Run it with
+`bash tests/e2e.sh` (`--keep` retains the workloads).
 
 ## Endpoints (PoC)
 

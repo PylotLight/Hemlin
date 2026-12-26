@@ -9,7 +9,7 @@ grep -Fx BR2_x86_64=y out/.config
 grep -Fx BR2_STATIC_LIBS=y out/.config
 if [[ ! -f sdk/sysroot/usr/include/linux/version.h ]]; then
   make "${opts[@]}" linux-extract
-  make -s -C out/build/linux-6.18.71 O="$PWD/headers" ARCH=x86_64 \
+  make -s -C out/build/linux-7.3.11 O="$PWD/headers" ARCH=x86_64 \
     headers_install INSTALL_HDR_PATH="$PWD/sdk/sysroot/usr"
 fi
 bash os/x86_64/toolchain.sh
