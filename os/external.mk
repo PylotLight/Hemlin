@@ -30,3 +30,17 @@ define FERRITIN_INSTALL_SEEDRNG
 		$(TARGET_DIR)/etc/default/seedrng
 endef
 TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_SEEDRNG
+
+# Optional, uncompressed Lima 2.3.2 Linux/aarch64 payload.
+ifneq ($(strip $(FERRITIN_GUESTAGENT)),)
+define FERRITIN_INSTALL_GUESTAGENT
+	echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  $(FERRITIN_GUESTAGENT)" | sha256sum -c -
+	$(INSTALL) -D -m 0755 "$(FERRITIN_GUESTAGENT)" $(TARGET_DIR)/usr/bin/lima-guestagent
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S97guestagent $(TARGET_DIR)/etc/init.d/S97guestagent
+endef
+else
+define FERRITIN_INSTALL_GUESTAGENT
+	$(RM) $(TARGET_DIR)/usr/bin/lima-guestagent $(TARGET_DIR)/etc/init.d/S97guestagent
+endef
+endif
+TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_GUESTAGENT

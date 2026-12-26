@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+agent=/usr/bin/lima-guestagent
+pid=/run/lima-guestagent.pid
+case "$1" in
+    stop) start-stop-daemon -K -p "$pid" -x "$agent" || true; exit 0 ;;
+    start) ;;
+    *) exit 1 ;;
+esac
+
+# BusyBox devtmpfs has no udev rule for named virtio ports.
+name=io.lima-vm.guest_agent.0
+for port in /sys/class/virtio-ports/vport*; do
+    [ -r "$port/name" ] || continue
+    [ "$(cat "$port/name")" = "$name" ] || continue
+    mkdir -p /dev/virtio-ports
+    ln -sf "/dev/${port##*/}" "/dev/virtio-ports/$name"
+    set -- --virtio-port "$name"
+    break
+done
+if [ "$1" = start ]; then
+    grep -qw ferritin_guestagent_vsock /proc/cmdline || exit 0
+    set -- --vsock-port 2222
+fi
+start-stop-daemon -S -m -p "$pid" -x "$agent" -- daemon "$@" </dev/null &
