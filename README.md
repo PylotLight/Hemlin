@@ -173,6 +173,7 @@ Fedora Cloud 45 ARM64 disk and installs Moby and build tools in the guest.
 bash scripts/vm.sh check
 bash scripts/vm.sh start
 bash scripts/vm.sh status
+bash scripts/vm.sh doctor
 docker --context ferritin info
 bash scripts/vm.sh smoke
 bash scripts/vm.sh onboard
@@ -199,7 +200,19 @@ removes it after checking service restart, a persistent file and a guest
 bind mount. Use `--restart` only on an idle Ferritin VM. Stop preserves the
 virtual disk. Check and start refuse broken instances or a stored
 configuration that differs from the template. Inspect drift before
-deciding whether to recreate a VM. There is no automatic deletion.
+deciding whether to recreate a VM. The wrapper serializes lifecycle
+changes with macOS `shlock`, refuses redirected instance paths and
+accepts `ssh` as an alias for `shell`. Status remains available for
+diagnosing template drift. Doctor flags extra instances and reports
+additional Lima network state. Inspect that state in the dedicated home
+before cleanup. Never terminate a shared usernet process by name.
+
+**Permanent removal** requires a separate stop, a matching template and
+the exact command `bash scripts/vm.sh delete ferritin`. This deletes the
+VM disk, including all guest data and workloads. Back up first. Stop
+and delete close the dedicated k3s SSH tunnel. The named Docker context
+remains for reuse. Neither command changes the selected Docker context.
+
 Use only for local
 testing, since the API lacks authentication. See [validation status](docs/ferritin-fleet.md#8-mac-prototype).
 
