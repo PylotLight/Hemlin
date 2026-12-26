@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+# The full ferritin matrix, offline-first.
+#
+# Every stage degrades to SKIPPED with a reason when a dependency is
+# missing — qemu, debugfs, uv, blood, the live guest, a build artifact —
+# and only real failures make this script exit non-zero. Each stage is
+# timed (the perf item reuses the numbers) and the summary matrix prints
+# at the end. Stage logs land in a temp directory printed on exit.
+#
+# Usage:
+#   bash scripts/ci.sh                 # the whole matrix
+#   bash scripts/ci.sh boot-image efi  # only the named stages
+#
+# Environment overrides:
+#   FERRITIN_SEED      bloodos sdcard.img.gz for the seed boot tests
+#   FERRITIN_FIRMWARE  EDK II aarch64 firmware for the EFI test
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+logdir=$(mktemp -d "${TMPDIR:-/tmp}/ferritin-ci.XXXXXX")
+matrix=""   # tab-separated RESULT / STAGE / SECONDS / DETAIL, appended by record
+fails=0
+passes=0
+skips=0
+
+only=""
+[[ $# == 0 ]] || only=" $* "
+want() { [[ -z $only || $only == *" $1 "* ]]; }
+
+# The Python tests run under uv when present (offline, no cache, no project)
+# and plain python3 otherwise.
+if command -v uv >/dev/null 2>&1; then
+  py=(uv run --offline --no-cache --no-project)
+else
+  py=(python3)
+fi
+
+# ---------------------------------------------------------------- probes --
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# The manifests pin toolchain 0.0.23; brew's launcher may be older.
+blood_ok() {
+  have blood && blood toolchain list 2>/dev/null | grep -q '0\.0\.23'
+}
+
+debugfs_path() {
+  if have debugfs; then command -v debugfs
+  elif [[ -x /opt/homebrew/opt/e2fsprogs/sbin/debugfs ]]; then
+    echo /opt/homebrew/opt/e2fsprogs/sbin/debugfs
+  fi
+}
+
+mke2fs_path() {
+  if have mke2fs; then command -v mke2fs
+  elif [[ -x /opt/homebrew/opt/e2fsprogs/sbin/mke2fs ]]; then
+    echo /opt/homebrew/opt/e2fsprogs/sbin/mke2fs
+  fi
+}
+
+guest_up() {
+  have limactl &&
+    LIMA_HOME="$HOME/.ferritin-lima-v2" limactl list 2>/dev/null |
+    awk '$1 == "ferritin" && $2 == "Running" {found = 1} END {exit !found}'
+}
+
+k3s_ready() {
+  guest_up && [[ -f "$HOME/.ferritin-lima-v2/ferritin/kubeconfig" ]]
+}
+
+seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}
+firmware=${FERRITIN_FIRMWARE:-/opt/homebrew/share/qemu/edk2-aarch64-code.fd}
+images_ok() { [[ -f bin/os/Image && -f bin/os/rootfs.ext2 ]]; }
+daemon_ok() { [[ -f bin/ferritin-nasd ]]; }
+
+# ------------------------------------------------------------ stage runner --
+
+record() { # record <result> <name> <seconds> <detail>
+  matrix+="$1"$'\t'"$2"$'\t'"$3"$'\t'"$4"$'\n'
+  case "$1" in
+    PASS) passes=$((passes + 1)) ;;
+    FAIL) fails=$((fails + 1)) ;;
+    SKIP) skips=$((skips + 1)) ;;
+  esac
+}
+
+run() { # run <name> <command...>
+  local name=$1 t0=$SECONDS rc=0
+  shift
+  printf '==> %-26s ' "$name"
+  if "$@" >"$logdir/$name.log" 2>&1; then
+    printf 'PASS (%ds)\n' $((SECONDS - t0))
+    record PASS "$name" $((SECONDS - t0)) ""
+  else
+    rc=$?
+    printf 'FAIL (%ds)\n' $((SECONDS - t0))
+    record FAIL "$name" $((SECONDS - t0)) "log: $logdir/$name.log"
+    tail -n 20 "$logdir/$name.log" | sed 's/^/    /'
+  fi
+  return "$rc"
+}
+
+skip() { # skip <name> <reason>
+  printf '==> %-26s SKIP (%s)\n' "$1" "$2"
+  record SKIP "$1" 0 "$2"
+}
+
+# ------------------------------------------------------------------ stages --
+
+# C host translation unit — the lsblk fixture both daemons share.
+if want host-c; then
+  if have cc; then
+    run host-c bash scripts/test-host.sh
+  else
+    skip host-c "no cc"
+  fi
+fi
+
+# Blood packages: test, lint and a release build of each manifest.
+# bin/ferritin-nasd stays the Linux ARM64 artifact (scripts/build.sh);
+# the host build goes to bin/ferritin-nasd-native like test-native.sh.
+if want blood-cli; then
+  if blood_ok; then
+    run blood-cli bash -c 'cd cli && blood test && blood lint &&
+      blood build --release -o ../bin/ferritin'
+  else
+    skip blood-cli "no blood or toolchain 0.0.23 not installed"
+  fi
+fi
+if want blood-nasd; then
+  if blood_ok; then
+    run blood-nasd bash -c 'cd nasd && blood test && blood lint &&
+      blood build --release -o ../bin/ferritin-nasd-native'
+  else
+    skip blood-nasd "no blood or toolchain 0.0.23 not installed"
+  fi
+fi
+
+# Docker context/isolation/smoke — fully mocked, no daemon needed.
+if want docker-mock; then
+  run docker-mock bash tests/docker.sh
+fi
+
+# Native orchestrator lifecycle against a mock limactl (needs blood + cc).
+if want cli-lifecycle; then
+  if blood_ok && have cc; then
+    run cli-lifecycle "${py[@]}" tests/cli.py
+  else
+    skip cli-lifecycle "need blood + cc"
+  fi
+fi
+
+# Real Blood entry point + HTTP stack with synthetic disks.
+if want native-daemon; then
+  if blood_ok && have cc; then
+    run native-daemon bash scripts/test-native.sh --offline
+  else
+    skip native-daemon "need blood + cc"
+  fi
+fi
+
+# Seed boot: bloodos kernel + our PID 1 in a fresh initramfs.
+if want boot-seed; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
+    [[ -f $seed ]]; then
+    run boot-seed "${py[@]}" tests/boot.py --seed "$seed"
+  else
+    skip boot-seed "need qemu-system-aarch64 + debugfs + cpio + seed image"
+  fi
+fi
+
+if want boot-seed-daemon; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
+    [[ -f $seed ]] && daemon_ok; then
+    run boot-seed-daemon "${py[@]}" tests/boot.py --seed "$seed" \
+      --daemon bin/ferritin-nasd
+  else
+    skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/ferritin-nasd"
+  fi
+fi
+
+if want boot-image; then
+  if have qemu-system-aarch64 && images_ok; then
+    run boot-image "${py[@]}" tests/boot.py --images bin/os --require-blood
+  else
+    skip boot-image "need qemu-system-aarch64 + bin/os images"
+  fi
+fi
+
+if want boot-image-daemon; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok &&
+    daemon_ok; then
+    run boot-image-daemon "${py[@]}" tests/boot.py --images bin/os \
+      --daemon bin/ferritin-nasd
+  else
+    skip boot-image-daemon "need qemu + debugfs + bin/os + bin/ferritin-nasd"
+  fi
+fi
+
+# EFI stub boot, read-only root, virtio net, persisted state over SSH.
+if want efi; then
+  if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
+    have ssh && [[ -f $firmware ]] && images_ok; then
+    run efi "${py[@]}" tests/efi.py --images bin/os
+  else
+    skip efi "need qemu + EDK II firmware + mke2fs + bin/os images"
+  fi
+fi
+
+# Nested x86-64 init check inside the Fedora guest (needs a built image there).
+if want x86_64; then
+  if guest_up; then
+    # The probe goes over stdin: limactl re-parses argv and would mangle
+    # inner quotes, and the guest's $HOME differs from the Mac's.
+    if LIMA_HOME="$HOME/.ferritin-lima-v2" limactl shell --workdir=/ ferritin \
+      sh -s 2>/dev/null <<'PROBE'
+test -s "$HOME/ferritin-x86_64/out/images/bzImage"
+PROBE
+    then
+      run x86_64 bash tests/x86_64.sh
+    else
+      skip x86_64 "no x86-64 image in the guest — run bash scripts/x86_64.sh build first"
+    fi
+  else
+    skip x86_64 "guest ferritin not running"
+  fi
+fi
+
+# The ARM64 ferritin-os image booting inside the Fedora guest.
+if want ferritin-in-ferritin; then
+  if guest_up && images_ok; then
+    run ferritin-in-ferritin bash tests/ferritin-in-ferritin.sh
+  else
+    skip ferritin-in-ferritin "need running guest + bin/os images"
+  fi
+fi
+
+# k3s builder + runtime on the same ARM64 node, both architectures.
+if want k3s; then
+  if k3s_ready; then
+    run k3s bash tests/k3s.sh
+  else
+    skip k3s "guest ferritin/k3s not ready"
+  fi
+fi
+
+# Full e2e: docker pull / local build -> ServiceLB + cluster DNS, write/read.
+if want e2e; then
+  if k3s_ready; then
+    run e2e bash tests/e2e.sh
+  else
+    skip e2e "guest ferritin/k3s not ready"
+  fi
+fi
+
+# ---------------------------------------------------------------- summary --
+
+printf '\n== ferritin CI matrix ==\n'
+printf '%-6s %-26s %8s  %s\n' RESULT STAGE SECONDS DETAIL
+printf '%-6s %-26s %8s  %s\n' ------ ------------------------- -------- ------
+while IFS=$'\t' read -r result name seconds detail; do
+  [[ -n $result ]] || continue
+  printf '%-6s %-26s %8s  %s\n' "$result" "$name" "$seconds" "$detail"
+done <<<"$matrix"
+printf '\n%d passed, %d failed, %d skipped — logs in %s\n' \
+  "$passes" "$fails" "$skips" "$logdir"
+
+[[ $fails == 0 ]]
