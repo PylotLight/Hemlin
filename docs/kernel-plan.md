@@ -189,6 +189,13 @@ What remains — hardware and packaging, not kernel mechanics:
    Phase-0, before any bare-metal 7.3 rollout.
 3. **ZFS pin ≥ 2.4.5** when the NAS storage phase packages ZFS (2.4.4
    stops at 7.2). Kernel and ZFS module bump together (report §7.2).
+   The vendored Buildroot 2026.11 tree ships 2.4.4 hash-pinned
+   (`package/zfs/zfs.version`), and `BR2_PACKAGE_ZFS` depends on
+   `BR2_PACKAGE_HAS_UDEV`, which neither image selects today — so the
+   missing pin is deliberate, not an oversight, and the virt defconfig
+   carries the comment. When the phase lands: take a 2.4.5+ tarball and
+   hash (or bump Buildroot), select udev, and bump kernel and ZFS in
+   the same commit.
 4. **The fallback stays warm**: 6.18.71's tarball + hashes remain cached
    and in history (commit `8b4746c`) — a revert is six files plus one
    rebuild.

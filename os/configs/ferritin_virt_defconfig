@@ -20,6 +20,12 @@ BR2_PACKAGE_DROPBEAR=y
 BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
 BR2_PACKAGE_UTIL_LINUX=y
 BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+# ZFS waits for the storage phase: the vendored Buildroot 2026.11 tree
+# ships 2.4.4 hash-pinned (Linux-Maximum 7.2) and BR2_PACKAGE_ZFS needs
+# BR2_PACKAGE_HAS_UDEV, which this image does not select. Kernel 7.3.11
+# needs ZFS >= 2.4.5 — take 2.4.5+ and udev together when the phase
+# lands (docs/kernel-plan.md section 7).
+# BR2_PACKAGE_ZFS is not set
 BR2_TARGET_ROOTFS_EXT2=y
 BR2_TARGET_ROOTFS_EXT2_4=y
 BR2_TARGET_ROOTFS_EXT2_LABEL="ferritin"
