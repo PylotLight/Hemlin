@@ -57,7 +57,7 @@ audit means the report was produced. Every device is blocked for writes.
 
 ## Build Ferritin OS
 
-The ARM64 target uses Buildroot 2026.11, Linux 6.18.70, Arm GNU 15.2.rel1,
+The ARM64 target uses Buildroot 2026.11, Linux 6.18.71, Arm GNU 15.2.rel1,
 glibc, BusyBox init and a 128 MiB read-only ext4 root. It supports direct
 kernel boot and QEMU EDK II EFI-stub boot. Normal startup leaves SSH off.
 Hardware installation and a production management plane are still pending.
