@@ -1,0 +1,18 @@
+#!/bin/sh
+# A successful kernel boot alone cannot satisfy this check.
+[ "$1" = start ] || exit 0
+set -eu
+test "$(hostname)" = ferritin
+test -b /dev/vda
+test -d /sys/block/vda
+awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/mounts
+lsblk -P -b -n -o NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO /dev/vda
+if [ -e /usr/bin/ferritin-nasd ]; then
+    test -r /usr/share/ferritin/web/index.html
+    /lib/ld-linux-aarch64.so.1 --list /usr/bin/ferritin-nasd
+    echo FERRITIN_ABI_OK
+    facts=$(/usr/bin/ferritin-nasd --sysfs)
+    echo "$facts" | grep -F '"name":"vda"'
+    echo FERRITIN_BLOOD_OK
+fi
+echo FERRITIN_BOOT_OK

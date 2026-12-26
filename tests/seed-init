@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+set -eu
+bb=/bin/busybox
+$bb mount -t devtmpfs devtmpfs /dev
+$bb mount -t proc proc /proc
+$bb mount -t sysfs sysfs /sys
+test "$$" -eq 1
+test "$($bb uname -m)" = aarch64
+test -d /sys/class/block
+test -b /dev/vda
+test "$($bb cat /sys/block/vda/ro)" = 1
+echo "Ferritin initramfs / PID $$"
+$bb uname -a
+$bb head -3 /proc/meminfo
+if test -x /bin/ferritin-nasd; then
+    export PATH=/bin
+    facts=$(/bin/ferritin-nasd --sysfs)
+    echo "$facts"
+    echo "$facts" | $bb grep -F '"name":"vda","sectors_512":65536,"read_only":true'
+    echo FERRITIN_BLOOD_OK
+fi
+echo FERRITIN_INITRAMFS_OK
+$bb poweroff -f

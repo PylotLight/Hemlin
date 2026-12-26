@@ -10,8 +10,9 @@ pub extern service FerritinHost {
 }
 
 pub fn main() -> u8 {
-    provide { ferritin.nasd.FerritinHost, std.sys.SystemEnv } {
+    provide { ferritin.nasd.FerritinHost, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
         let args = std.os.args()
+        if args.len() == 1 && args[0] == "--sysfs" { return sysfs_report() }
         if args.len() == 1 && args[0] == "--inventory" {
             return FerritinHost.inventory()
         }

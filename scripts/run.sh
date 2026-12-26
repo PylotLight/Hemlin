@@ -6,10 +6,11 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="${PLATFORM:-linux/arm64}"
 case "$PLATFORM" in
-  linux/arm64) IMG=ferritin-build; artifact=ferritin-nasd ;;
-  linux/amd64) IMG=ferritin-build-amd64; artifact=ferritin-nasd-amd64 ;;
+  linux/arm64) machine=aarch64; artifact=ferritin-nasd ;;
+  linux/amd64) machine=x86-64; artifact=ferritin-nasd-amd64 ;;
   *) echo "Unsupported platform: $PLATFORM" >&2; exit 2 ;;
 esac
+IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
 PORT="${PORT:-8199}"
 for source in "$REPO"/nasd/*.blood "$REPO"/nasd/*.c; do
   if [[ ! -x "$REPO/bin/$artifact" || $source -nt "$REPO/bin/$artifact" ]]; then
@@ -17,6 +18,14 @@ for source in "$REPO"/nasd/*.blood "$REPO"/nasd/*.c; do
     exit 1
   fi
 done
+file -L "$REPO/bin/$artifact" | grep -E "ELF.*$machine" || { echo "Expected $PLATFORM artifact" >&2; exit 1; }
+case "${1:-}" in
+  --check) echo "Artifact ready for $IMG"; exit 0 ;;
+  smoke|'') ;;
+  *) echo "usage: bash scripts/run.sh [--check|smoke]" >&2; exit 2 ;;
+esac
+[[ $(docker image inspect "$IMG" --format '{{.Os}}/{{.Architecture}}') == "$PLATFORM" ]] ||
+  { echo "Build the matching image using PLATFORM=$PLATFORM ./scripts/build.sh" >&2; exit 1; }
 
 if [ "${1:-}" = "smoke" ]; then
   id=$(docker run -d --rm --platform "$PLATFORM" -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \

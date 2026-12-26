@@ -1,0 +1,3 @@
+# The upstream virt config supplies PL011, PCI/MMIO virtio block, console,
+# networking, virtiofs, RNG and ext4. Add the VZ socket transport.
+CONFIG_VIRTIO_VSOCKETS=y

@@ -82,6 +82,6 @@ serve as a durable audit trail.
    k3s outage. Require a separate migration decision and verified backups
    before any production disk writes.
 
-The C fixtures and native Blood tests passed. The [QEMU test](../tests/linux.py)
-also replayed real Linux output for a read-only virtio root. No x86-64 boot,
+The C fixtures and native Blood tests passed. The [QEMU test](../tests/boot.py)
+exercises ARM64 boot without real disks. No x86-64 boot,
 physical controller, storage engine or recovery drill has been validated.

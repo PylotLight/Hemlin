@@ -4,7 +4,7 @@
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
     name: "ferritin.nasd"
-    caps: [.Env]
+    caps: [.Env, .Fs, .Stdio]
     entry: "ferritin.nasd.main"
     ffi: .Some { value: Ffi {
         symbols: ["frt_srv_*"]
@@ -16,6 +16,6 @@ Package {
         }
     } }
     batches: [
-        Batch { name: "ferritin.nasd", marks: [.Leaf], include: ["main.blood"] }
+        Batch { name: "ferritin.nasd", marks: [.Leaf], include: ["main.blood", "sysfs.blood"] }
     ]
 }

@@ -1,8 +1,5 @@
-# Ferritin build image: Ubuntu 24.04 + clang/lld for the Blood compiler.
-# The Blood toolchain itself is mounted read-only from bloodos/vendor
-# (see scripts/build.sh). Building this image uses apt. Compilation is offline.
-FROM ubuntu:24.04
-RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends \
-      clang lld ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+# Match the guest's glibc release. Only image construction needs the network.
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -y --setopt=install_weak_deps=False install \
+      clang lld gcc glibc-devel util-linux-core procps-ng \
+ && dnf clean all

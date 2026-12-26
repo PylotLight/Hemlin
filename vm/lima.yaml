@@ -1,21 +1,67 @@
+minimumLimaVersion: 2.3.2
 vmType: vz
 arch: aarch64
 cpus: 2
-memory: 1GiB
-disk: 8GiB
+memory: 2GiB
+disk: 32GiB
+# Image and SHA-256 pinned from Lima 2.3.2 template:_images/fedora-45.
+# When upgrading, verify the new Fedora release checksum before changing both.
 images:
-  - location: "~/Library/Caches/colima/caches/b0992ab88f5a3c0c436bbb3065c01466f20dc1dd0eb0a60299d410176f21a1c3"
+  - location: "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2"
     arch: aarch64
-    digest: sha256:1fc0354f4f99734ce3886628cc7af8b0437c1a1d391b126bd09cba0df35ee53f
+    digest: sha256:1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c
 mounts: []
+propagateProxyEnv: false
 ssh:
   loadDotSSHPubKeys: false
+  forwardAgent: false
 containerd:
   system: false
   user: false
+hostResolver:
+  hosts:
+    host.docker.internal: host.lima.internal
+provision:
+  # The owner of this socket has root-equivalent access inside the VM.
+  # Limit that access to the Lima login, never the Ferritin service.
+  - mode: data
+    path: /etc/systemd/system/docker.socket.d/ferritin.conf
+    content: |
+      [Socket]
+      SocketUser={{.User}}
+      SocketMode=0600
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      packages=(moby-engine docker-cli container-selinux policycoreutils
+                clang lld gcc glibc-devel tar file util-linux util-linux-core procps-ng)
+      if ! rpm -q "${packages[@]}" >/dev/null; then
+        dnf -y install "${packages[@]}"
+      fi
+      restorecon -RF /etc/systemd/system/docker.socket.d
+      systemctl daemon-reload
+      systemctl enable --now docker.socket docker.service
+probes:
+  - mode: readiness
+    description: Docker Engine accepts the Lima guest user
+    script: |
+      #!/bin/bash
+      timeout 60s bash -c 'until docker --host unix:///var/run/docker.sock info >/dev/null 2>&1; do sleep 2; done'
+    hint: Check guest cloud-init-output.log and journalctl -u docker.socket -u docker.service
 portForwards:
+  - guestSocket: "/var/run/docker.sock"
+    hostSocket: "{{.Dir}}/sock/docker.sock"
   - guestPort: 8199
+    proto: tcp
     hostIP: "127.0.0.1"
     hostPort: 18199
+  - guestPort: 8080
+    proto: tcp
+    hostIP: "127.0.0.1"
+    hostPort: 18080
   - guestPortRange: [1, 65535]
+    guestIP: "0.0.0.0"
+    guestIPMustBeZero: false
+    proto: any
     ignore: true

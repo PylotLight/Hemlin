@@ -1,8 +1,10 @@
 # Ferritin
 
-**Read-only NAS and Mac VM prototype.** Ferritin uses [Blood](https://github.com/anomalyco/blood)
-for local VM lifecycle decisions and storage audits. The Linux daemon
-collects disk facts, runs diagnostic jobs and serves a small portal.
+**Ferritin OS** is a custom Linux appliance under development. Our
+[Buildroot tree](os/) selects the kernel, toolchain, filesystem and startup
+checks. The [Blood](https://github.com/anomalyco/blood) controller manages
+the Mac VM and audits storage. A separate Fedora build guest lets us test
+the VM integration and compile the custom OS on Apple Silicon.
 There is no production installer or storage write API.
 
 Start with the [fleet architecture and evidence](docs/ferritin-fleet.md)
@@ -21,7 +23,9 @@ web/index.html      portal UI (static, served by the daemon)
 cli/                native Blood lifecycle and offline inventory audit
 nasd/main.blood     Blood entry point for the daemon and --inventory
 nasd/ferritin_host.c  C host half: HTTP, argv-allowlist verbs, jobs
-scripts/            Docker build (vendored Blood toolchain) + smoke run
+os/                 Buildroot external tree for the ARM64 virt target
+vm/                 Lima reference guest and systemd service
+scripts/            build, deployment and runtime adapters
 ```
 
 The C host executes a fixed list of read-only commands using argv arrays.
@@ -37,21 +41,60 @@ only needs a C compiler. All disks here are synthetic or virtual.
 bash scripts/test-host.sh
 mkdir -p bin
 (cd cli && blood test && blood lint && blood build --release -o ../bin/ferritin)
+(cd nasd && blood test && blood lint)
 bash scripts/test-native.sh --offline
-uv run --no-cache --offline --no-project tests/linux.py
+bash tests/docker.sh
+uv run --offline --no-cache --no-project tests/cli.py
 ```
 
-The last check needs Lima, the exact cached image, QEMU, e2fsprogs and
-about 4 GiB of temporary space. It boots Linux under CPU emulation with
-networking disabled, checks the unit against a placeholder executable,
-and replays guest disk facts through the native daemon and Blood policy.
+The Docker tests use mocks, including a conflicting context and a failed
+port forward. They never connect to a Docker engine.
 Omit `--offline` from the native shell test to also exercise localhost HTTP.
 To audit a saved API response, pipe it into `bin/ferritin audit`. A successful
 audit means the report was produced. Every device is blocked for writes.
 
-## Build & run
+## Build Ferritin OS
 
-Linux builds need Docker and the vendored Blood 0.0.21 toolchain under
+The ARM64 target uses Buildroot 2026.11, Linux 6.18.70, Arm GNU 15.2.rel1,
+glibc, BusyBox init and a 128 MiB read-only ext4 root. The current target
+boots directly under QEMU. It has no provisioned user, writable data
+partition, network management plane or support for installation on hardware.
+
+With the dedicated Fedora build guest running, set BUILDROOT to your clean
+Buildroot 2026.11 source directory (default ~/repos/Personal/bloodos/buildroot).
+The script installs build tools inside that VM, streams the source and
+selected cached downloads over SSH, and retains incremental output inside
+the VM. The first build may fetch missing upstream packages. Only the kernel
+and filesystem are returned to bin/os on the Mac.
+
+```sh
+bash scripts/build-os.sh --check
+bash scripts/build-os.sh --with-daemon
+uv run --offline --no-cache --no-project tests/boot.py --images bin/os
+```
+
+The boot test requires qemu-system-aarch64. It attaches only the generated
+filesystem and disables networking. The startup script must confirm the
+hostname, a read-only root, sysfs block visibility and successful lsblk.
+The `--with-daemon` option needs a fresh ARM64 binary from the guest.
+It adds the portal and binary and runs the Blood sysfs collector at boot.
+Omit the flag to qualify just the base filesystem and kernel.
+
+A faster, independent boot experiment reuses only the kernel, BusyBox and
+glibc libraries from the existing bloodos image and runs our PID 1 in a
+fresh initramfs. It needs debugfs from e2fsprogs and cpio. This verifies
+the early boot code separately from the source build.
+
+```sh
+uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz"
+# After the portable ARM64 daemon has been built:
+uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz" --daemon bin/ferritin-nasd
+```
+
+## Optional Docker builder
+
+The alternate container build needs a Docker engine with project and
+compiler path mounts and the vendored Blood 0.0.21 toolchain under
 `~/repos/Personal/bloodos/vendor`. Set BLOOD_DIR for another installation.
 The x86-64 directory has the suffix `-x86_64`. The initial builder image
 build requires network access unless cached. Compilation runs offline.
@@ -66,27 +109,36 @@ PLATFORM=linux/amd64 ./scripts/build.sh  # bin/ferritin-nasd-amd64
 
 ## Mac VM experiment
 
-On Apple Silicon with Lima 2.3.2 and the matching cached Colima image,
-run these commands from the repository root. The wrapper builds the
-native Blood CLI on demand. The Linux build uses the Docker setup above.
+On Apple Silicon, install Lima 2.3.2 or later, Docker CLI with Buildx,
+Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.21
+directory if needed. The wrapper builds the native Blood CLI on demand.
+No pre-existing Docker engine is required. First boot downloads the pinned
+Fedora Cloud 45 ARM64 disk and installs Moby and build tools in the guest.
 
 ```sh
-bash scripts/test-host.sh
 bash scripts/vm.sh check
-./scripts/build.sh
 bash scripts/vm.sh start
 bash scripts/vm.sh status
+docker --context ferritin info
 bash scripts/vm.sh smoke
+bash scripts/vm.sh benchmark
+bash scripts/vm.sh shell
 bash scripts/vm.sh stop
 ```
 
-The start command provisions a dedicated VM under ~/.ferritin-lima
-and checks the portal at http://127.0.0.1:18199. Stop preserves the
+Start provisions a dedicated VM under ~/.ferritin-lima-v2, compiles the
+daemon in the guest and checks the portal at http://127.0.0.1:18199.
+The ferritin Docker context is created only for this VM's Unix socket.
+Commands leave the active context alone. No host directories are mounted.
+Keep the socket private because it grants root-equivalent guest access.
+Smoke builds a disposable BusyBox image, checks its HTTP response on
+127.0.0.1:18080 and removes test resources. Benchmark measures five Docker
+socket requests. To test persistence on an idle Ferritin VM, run
+`bash tests/lifecycle.sh --restart` before stopping. Stop preserves the
 virtual disk. Check and start refuse broken instances or a stored
 configuration that differs from the template. Inspect drift before
 deciding whether to recreate a VM. There is no automatic deletion.
-The template pins a machine-local cache file. Check fails if it is
-missing or changed. There is no automatic download. Use only for local
+Use only for local
 testing, since the API lacks authentication. See [validation status](docs/ferritin-fleet.md#8-mac-prototype).
 
 ## Endpoints (PoC)

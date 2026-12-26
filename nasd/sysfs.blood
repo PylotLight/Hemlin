@@ -1,0 +1,37 @@
+namespace ferritin.nasd
+
+// Early boot has sysfs but no udev database or util-linux. Keep this
+// evidence separate from full inventory. It cannot establish disk ownership.
+@derive(std.Json)
+struct BlockFact { name: str, sectors_512: u64, read_only: bool }
+
+priv fn fact(name: str, sectors: str, ro: str) -> BlockFact fails { std.Malformed, std.Overflow } {
+    if ro != "0" && ro != "1" { fail std.Malformed { at: 0 } }
+    BlockFact { name: name.clone(), sectors_512: std.num.parse_u64(sectors)?, read_only: ro == "1" }
+}
+
+fn sysfs_report() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let facts: Vec<BlockFact> = []
+        for item in std.sys.Fs.list("/sys/class/block")? {
+            let dir = std.path.join("/sys/class/block", item.name)
+            let sectors = std.sys.Fs.read_text(std.path.join(dir, "size"))?
+            let ro = std.sys.Fs.read_text(std.path.join(dir, "ro"))?
+            facts.push(fact(item.name, sectors.trim(), ro.trim())?)
+        }
+        let json = std.json.encode(facts)
+        std.sys.Stdio.write_out(std.bytes.of_str("$json\n"))?
+        0u8
+    } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Cannot read block facts at $path"); 1u8 },
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("Invalid sysfs block field"); 1u8 },
+        std.Overflow { .. } => { std.sys.Stdio.eprintln("Invalid sector count"); 1u8 },
+    }
+}
+
+test "preserve kernel units and read-only status" {
+    let disk = fact("vda", "65536", "1")?
+    assert disk.sectors_512 == 65536
+    assert disk.read_only
+    assert !fact("vdb", "0", "0")?.read_only
+}
