@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The small bootable artifacts for the x86-64 bare-metal NAS target
 # (docs/perf.md). Both carry the same payload — the kernel EFI stub with
-# its embedded initramfs at EFI/BOOT/BOOTX64.EFI — and an 8 MiB budget:
+# its embedded initramfs at EFI/BOOT/BOOTX64.EFI — under budgets of
+# 16 MiB (raw) / 8 MiB (ISO):
 #
 #   ferritin-x86_64.img  RAW FAT16 image, the superfloppy shape run.sh
 #     already proves: boots under OVMF's virtio-blk scan, on real UEFI
