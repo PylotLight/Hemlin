@@ -1323,19 +1323,29 @@ static void ext4_rollback(DiskCreate *txn) {
         char *undo[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount", d->mountpoint, NULL};
         free(argv_capture(undo, &code));
         if (code != 0) return; /* Keep the mounted image and attachment. */
+        txn->mounted = false;
     }
     if (*d->loop) {
         char *argv[] = {"losetup", "-d", d->loop, NULL};
         free(argv_capture(argv, &code));
+        if (code != 0) return;
+        d->loop[0] = 0;
     }
     if (txn->truncated) unlink(d->file);
 }
+
+static bool loop_attached(const char *dev, const char *file);
 
 static bool ext4_remove(Disk disk, char **output) {
     char step[32] = "umount";
     char *out = NULL;
     int code = -1;
     bool ok = true;
+    bool attached = devnode_exists(disk.loop);
+    if (attached && !loop_attached(disk.loop, disk.file)) {
+        *output = step_failure("loop ownership", NULL);
+        return false;
+    }
     if (mountpoint_active(disk.mountpoint)) {
         /* Host namespace, like the disk-add mount: clients must see it. */
         char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount",
@@ -1344,9 +1354,10 @@ static bool ext4_remove(Disk disk, char **output) {
         ok = out != NULL && code == 0;
     }
     /* A loop device that is already gone means reboot drift, not failure. */
-    if (ok && devnode_exists(disk.loop)) {
+    if (ok && attached) {
         snprintf(step, sizeof(step), "%s", "losetup");
         char *argv[] = {"losetup", "-d", disk.loop, NULL};
+        free(out);
         out = argv_capture(argv, &code);
         ok = out != NULL && code == 0;
     }

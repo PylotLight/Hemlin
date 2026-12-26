@@ -270,6 +270,10 @@ int main(int argc, char **argv) {
     assert(strstr(read_log(), " umount "));
     assert(!strstr(read_log(), "losetup -d"));
     assert(access(txn.disk.file, F_OK) == 0);
+    setenv("FAIL_TOOL", "losetup", 1);
+    storage_host.rollback(&txn);
+    unsetenv("FAIL_TOOL");
+    assert(!txn.mounted && access(txn.disk.file, F_OK) == 0);
     storage_host.rollback(&txn);
     assert(strstr(read_log(), "losetup -d /dev/loop9"));
     assert(access(txn.disk.file, F_OK) != 0);
@@ -314,6 +318,7 @@ int main(int argc, char **argv) {
     check("DELETE /api/disks/ghost HTTP/1.1\r\n\r\n", "404", "unknown disk");
     check("DELETE /api/disks/Data0 HTTP/1.1\r\n\r\n", "400", "invalid disk name");
     /* removal: unmount, detach, drop from state */
+    setenv("FERRITIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
     snprintf(expect, sizeof(expect),
              "nsenter --mount=/proc/1/ns/mnt umount %s/mnt/data0\n", dir);
@@ -367,8 +372,11 @@ int main(int argc, char **argv) {
     state_reconcile();
     assert(strstr(read_log(), attach));
     assert(!strstr(read_log(), mounted));
-    unsetenv("FERRITIN_LOSETUP_BACKING");
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "failed at loop ownership");
+    assert(!strstr(read_log(), "losetup -d"));
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    unsetenv("FERRITIN_LOSETUP_BACKING");
 
     /* shares: a directory exported on a managed disk */
     unsetenv("FERRITIN_NFS_DIR");
@@ -457,7 +465,9 @@ int main(int argc, char **argv) {
     check(add, "200 OK", "failed at label");
     check(shares_get, "200 OK", "{\"shares\":[]}");
     unsetenv("FAIL_TOOL");
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    unsetenv("FERRITIN_LOSETUP_BACKING");
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
@@ -494,6 +504,7 @@ int main(int argc, char **argv) {
     unlink(path);
     snprintf(path, sizeof(path), "%s/setfacl", dir);
     unlink(path);
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
     /* onboarding: derived from state, drives the first boot */
