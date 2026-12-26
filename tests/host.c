@@ -122,6 +122,7 @@ int main(int argc, char **argv) {
             for (int i = 1; i < argc; i++)
                 if (!strcmp(argv[i], "--show") || !strcmp(argv[i], "-s")) {
                     puts("/dev/loop9");
+                    if (getenv("TEST_ATTACH_FAIL")) return 1;
                     break;
                 }
         }
@@ -242,6 +243,38 @@ int main(int argc, char **argv) {
     check(disks_get, "200 OK", "\"candidates_error\":\"disk inventory unavailable\"");
     setenv("FIXTURE", "ok", 1);
     char expect[700];
+    /* A plausible device printed by a failed attach is not ours. */
+    reset_log();
+    setenv("TEST_ATTACH_FAIL", "1", 1);
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "failed at losetup");
+    unsetenv("TEST_ATTACH_FAIL");
+    assert(!strstr(read_log(), "mkfs.ext4"));
+    assert(!strstr(read_log(), "losetup -d"));
+    assert(!strstr(read_log(), "nsenter"));
+    assert(STATE.n_disks == 0);
+
+    /* An unsuccessful rollback must leave the mounted image attached. */
+    DiskCreate txn = {0};
+    char *output = NULL;
+    assert(storage_host.create(&txn, "partial", 64, &output));
+    free(output);
+    assert(STATE.n_disks == 0 && txn.mounted);
+    pf = fopen(txn.disk.file, "w"); /* fixture truncate only logs */
+    assert(pf);
+    fclose(pf);
+    reset_log();
+    setenv("FAIL_TOOL", "nsenter", 1);
+    storage_host.rollback(&txn);
+    unsetenv("FAIL_TOOL");
+    assert(strstr(read_log(), " umount "));
+    assert(!strstr(read_log(), "losetup -d"));
+    assert(access(txn.disk.file, F_OK) == 0);
+    storage_host.rollback(&txn);
+    assert(strstr(read_log(), "losetup -d /dev/loop9"));
+    assert(access(txn.disk.file, F_OK) != 0);
+    assert(rmdir(txn.disk.mountpoint) == 0);
+    reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
     snprintf(expect, sizeof(expect), "truncate -s 67108864 %s/disks/data0.img\n", dir);

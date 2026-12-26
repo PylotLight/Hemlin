@@ -1229,6 +1229,144 @@ static void route_disks(Resp *r) {
     jb_add(&r->body, "],\"candidates_error\":null}");
 }
 
+/* Routes own validation, jobs and persistence. A zeroed transaction tracks
+ * partial creation until state_save commits it. Output belongs to the caller. */
+typedef struct {
+    Disk disk;
+    bool truncated, mounted;
+} DiskCreate;
+
+typedef struct {
+    bool (*create)(DiskCreate *, const char *, unsigned long long, char **);
+    void (*rollback)(DiskCreate *);
+    bool (*remove)(Disk, char **);
+    void (*restore)(Disk *);
+} StorageHost;
+
+static bool ext4_create(DiskCreate *txn, const char *owned, unsigned long long mb,
+                        char **output) {
+    Disk *disk = &txn->disk;
+    char disks_dir[512], mount_root[512], size_str[32];
+    char *file = disk->file, *mountpoint = disk->mountpoint;
+    snprintf(disks_dir, sizeof(disks_dir), "%s/disks", state_dir());
+    snprintf(mount_root, sizeof(mount_root), "%s/mnt", state_dir());
+    snprintf(file, sizeof(disk->file), "%s/disks/%s.img", state_dir(), owned);
+    snprintf(mountpoint, sizeof(disk->mountpoint), "%s/%s", mount_root, owned);
+    unsigned long long bytes = mb * (1024ULL * 1024ULL);
+    snprintf(size_str, sizeof(size_str), "%llu", bytes);
+
+    char step[32] = "state";
+    char *out = NULL;
+    int code = -1;
+    char *loop = disk->loop;
+    bool ok = mkdir_p(state_dir()) && mkdir_p(disks_dir) && mkdir_p(mount_root);
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "truncate");
+        char *argv[] = {"truncate", "-s", size_str, file, NULL};
+        out = argv_capture(argv, &code);
+        txn->truncated = out != NULL; /* the image exists even on a failed resize */
+        ok = out != NULL && code == 0;
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "losetup");
+        char *argv[] = {"losetup", "--find", "--show", file, NULL};
+        free(out);
+        out = argv_capture(argv, &code);
+        char *dev = out ? trim(out) : NULL;
+        ok = dev && code == 0 && loop_device_ok(dev) && strlen(dev) < sizeof(disk->loop);
+        if (ok) strcpy(loop, dev);
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "mkfs");
+        char *argv[] = {"mkfs.ext4", "-q", loop, NULL};
+        free(out);
+        out = argv_capture(argv, &code);
+        ok = out != NULL && code == 0;
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "mountpoint");
+        ok = mkdir_p(mountpoint);
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "mount");
+        /* The service's private mount namespace (ProtectSystem +
+         * ReadWritePaths) would hide the mount from NFS/SMB clients and
+         * from the host. Mount through PID 1's namespace instead: the
+         * loop device and the mountpoint exist in both trees, and the
+         * service namespace is a slave of the host's, so the mount also
+         * propagates back in — the daemon sees what clients see. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                        loop, mountpoint, NULL};
+        free(out);
+        out = argv_capture(argv, &code);
+        ok = out != NULL && code == 0;
+        txn->mounted = code == 0;
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "label");
+        free(out);
+        ok = label_selinux(mountpoint, &out, &code);
+    }
+    if (ok) {
+        snprintf(disk->name, sizeof(disk->name), "%s", owned);
+        disk->size = bytes;
+        snprintf(disk->fs, sizeof(disk->fs), "%s", "ext4");
+    }
+    *output = ok ? out : step_failure(step, out);
+    return ok;
+}
+
+static void ext4_rollback(DiskCreate *txn) {
+    Disk *d = &txn->disk;
+    int code = -1;
+    if (txn->mounted) {
+        char *undo[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount", d->mountpoint, NULL};
+        free(argv_capture(undo, &code));
+        if (code != 0) return; /* Keep the mounted image and attachment. */
+    }
+    if (*d->loop) {
+        char *argv[] = {"losetup", "-d", d->loop, NULL};
+        free(argv_capture(argv, &code));
+    }
+    if (txn->truncated) unlink(d->file);
+}
+
+static bool ext4_remove(Disk disk, char **output) {
+    char step[32] = "umount";
+    char *out = NULL;
+    int code = -1;
+    bool ok = true;
+    if (mountpoint_active(disk.mountpoint)) {
+        /* Host namespace, like the disk-add mount: clients must see it. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount",
+                        disk.mountpoint, NULL};
+        out = argv_capture(argv, &code);
+        ok = out != NULL && code == 0;
+    }
+    /* A loop device that is already gone means reboot drift, not failure. */
+    if (ok && devnode_exists(disk.loop)) {
+        snprintf(step, sizeof(step), "%s", "losetup");
+        char *argv[] = {"losetup", "-d", disk.loop, NULL};
+        out = argv_capture(argv, &code);
+        ok = out != NULL && code == 0;
+    }
+    if (ok) {
+        unlink(disk.file);
+        rmdir(disk.mountpoint);
+    }
+    *output = ok ? out : step_failure(step, out);
+    return ok;
+}
+
+static void ext4_restore(Disk *d);
+
+static const StorageHost storage_host = {
+    .create = ext4_create,
+    .rollback = ext4_rollback,
+    .remove = ext4_remove,
+    .restore = ext4_restore,
+};
+
 static void route_disk_add(Resp *r, const char *body) {
     JV *jv = jv_parse(body);
     const char *name = jv ? jv_str(jv, "name") : NULL;
@@ -1291,99 +1429,19 @@ static void route_disk_add(Resp *r, const char *body) {
         jb_add(&r->body, "{\"error\":\"out of memory\"}");
         return;
     }
-    char disks_dir[512], file[512], mount_root[512], mountpoint[512], size_str[32];
-    snprintf(disks_dir, sizeof(disks_dir), "%s/disks", state_dir());
-    snprintf(mount_root, sizeof(mount_root), "%s/mnt", state_dir());
-    snprintf(file, sizeof(file), "%s/disks/%s.img", state_dir(), owned);
-    snprintf(mountpoint, sizeof(mountpoint), "%s/%s", mount_root, owned);
-    unsigned long long bytes = mb * (1024ULL * 1024ULL);
-    snprintf(size_str, sizeof(size_str), "%llu", bytes);
-
     Job *job = job_start("disk-create");
-    char step[32] = "state";
-    char *out = NULL;
-    int code = -1;
-    char *loop = NULL;
-    bool truncated = false;
-    bool mounted = false;
-    bool ok = mkdir_p(state_dir()) && mkdir_p(disks_dir) && mkdir_p(mount_root);
+    DiskCreate txn = {0};
+    char *output = NULL;
+    bool ok = storage_host.create(&txn, owned, mb, &output);
     if (ok) {
-        snprintf(step, sizeof(step), "%s", "truncate");
-        char *argv[] = {"truncate", "-s", size_str, file, NULL};
-        out = argv_capture(argv, &code);
-        truncated = out != NULL; /* the image exists even on a failed resize */
-        ok = out != NULL && code == 0;
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "losetup");
-        char *argv[] = {"losetup", "--find", "--show", file, NULL};
-        out = argv_capture(argv, &code);
-        if (out) {
-            loop = trim(out);
-            if (!loop_device_ok(loop)) ok = false;
-        } else {
-            ok = false;
-        }
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "mkfs");
-        char *argv[] = {"mkfs.ext4", "-q", loop, NULL};
-        out = argv_capture(argv, &code);
-        ok = out != NULL && code == 0;
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "mountpoint");
-        ok = mkdir_p(mountpoint);
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "mount");
-        /* The service's private mount namespace (ProtectSystem +
-         * ReadWritePaths) would hide the mount from NFS/SMB clients and
-         * from the host. Mount through PID 1's namespace instead: the
-         * loop device and the mountpoint exist in both trees, and the
-         * service namespace is a slave of the host's, so the mount also
-         * propagates back in — the daemon sees what clients see. */
-        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
-                        loop, mountpoint, NULL};
-        out = argv_capture(argv, &code);
-        ok = out != NULL && code == 0;
-        mounted = code == 0;
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "label");
-        free(out);
-        ok = label_selinux(mountpoint, &out, &code);
-    }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "state");
-        Disk *disk = &STATE.disk[STATE.n_disks];
-        snprintf(disk->name, sizeof(disk->name), "%s", owned);
-        snprintf(disk->file, sizeof(disk->file), "%s", file);
-        disk->size = bytes;
-        snprintf(disk->loop, sizeof(disk->loop), "%s", loop);
-        snprintf(disk->fs, sizeof(disk->fs), "%s", "ext4");
-        snprintf(disk->mountpoint, sizeof(disk->mountpoint), "%s", mountpoint);
-        STATE.n_disks++;
+        STATE.disk[STATE.n_disks++] = txn.disk;
         if (!state_save()) {
             STATE.n_disks--;
+            output = step_failure("state", output);
             ok = false;
         }
     }
-    if (!ok) {
-        /* Preserve the backing image if the host mount cannot be undone. */
-        if (mounted) {
-            char *undo[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount", mountpoint, NULL};
-            free(argv_capture(undo, &code));
-            mounted = code != 0;
-        }
-        if (!mounted && loop && loop_device_ok(loop)) {
-            char *argv[] = {"losetup", "-d", loop, NULL};
-            char *undo = argv_capture(argv, &code);
-            free(undo);
-        }
-        if (!mounted && truncated) unlink(file);
-    }
-    char *output = ok ? out : step_failure(step, out);
+    if (!ok) storage_host.rollback(&txn);
     job_finish(job, output, ok);
     job_reply(r, job);
     free(owned);
@@ -1410,28 +1468,9 @@ static void route_disk_remove(Resp *r, const char *name) {
     }
     Disk disk = STATE.disk[idx]; /* a snapshot; state shrinks only on success */
     Job *job = job_start("disk-remove");
-    char step[32] = "umount";
-    char *out = NULL;
-    int code = -1;
-    bool ok = true;
-    if (mountpoint_active(disk.mountpoint)) {
-        /* Host namespace, like the disk-add mount: clients must see it. */
-        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount",
-                        disk.mountpoint, NULL};
-        out = argv_capture(argv, &code);
-        ok = out != NULL && code == 0;
-    }
-    /* A loop device that is already gone means reboot drift, not failure. */
-    if (ok && devnode_exists(disk.loop)) {
-        snprintf(step, sizeof(step), "%s", "losetup");
-        char *argv[] = {"losetup", "-d", disk.loop, NULL};
-        out = argv_capture(argv, &code);
-        ok = out != NULL && code == 0;
-    }
+    char *output = NULL;
+    bool ok = storage_host.remove(disk, &output);
     if (ok) {
-        snprintf(step, sizeof(step), "%s", "state");
-        unlink(disk.file);
-        rmdir(disk.mountpoint);
         Disk saved = disk;
         for (int i = idx; i < STATE.n_disks - 1; i++) STATE.disk[i] = STATE.disk[i + 1];
         STATE.n_disks--;
@@ -1439,10 +1478,10 @@ static void route_disk_remove(Resp *r, const char *name) {
             for (int i = STATE.n_disks; i > idx; i--) STATE.disk[i] = STATE.disk[i - 1];
             STATE.disk[idx] = saved;
             STATE.n_disks++;
+            output = step_failure("state", output);
             ok = false;
         }
     }
-    char *output = ok ? out : step_failure(step, out);
     job_finish(job, output, ok);
     job_reply(r, job);
 }
@@ -1848,6 +1887,23 @@ static bool loop_attached(const char *dev, const char *file) {
     return ok;
 }
 
+static void ext4_restore(Disk *d) {
+    if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
+        char *attach[] = {"losetup", d->loop, d->file, NULL};
+        int code;
+        char *out = argv_capture(attach, &code);
+        free(out);
+        if (code != 0) return;
+    }
+    mkdir_p(d->mountpoint);
+    /* Host namespace, like route_disk_add: clients must see it. */
+    char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                    d->loop, d->mountpoint, NULL};
+    int code;
+    char *out = argv_capture(argv, &code);
+    free(out);
+}
+
 /* Mount half of reconcile: re-attach and re-mount every disk the kernel
  * mount table does not list yet. Returns true when all disks are mounted. */
 static bool reconcile_mount_pass(void) {
@@ -1856,20 +1912,7 @@ static bool reconcile_mount_pass(void) {
         Disk *d = &STATE.disk[i];
         if (mountpoint_active(d->mountpoint)) continue;
         all = false;
-        if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
-            char *attach[] = {"losetup", d->loop, d->file, NULL};
-            int code;
-            char *out = argv_capture(attach, &code);
-            free(out);
-            if (code != 0) continue;
-        }
-        mkdir_p(d->mountpoint);
-        /* Host namespace, like route_disk_add: clients must see it. */
-        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
-                        d->loop, d->mountpoint, NULL};
-        int code;
-        char *out = argv_capture(argv, &code);
-        free(out);
+        storage_host.restore(d);
     }
     return all;
 }
