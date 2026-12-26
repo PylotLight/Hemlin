@@ -8,6 +8,7 @@ of what blood carries.
 
 Companion docs (in the wallfish repo):
 [plasma/ferritin report](../wallfish/docs/ferritin-report.md) ·
+[fleet & ZimaOS comparison](../wallfish/docs/ferritin-fleet.md) ·
 [OMV review + base options](../wallfish/docs/omv-feature-review.md) ·
 [landscape research](../wallfish/docs/blood-nas-os.md)
 
