@@ -7,7 +7,8 @@ the Mac VM and audits storage. A separate Fedora build guest lets us test
 the VM integration and compile the custom OS on Apple Silicon.
 There is no production installer or storage write API.
 
-Start with the [fleet architecture and evidence](docs/ferritin-fleet.md)
+Start with the [milestone status](docs/status.md), the
+[fleet architecture and evidence](docs/ferritin-fleet.md)
 and [bare-metal safety gates](docs/nas.md).
 
 Earlier design research
