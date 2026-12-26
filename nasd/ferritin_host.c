@@ -634,6 +634,22 @@ static bool valid_name(const char *s, bool digit_first) {
     return true;
 }
 
+/* mkfs.ext4 leaves the filesystem unlabeled, and an enforcing host's
+ * smbd/nfsd cannot traverse unlabeled_t. When FERRITIN_SELINUX_CONTEXT
+ * names a context (samba_share_t on the Fedora guest), label the mount
+ * root and each new share directory so both servers reach them; files
+ * created later inherit the label. state_reconcile re-labels the managed
+ * disks on start, healing disks labelled before this existed. */
+static bool label_selinux(const char *path, char **out, int *code) {
+    const char *ctx = getenv("FERRITIN_SELINUX_CONTEXT");
+    *out = NULL;
+    *code = 0;
+    if (!ctx || !*ctx) return true;
+    char *argv[] = {"chcon", "-R", "-t", (char *)ctx, "--", (char *)path, NULL};
+    *out = argv_capture(argv, code);
+    return *code == 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* passwd facts — the system view of a managed user                    */
 /* ------------------------------------------------------------------ */
@@ -1332,6 +1348,11 @@ static void route_disk_add(Resp *r, const char *body) {
         ok = out != NULL && code == 0;
     }
     if (ok) {
+        snprintf(step, sizeof(step), "%s", "label");
+        free(out);
+        ok = label_selinux(mountpoint, &out, &code);
+    }
+    if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
         Disk *disk = &STATE.disk[STATE.n_disks];
         snprintf(disk->name, sizeof(disk->name), "%s", owned);
@@ -1602,6 +1623,11 @@ static void route_share_add(Resp *r, const char *body) {
         }
     }
     if (ok) {
+        strcpy(step, "label");
+        free(out);
+        ok = label_selinux(path, &out, &code);
+    }
+    if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
         Share *share = &STATE.share[STATE.n_shares];
         snprintf(share->name, sizeof(share->name), "%s", owned);
@@ -1817,19 +1843,26 @@ static bool loop_attached(const char *dev, const char *file) {
 static void state_reconcile(void) {
     for (int i = 0; i < STATE.n_disks; i++) {
         Disk *d = &STATE.disk[i];
-        if (mountpoint_active(d->mountpoint)) continue;
-        if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
-            char *attach[] = {"losetup", d->loop, d->file, NULL};
+        if (!mountpoint_active(d->mountpoint)) {
+            if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
+                char *attach[] = {"losetup", d->loop, d->file, NULL};
+                int code;
+                char *out = argv_capture(attach, &code);
+                free(out);
+            }
+            mkdir_p(d->mountpoint);
+            /* Host namespace, like route_disk_add: clients must see it. */
+            char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                            d->loop, d->mountpoint, NULL};
             int code;
-            char *out = argv_capture(attach, &code);
+            char *out = argv_capture(argv, &code);
             free(out);
         }
-        mkdir_p(d->mountpoint);
-        /* Host namespace, like route_disk_add: clients must see it. */
-        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
-                        d->loop, d->mountpoint, NULL};
-        int code;
-        char *out = argv_capture(argv, &code);
+        /* The label is desired state too: heal a disk labelled before
+         * FERRITIN_SELINUX_CONTEXT existed, or by hand outside the job. */
+        char *out = NULL;
+        int code = -1;
+        label_selinux(d->mountpoint, &out, &code);
         free(out);
     }
 }

@@ -335,6 +335,7 @@ int main(int argc, char **argv) {
     unsetenv("FERRITIN_NFS_DIR");
     unsetenv("FERRITIN_SAMBA_DIR");
     unsetenv("FERRITIN_ACL_GROUP");
+    unsetenv("FERRITIN_SELINUX_CONTEXT");
     unsetenv("FAIL_TOOL");
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
@@ -403,6 +404,32 @@ int main(int argc, char **argv) {
             if (pass) remove(path);
         }
     }
+    /* FERRITIN_SELINUX_CONTEXT labels new share dirs and fresh mounts;
+     * reconcile re-labels the managed disks on start. */
+    setenv("FERRITIN_SELINUX_CONTEXT", "samba_share_t", 1);
+    snprintf(path, sizeof(path), "%s/chcon", dir);
+    assert(!symlink(argv[0], path));
+    reset_log();
+    check(add, "200 OK", "\"state\":\"done\"");
+    snprintf(expect, sizeof(expect), "chcon -R -t samba_share_t -- %s/mnt/data0/data\n", dir);
+    assert(strstr(read_log(), expect));
+    setenv("FAIL_TOOL", "chcon", 1);
+    check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    check(add, "200 OK", "failed at label");
+    check(shares_get, "200 OK", "{\"shares\":[]}");
+    unsetenv("FAIL_TOOL");
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    reset_log();
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "\"state\":\"done\"");
+    snprintf(expect, sizeof(expect), "chcon -R -t samba_share_t -- %s/mnt/data0\n", dir);
+    assert(strstr(read_log(), expect));
+    reset_log();
+    state_reconcile();
+    assert(strstr(read_log(), expect));
+    unsetenv("FERRITIN_SELINUX_CONTEXT");
+    snprintf(path, sizeof(path), "%s/chcon", dir);
+    unlink(path);
     unsetenv("FERRITIN_NFS_DIR");
     unsetenv("FERRITIN_SAMBA_DIR");
     unsetenv("FERRITIN_ACL_GROUP");
