@@ -286,6 +286,17 @@ PROBE
   fi
 fi
 
+# The minimal base served on top of ferritin-vm: a disposable lima
+# instance (qemu driver) boots the 16 MiB artifact through the host's
+# own UEFI firmware; the image self-checks (bare mode) and powers off.
+if want minimal-vm; then
+  if have limactl && [[ -s bin/ferritin-x86_64.img ]]; then
+    run minimal-vm bash scripts/minimal.sh vm
+  else
+    skip minimal-vm "need limactl + bin/ferritin-x86_64.img (run bash scripts/x86_64.sh iso)"
+  fi
+fi
+
 # The ARM64 ferritin-os image booting inside the Fedora guest.
 if want ferritin-in-ferritin; then
   if guest_up && images_ok; then
