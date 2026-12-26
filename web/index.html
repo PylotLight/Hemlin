@@ -84,9 +84,23 @@
   <section>
     <h2>Disks</h2>
     <table>
-      <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th><th>parent</th><th>read-only</th></tr></thead>
-      <tbody id="disks"><tr><td colspan="7">loading…</td></tr></tbody>
+      <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th><th>parent</th><th>read-only</th><th>blocked by</th></tr></thead>
+      <tbody id="disks"><tr><td colspan="8">loading…</td></tr></tbody>
     </table>
+  </section>
+
+  <section>
+    <h2>Data disks</h2>
+    <div class="row">
+      <input id="diskname" type="text" placeholder="disk name" spellcheck="false" autocomplete="off">
+      <input id="disksize" type="number" min="1" step="1" placeholder="size MB" style="min-width:80px">
+      <button id="diskadd">create loop disk</button>
+    </div>
+    <table>
+      <thead><tr><th>name</th><th>size</th><th>loop</th><th>fs</th><th>mount</th><th>mounted</th><th></th></tr></thead>
+      <tbody id="datadisks"><tr><td colspan="7">loading…</td></tr></tbody>
+    </table>
+    <pre class="out" id="diskmsg" hidden></pre>
   </section>
 
   <section>
@@ -157,14 +171,25 @@ async function tick() {
   } catch (e) { $("health").textContent = "unreachable"; }
 
   try {
-    const inv = await j("/api/inventory");
-    $("disks").innerHTML = (inv.devices || []).map((d) =>
-      `<tr><td>${esc(d.name)}</td><td>${esc(d.type)}</td>` +
-      `<td class="num">${human(d.size)}</td>` +
-      `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td>` +
-      `<td>${esc(d.parent || "—")}</td><td>${d.read_only === true ? "yes" : d.read_only === false ? "no" : "unknown"}</td></tr>`
-    ).join("") || `<tr><td colspan="7">no devices</td></tr>`;
-  } catch (e) { $("disks").innerHTML = `<tr><td colspan="7">Inventory unavailable</td></tr>`; }
+    const inv = await j("/api/disks");
+    if (inv.candidates_error) {
+      $("disks").innerHTML = `<tr><td colspan="8">Inventory unavailable</td></tr>`;
+    } else {
+      $("disks").innerHTML = (inv.candidates || []).map((d) =>
+        `<tr><td>${esc(d.name)}</td><td>${esc(d.type)}</td>` +
+        `<td class="num">${human(d.size)}</td>` +
+        `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td>` +
+        `<td>${esc(d.parent || "—")}</td><td>${d.read_only === true ? "yes" : d.read_only === false ? "no" : "unknown"}</td>` +
+        `<td class="warn">${esc(d.reason || "—")}</td></tr>`
+      ).join("") || `<tr><td colspan="8">no devices</td></tr>`;
+    }
+    $("datadisks").innerHTML = (inv.disks || []).map((x) =>
+      `<tr><td>${esc(x.name)}</td><td class="num">${human(x.size)}</td>` +
+      `<td>${esc(x.loop)}</td><td>${esc(x.fs)}</td><td>${esc(x.mountpoint)}</td>` +
+      `<td>${x.mounted === true ? "yes" : "no"}</td>` +
+      `<td><button data-diskdel="${esc(x.name)}">remove</button></td></tr>`
+    ).join("") || `<tr><td colspan="7">no managed disks</td></tr>`;
+  } catch (e) { $("disks").innerHTML = `<tr><td colspan="8">Inventory unavailable</td></tr>`; }
 
   try {
     const u = await j("/api/users");
@@ -253,6 +278,40 @@ $("username").addEventListener("keydown", (ev) => { if (ev.key === "Enter") user
 $("users").addEventListener("click", (ev) => {
   const n = ev.target && ev.target.dataset && ev.target.dataset.userdel;
   if (n) userRemove(n);
+});
+
+async function diskCreate() {
+  const name = $("diskname").value.trim();
+  const size = Number($("disksize").value);
+  const msg = $("diskmsg");
+  if (!name || !size) return;
+  msg.hidden = false;
+  msg.textContent = `disk-create ${name} (${size} MB) …`;
+  try {
+    const r = await writeJson("/api/disks", "POST", { name, size_mb: size });
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+    if (r.state === "done") { $("diskname").value = ""; $("disksize").value = ""; }
+  } catch (e) { msg.textContent = "disk-create failed: " + e; }
+  tick();
+}
+
+async function diskRemove(name) {
+  const msg = $("diskmsg");
+  msg.hidden = false;
+  msg.textContent = `disk-remove ${name} …`;
+  try {
+    const r = await writeJson("/api/disks/" + encodeURIComponent(name), "DELETE");
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+  } catch (e) { msg.textContent = "disk-remove failed: " + e; }
+  tick();
+}
+
+$("diskadd").addEventListener("click", diskCreate);
+$("diskname").addEventListener("keydown", (ev) => { if (ev.key === "Enter") diskCreate(); });
+$("disksize").addEventListener("keydown", (ev) => { if (ev.key === "Enter") diskCreate(); });
+$("datadisks").addEventListener("click", (ev) => {
+  const n = ev.target && ev.target.dataset && ev.target.dataset.diskdel;
+  if (n) diskRemove(n);
 });
 
 $("verbrow").innerHTML = VERBS.map((v) =>

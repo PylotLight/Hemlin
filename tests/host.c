@@ -14,6 +14,13 @@ static int fixture(int argc, char **argv) {
     }
     if (!strcmp(mode, "fail")) return 2;
     if (!strcmp(mode, "empty")) return 0;
+    if (!strcmp(mode, "freedisk")) {
+        /* Two unmounted whole disks: one writable, one read-only. Neither
+         * is "free" on evidence alone — that is the point. */
+        puts("NAME=\"vdb\" SIZE=\"1099511627776\" TYPE=\"disk\" MOUNTPOINT=\"\" TRAN=\"sata\" MODEL=\"Spinny\" PKNAME=\"\" RO=\"0\"");
+        puts("NAME=\"vdc\" SIZE=\"549755813888\" TYPE=\"disk\" MOUNTPOINT=\"\" TRAN=\"usb\" MODEL=\"Stick\" PKNAME=\"\" RO=\"1\"");
+        return 0;
+    }
     puts("NAME=\"vda\" SIZE=\"8589934592\" TYPE=\"disk\" MOUNTPOINT=\"\" TRAN=\"\" MODEL=\"VM disk\" PKNAME=\"\" RO=\"0\"");
     if (!strcmp(mode, "nul")) putchar(0);
     if (!strcmp(mode, "blank")) puts("");
@@ -64,6 +71,13 @@ static char *read_log(void) {
     buf[n] = 0;
     fclose(f);
     return buf;
+}
+
+static int count_in_log(const char *needle) {
+    char *log = read_log();
+    int n = 0;
+    for (const char *p = log; (p = strstr(p, needle)) != NULL; p += strlen(needle)) n++;
+    return n;
 }
 
 static void check(const char *request, const char *status, const char *body) {
@@ -174,6 +188,91 @@ int main(int argc, char **argv) {
     assert(strstr(state, "\"users\":[]"));
     assert(strstr(state, "\"disks\":[]"));
 
+    /* disks: candidates carry reasons (never a free disk from one
+     * mountpoint); loop-file disks are the only writers; the kernel mount
+     * table is the mounted truth. */
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fputs("/dev/sda1 / ext4 rw 0 0\n", pf);
+    fclose(pf);
+    setenv("FERRITIN_MOUNTS", path, 1);
+    snprintf(path, sizeof(path), "%s/dev", dir);
+    assert(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof(path), "%s/dev/loop9", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fclose(pf);
+    setenv("FERRITIN_DEVS", dir, 1);
+    reset_log();
+    setenv("FIXTURE", "ok", 1);
+    const char *disks_get = "GET /api/disks HTTP/1.1\r\n\r\n";
+    check(disks_get, "200 OK", "{\"disks\":[]");
+    check(disks_get, "200 OK", "\"name\":\"vda1\"");
+    check(disks_get, "200 OK", "\"reason\":\"system_root\"");
+    check(disks_get, "200 OK", "\"name\":\"vda\",\"size\"");
+    check(disks_get, "200 OK", "\"reason\":\"has_dependents\"}");
+    setenv("FIXTURE", "freedisk", 1);
+    check(disks_get, "200 OK", "\"name\":\"vdb\"");
+    check(disks_get, "200 OK", "\"reason\":\"unverified_ownership\"}");
+    check(disks_get, "200 OK", "\"name\":\"vdc\"");
+    check(disks_get, "200 OK", "\"reason\":\"read_only\"}");
+    setenv("FIXTURE", "fail", 1);
+    check(disks_get, "200 OK", "\"candidates_error\":\"disk inventory unavailable\"");
+    setenv("FIXTURE", "ok", 1);
+    char expect[700];
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "\"state\":\"done\"");
+    snprintf(expect, sizeof(expect), "truncate -s 67108864 %s/disks/data0.img\n", dir);
+    assert(strstr(read_log(), expect));
+    snprintf(expect, sizeof(expect), "losetup --find --show %s/disks/data0.img\n", dir);
+    assert(strstr(read_log(), expect));
+    assert(strstr(read_log(), "mkfs.ext4 -q /dev/loop9\n"));
+    snprintf(expect, sizeof(expect), "mount /dev/loop9 %s/mnt/data0\n", dir);
+    assert(strstr(read_log(), expect));
+    check(disks_get, "200 OK", "\"name\":\"data0\"");
+    check(disks_get, "200 OK", "\"loop\":\"/dev/loop9\"");
+    check(disks_get, "200 OK", "\"mounted\":false");
+    snprintf(path, sizeof(path), "%s/state.json", dir);
+    sf = fopen(path, "r");
+    assert(sf);
+    sn = fread(state, 1, sizeof(state) - 1, sf);
+    state[sn] = 0;
+    fclose(sf);
+    assert(strstr(state, "\"name\":\"data0\""));
+    assert(strstr(state, "\"loop\":\"/dev/loop9\""));
+    /* the kernel records the mount: desired state meets reality */
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "a");
+    assert(pf);
+    fprintf(pf, "/dev/loop9 %s/mnt/data0 ext4 rw 0 0\n", dir);
+    fclose(pf);
+    check(disks_get, "200 OK", "\"name\":\"data0\"");
+    check(disks_get, "200 OK", "\"mounted\":true");
+    /* refusals */
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"vda\",\"size_mb\":1}", "409", "inventory device");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":1}", "409", "already managed");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"Data0\",\"size_mb\":1}", "400", "invalid disk name");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data1\",\"size_mb\":0}", "400", "size_mb");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data1\",\"size_mb\":1.5}", "400", "size_mb");
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data1\"}", "400", "size_mb");
+    check("DELETE /api/disks/ghost HTTP/1.1\r\n\r\n", "404", "unknown disk");
+    check("DELETE /api/disks/Data0 HTTP/1.1\r\n\r\n", "400", "invalid disk name");
+    /* removal: unmount, detach, drop from state */
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    snprintf(expect, sizeof(expect), "umount %s/mnt/data0\n", dir);
+    assert(strstr(read_log(), expect));
+    assert(strstr(read_log(), "losetup -d /dev/loop9\n"));
+    check(disks_get, "200 OK", "{\"disks\":[]");
+    /* drift: a rebooted guest loses the loop node — removal still succeeds
+     * and runs no detach; only data0's detach is in the log. */
+    snprintf(path, sizeof(path), "%s/dev/loop9", dir);
+    remove(path);
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data1\",\"size_mb\":8}",
+          "200 OK", "\"state\":\"done\"");
+    check("DELETE /api/disks/data1 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    assert(count_in_log("losetup -d") == 1);
+
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
@@ -181,8 +280,14 @@ int main(int argc, char **argv) {
     remove(path);
     snprintf(path, sizeof(path), "%s/passwd", dir);
     remove(path);
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    remove(path);
     snprintf(path, sizeof(path), "%s/log", dir);
     remove(path);
+    snprintf(path, sizeof(path), "%s/dev/loop9", dir);
+    remove(path);
+    snprintf(path, sizeof(path), "%s/dev", dir);
+    rmdir(path);
     rmdir(dir);
     puts("host tests passed");
 }
