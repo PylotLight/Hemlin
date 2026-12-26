@@ -108,6 +108,15 @@ int main(int argc, char **argv) {
         if (!strcmp(tool, "userdel") && getenv("TEST_USERDEL_EXIT"))
             return atoi(getenv("TEST_USERDEL_EXIT"));
         if (!strcmp(tool, "losetup")) {
+            if (argc == 2) {
+                /* show mode: losetup <dev> answers with the backing file
+                 * while the device is attached, and nothing when free. */
+                const char *backing = getenv("FERRITIN_LOSETUP_BACKING");
+                if (backing && *backing) {
+                    printf("%s: [0056]:96171 (%s)\n", argv[1], backing);
+                    return 0;
+                }
+            }
             for (int i = 1; i < argc; i++)
                 if (!strcmp(argv[i], "--show") || !strcmp(argv[i], "-s")) {
                     puts("/dev/loop9");
@@ -234,7 +243,8 @@ int main(int argc, char **argv) {
     snprintf(expect, sizeof(expect), "losetup --find --show %s/disks/data0.img\n", dir);
     assert(strstr(read_log(), expect));
     assert(strstr(read_log(), "mkfs.ext4 -q /dev/loop9\n"));
-    snprintf(expect, sizeof(expect), "mount /dev/loop9 %s/mnt/data0\n", dir);
+    snprintf(expect, sizeof(expect),
+             "nsenter --mount=/proc/1/ns/mnt mount /dev/loop9 %s/mnt/data0\n", dir);
     assert(strstr(read_log(), expect));
     check(disks_get, "200 OK", "\"name\":\"data0\"");
     check(disks_get, "200 OK", "\"loop\":\"/dev/loop9\"");
@@ -266,7 +276,8 @@ int main(int argc, char **argv) {
     check("DELETE /api/disks/Data0 HTTP/1.1\r\n\r\n", "400", "invalid disk name");
     /* removal: unmount, detach, drop from state */
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
-    snprintf(expect, sizeof(expect), "umount %s/mnt/data0\n", dir);
+    snprintf(expect, sizeof(expect),
+             "nsenter --mount=/proc/1/ns/mnt umount %s/mnt/data0\n", dir);
     assert(strstr(read_log(), expect));
     assert(strstr(read_log(), "losetup -d /dev/loop9\n"));
     check(disks_get, "200 OK", "{\"disks\":[]");
@@ -278,6 +289,47 @@ int main(int argc, char **argv) {
           "200 OK", "\"state\":\"done\"");
     check("DELETE /api/disks/data1 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
     assert(count_in_log("losetup -d") == 1);
+
+    /* reconcile: a reboot clears the mount table while udev recreates the
+     * loop nodes. Startup must re-attach the image to the named device —
+     * device first, the order util-linux accepts — and mount it. A device
+     * already backing the right file is not re-attached (that would be
+     * EBUSY); one backing another file is re-attached over. */
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "\"state\":\"done\"");
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fclose(pf);
+    /* the earlier drift test removed the node; udev recreates it on reboot */
+    snprintf(path, sizeof(path), "%s/dev/loop9", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fclose(pf);
+    char data0img[600], data0mnt[600], attach[700], mounted[700], ghostimg[600];
+    snprintf(data0img, sizeof(data0img), "%s/disks/data0.img", dir);
+    snprintf(data0mnt, sizeof(data0mnt), "%s/mnt/data0", dir);
+    snprintf(ghostimg, sizeof(ghostimg), "%s/disks/ghost.img", dir);
+    snprintf(attach, sizeof(attach), "losetup /dev/loop9 %s\n", data0img);
+    snprintf(mounted, sizeof(mounted),
+             "nsenter --mount=/proc/1/ns/mnt mount /dev/loop9 %s\n", data0mnt);
+    unsetenv("FERRITIN_LOSETUP_BACKING");
+    reset_log();
+    state_reconcile();
+    assert(strstr(read_log(), attach));
+    assert(strstr(read_log(), mounted));
+    reset_log();
+    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    state_reconcile();
+    assert(!strstr(read_log(), attach)); /* already backing: no re-attach */
+    assert(strstr(read_log(), mounted));
+    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    reset_log();
+    state_reconcile();
+    assert(strstr(read_log(), attach));
+    assert(strstr(read_log(), mounted));
+    unsetenv("FERRITIN_LOSETUP_BACKING");
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
     /* shares: a directory exported on a managed disk */
     unsetenv("FERRITIN_NFS_DIR");

@@ -1320,7 +1320,14 @@ static void route_disk_add(Resp *r, const char *body) {
     }
     if (ok) {
         snprintf(step, sizeof(step), "%s", "mount");
-        char *argv[] = {"mount", loop, mountpoint, NULL};
+        /* The service's private mount namespace (ProtectSystem +
+         * ReadWritePaths) would hide the mount from NFS/SMB clients and
+         * from the host. Mount through PID 1's namespace instead: the
+         * loop device and the mountpoint exist in both trees, and the
+         * service namespace is a slave of the host's, so the mount also
+         * propagates back in — the daemon sees what clients see. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                        loop, mountpoint, NULL};
         out = argv_capture(argv, &code);
         ok = out != NULL && code == 0;
     }
@@ -1380,7 +1387,9 @@ static void route_disk_remove(Resp *r, const char *name) {
     int code = -1;
     bool ok = true;
     if (mountpoint_active(disk.mountpoint)) {
-        char *argv[] = {"umount", disk.mountpoint, NULL};
+        /* Host namespace, like the disk-add mount: clients must see it. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount",
+                        disk.mountpoint, NULL};
         out = argv_capture(argv, &code);
         ok = out != NULL && code == 0;
     }
@@ -1786,18 +1795,39 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
  * restart; the mounts do not (they die with the service's namespace). On
  * start, re-mount what state says should be mounted — re-attaching the
  * loop device only when the node itself is gone (host reboot). */
+/* losetup <dev> prints "<dev>: [maj]:min (<file>)" while the device backs
+ * that file and fails when it is free. A reboot can leave the node in
+ * place (udev recreates it) with no backing, so reconcile compares the
+ * backing, not just the node. util-linux takes the device first: the
+ * reversed order fails with ENOTTY on a free device. */
+static bool loop_attached(const char *dev, const char *file) {
+    char *argv[] = {"losetup", (char *)dev, NULL};
+    int code = -1;
+    char *out = argv_capture(argv, &code);
+    if (!out || code) { free(out); return false; }
+    size_t n = strlen(out);
+    if (n && out[n - 1] == '\n') out[--n] = 0;
+    char *paren = strrchr(out, '(');
+    size_t flen = strlen(file);
+    bool ok = paren && paren[flen + 1] == ')' && !memcmp(paren + 1, file, flen);
+    free(out);
+    return ok;
+}
+
 static void state_reconcile(void) {
     for (int i = 0; i < STATE.n_disks; i++) {
         Disk *d = &STATE.disk[i];
         if (mountpoint_active(d->mountpoint)) continue;
-        if (!devnode_exists(d->loop)) {
-            char *attach[] = {"losetup", d->file, d->loop, NULL};
+        if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
+            char *attach[] = {"losetup", d->loop, d->file, NULL};
             int code;
             char *out = argv_capture(attach, &code);
             free(out);
         }
         mkdir_p(d->mountpoint);
-        char *argv[] = {"mount", d->loop, d->mountpoint, NULL};
+        /* Host namespace, like route_disk_add: clients must see it. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                        d->loop, d->mountpoint, NULL};
         int code;
         char *out = argv_capture(argv, &code);
         free(out);

@@ -19,7 +19,7 @@ trap cleanup EXIT
 
 (cd nasd && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
-for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs; do
+for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter; do
   ln -s lsblk "$tmp/$tool"
 done
 mkdir -p "$tmp/state" "$tmp/dev"
