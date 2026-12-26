@@ -1305,6 +1305,7 @@ static void route_disk_add(Resp *r, const char *body) {
     int code = -1;
     char *loop = NULL;
     bool truncated = false;
+    bool mounted = false;
     bool ok = mkdir_p(state_dir()) && mkdir_p(disks_dir) && mkdir_p(mount_root);
     if (ok) {
         snprintf(step, sizeof(step), "%s", "truncate");
@@ -1346,6 +1347,7 @@ static void route_disk_add(Resp *r, const char *body) {
                         loop, mountpoint, NULL};
         out = argv_capture(argv, &code);
         ok = out != NULL && code == 0;
+        mounted = code == 0;
     }
     if (ok) {
         snprintf(step, sizeof(step), "%s", "label");
@@ -1368,13 +1370,18 @@ static void route_disk_add(Resp *r, const char *body) {
         }
     }
     if (!ok) {
-        /* Best-effort undo: detach the loop device and drop the image. */
-        if (loop) {
+        /* Preserve the backing image if the host mount cannot be undone. */
+        if (mounted) {
+            char *undo[] = {"nsenter", "--mount=/proc/1/ns/mnt", "umount", mountpoint, NULL};
+            free(argv_capture(undo, &code));
+            mounted = code != 0;
+        }
+        if (!mounted && loop && loop_device_ok(loop)) {
             char *argv[] = {"losetup", "-d", loop, NULL};
             char *undo = argv_capture(argv, &code);
             free(undo);
         }
-        if (truncated) unlink(file);
+        if (!mounted && truncated) unlink(file);
     }
     char *output = ok ? out : step_failure(step, out);
     job_finish(job, output, ok);
@@ -1835,7 +1842,8 @@ static bool loop_attached(const char *dev, const char *file) {
     if (n && out[n - 1] == '\n') out[--n] = 0;
     char *paren = strrchr(out, '(');
     size_t flen = strlen(file);
-    bool ok = paren && paren[flen + 1] == ')' && !memcmp(paren + 1, file, flen);
+    bool ok = paren && strlen(paren) == flen + 2 &&
+              paren[flen + 1] == ')' && !memcmp(paren + 1, file, flen);
     free(out);
     return ok;
 }
@@ -1853,6 +1861,7 @@ static bool reconcile_mount_pass(void) {
             int code;
             char *out = argv_capture(attach, &code);
             free(out);
+            if (code != 0) continue;
         }
         mkdir_p(d->mountpoint);
         /* Host namespace, like route_disk_add: clients must see it. */

@@ -108,6 +108,8 @@ int main(int argc, char **argv) {
         if (!strcmp(tool, "userdel") && getenv("TEST_USERDEL_EXIT"))
             return atoi(getenv("TEST_USERDEL_EXIT"));
         if (!strcmp(tool, "losetup")) {
+            if (argc == 3 && !strcmp(argv[1], "/dev/loop9") &&
+                getenv("FERRITIN_LOSETUP_BACKING")) return 1; /* busy */
             if (argc == 2) {
                 /* show mode: losetup <dev> answers with the backing file
                  * while the device is attached, and nothing when free. */
@@ -298,7 +300,7 @@ int main(int argc, char **argv) {
      * loop nodes. Startup must re-attach the image to the named device —
      * device first, the order util-linux accepts — and mount it. A device
      * already backing the right file is not re-attached (that would be
-     * EBUSY); one backing another file is re-attached over. */
+     * EBUSY); a foreign backing must never be mounted. */
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
     snprintf(path, sizeof(path), "%s/mounts", dir);
@@ -331,7 +333,7 @@ int main(int argc, char **argv) {
     reset_log();
     state_reconcile();
     assert(strstr(read_log(), attach));
-    assert(strstr(read_log(), mounted));
+    assert(!strstr(read_log(), mounted));
     unsetenv("FERRITIN_LOSETUP_BACKING");
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
