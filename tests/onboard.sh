@@ -19,10 +19,10 @@ trap cleanup EXIT
 
 (cd nasd && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
-for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter; do
+for tool in truncate losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do
   ln -s lsblk "$tmp/$tool"
 done
-mkdir -p "$tmp/state" "$tmp/dev"
+mkdir -p "$tmp/state" "$tmp/dev" "$tmp/publish" "$tmp/samba"
 touch "$tmp/dev/loop9"
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$tmp/passwd"
 printf '/dev/sda1 / ext4 rw 0 0\n' > "$tmp/mounts"
@@ -34,6 +34,11 @@ export FERRITIN_MOUNTS="$tmp/mounts"
 export FERRITIN_DEVS="$tmp"
 export FERRITIN_FIXTURE_LOG="$tmp/log"
 export FIXTURE=ok
+# Publication is opt-in (docs/shares.md): mirror the guest drop-in so the
+# share step exercises the real exportfs/smbcontrol/ACL reload path.
+export FERRITIN_NFS_DIR="$tmp/publish"
+export FERRITIN_SAMBA_DIR="$tmp/samba"
+export FERRITIN_ACL_GROUP="staff"
 
 url=http://127.0.0.1:8199
 request() { curl -q --noproxy '*' -sS --max-time 5 "$@"; }
@@ -76,7 +81,10 @@ request -f "$url/api/onboarding" | grep -F '"next":"share"'
 # step 4 — export a share on the disk
 post /api/shares '{"name":"data","disk":"data0"}' | grep -F '"state":"done"'
 grep -F 'exportfs -r' "$tmp/log" >/dev/null
+grep -F 'smbcontrol smbd reload-config' "$tmp/log" >/dev/null
+grep -F 'setfacl -m g:staff:rwx,d:g:staff:rwx' "$tmp/log" >/dev/null
 grep -F 'mnt/data0/data *(rw,sync,no_subtree_check)' "$tmp/state/exports/ferritin.exports"
+grep -F '[data]' "$tmp/samba/ferritin.conf" >/dev/null
 request -f "$url/api/onboarding" | grep -F '"complete":true' | grep -F '"next":null'
 
 # step 5 — the portal's views agree, and the job ring shows the sequence
