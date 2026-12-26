@@ -30,12 +30,15 @@ status=$(limactl list --format '{{.Status}}' ferritin)
 [[ $status == Running ]] || { echo "Ferritin guest is $status. Run bash scripts/vm.sh start." >&2; exit 1; }
 
 if [[ $mode == check ]]; then
-  instance bash -ec '
-    source /etc/os-release
-    printf "guest\t%s %s %s\n" "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
-    printf "qemu\t%s\n" "$(command -v qemu-system-aarch64 || echo not-installed)"
-    printf "free\t%s\n" "$(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
-  '
+  # Send the guest script over stdin: the argv form loses inner quotes
+  # (e.g. tr -d ' ') when limactl re-parses the command on the guest.
+  instance bash -s <<'CHECK'
+set -euo pipefail
+source /etc/os-release
+printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
+printf 'qemu\t%s\n' "$(command -v qemu-system-aarch64 || echo not-installed)"
+printf 'free\t%s\n' "$(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
+CHECK
   printf 'images\t%s\n' "$images"
   exit 0
 fi
