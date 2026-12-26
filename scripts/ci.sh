@@ -164,6 +164,16 @@ if want native-daemon; then
   fi
 fi
 
+# First-boot onboarding end to end over HTTP: the real daemon with
+# synthetic disks and argv-recording stand-ins (needs blood + cc).
+if want onboard; then
+  if blood_ok && have cc; then
+    run onboard bash tests/onboard.sh
+  else
+    skip onboard "need blood + cc"
+  fi
+fi
+
 # Seed boot: bloodos kernel + our PID 1 in a fresh initramfs.
 if want boot-seed; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
