@@ -39,7 +39,7 @@ provision:
     script: |
       #!/bin/bash
       set -euo pipefail
-      packages=(moby-engine docker-cli container-selinux policycoreutils
+      packages=(moby-engine docker-cli container-selinux policycoreutils nfs-utils samba samba-common-tools acl
                 clang lld gcc glibc-devel tar file util-linux util-linux-core procps-ng)
       if ! rpm -q "${packages[@]}" >/dev/null; then
         dnf -y install "${packages[@]}"

@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1419,36 +1420,71 @@ static int share_index(const char *name) {
     return -1;
 }
 
-/* The exports fragment is generated from state, never edited by hand. It
- * lives under the state dir; consuming it (nfs-utils deploy into
- * /etc/exports.d, or Samba) is a later gate — exportfs -r reloads
- * best-effort and the job says which way it went. */
-static bool exports_write(void) {
-    char dir[512], path[512], tmp[512];
-    snprintf(dir, sizeof(dir), "%s/exports", state_dir());
-    if (!mkdir_p(dir)) return false;
-    snprintf(path, sizeof(path), "%s/ferritin.exports", dir);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    JBuf j = {0};
-    jb_add(&j, "# ferritin generated exports — do not edit\n");
+static bool reserved_share(const char *name) {
+    return !strcasecmp(name, "global") || !strcasecmp(name, "homes") ||
+           !strcasecmp(name, "printers");
+}
+
+static bool write_fragment(const char *dir, const char *file, const JBuf *j) {
+    char path[1024], tmp[1040];
+    int n = snprintf(path, sizeof(path), "%s/%s", dir, file);
+    if (n < 0 || (size_t)n >= sizeof(path)) return false;
+    snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path);
+    int fd = mkstemp(tmp);
+    if (fd < 0) return false;
+    FILE *f = fdopen(fd, "wb");
+    bool ok = f && fwrite(j->buf, 1, j->len, f) == j->len &&
+              fflush(f) == 0 && fsync(fd) == 0;
+    if (!f) close(fd);
+    else if (fclose(f) != 0) ok = false;
+    if (ok && rename(tmp, path) == 0) return true;
+    unlink(tmp);
+    return false;
+}
+
+static bool publish_fragment(const char *env, const char *file, const JBuf *j,
+                             char **argv) {
+    const char *dir = getenv(env);
+    if (!dir || !*dir) return true;
+    if (*dir != '/' || !write_fragment(dir, file, j)) return false;
+    int code = -1;
+    free(argv_capture(argv, &code));
+    return code == 0;
+}
+
+/* Desired state is committed before publication. Always attempt both services. */
+static char *exports_apply(void) {
+    char dir[1024];
+    int n = snprintf(dir, sizeof(dir), "%s/exports", state_dir());
+    if (n < 0 || (size_t)n >= sizeof(dir) || !mkdir_p(dir))
+        return step_failure("exports directory", NULL);
+    JBuf nfs = {0}, smb = {0};
+    bool smb_valid = true;
+    jb_add(&nfs, "# ferritin generated exports — do not edit\n");
+    jb_add(&smb, "# ferritin generated shares — do not edit\n");
     for (int i = 0; i < STATE.n_shares; i++) {
         const Share *s = &STATE.share[i];
         int di = disk_index(s->disk);
         if (di < 0) continue;
-        jb_add(&j, "%s/%s *(rw,sync,no_subtree_check)\n",
-               STATE.disk[di].mountpoint, s->name);
+        const char *mount = STATE.disk[di].mountpoint;
+        if (reserved_share(s->name)) smb_valid = false;
+        for (int k = 0; k < i; k++)
+            if (!strcasecmp(STATE.share[k].name, s->name)) smb_valid = false;
+        jb_add(&nfs, "%s/%s *(rw,sync,no_subtree_check)\n", mount, s->name);
+        jb_add(&smb, "[%s]\n    path = %s/%s\n    read only = no\n    guest ok = no\n",
+               s->name, mount, s->name);
     }
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-        ok = fwrite(j.buf, 1, j.len, f) == j.len && fflush(f) == 0 &&
-             fsync(fileno(f)) == 0;
-        if (fclose(f) != 0) ok = false;
-        if (ok && rename(tmp, path) != 0) ok = false;
-        if (!ok) unlink(tmp);
-    }
-    free(j.buf);
-    return ok;
+    char *exportfs[] = {"exportfs", "-r", NULL};
+    char *reload[] = {"smbcontrol", "smbd", "reload-config", NULL};
+    bool a = write_fragment(dir, "ferritin.exports", &nfs) &&
+             publish_fragment("FERRITIN_NFS_DIR", "ferritin.exports", &nfs, exportfs);
+    bool b = smb_valid && write_fragment(dir, "ferritin.conf", &smb) &&
+             publish_fragment("FERRITIN_SAMBA_DIR", "ferritin.conf", &smb, reload);
+    free(nfs.buf);
+    free(smb.buf);
+    if (a && b) return NULL;
+    return step_failure(!a && !b ? "NFS and Samba" : !a ? "NFS" : "Samba",
+                        strdup("state saved, check fragment and reload"));
 }
 
 static void route_shares(Resp *r) {
@@ -1503,7 +1539,16 @@ static void route_share_add(Resp *r, const char *body) {
         jv_free(jv);
         return;
     }
-    if (share_index(name) >= 0) {
+    if (reserved_share(name)) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"reserved share name\"}");
+        jv_free(jv);
+        return;
+    }
+    bool duplicate = false;
+    for (int i = 0; i < STATE.n_shares; i++)
+        if (!strcasecmp(name, STATE.share[i].name)) duplicate = true;
+    if (duplicate) {
         r->status = 409;
         jb_add(&r->body, "{\"error\":\"share already exists\"}");
         jv_free(jv);
@@ -1532,7 +1577,21 @@ static void route_share_add(Resp *r, const char *body) {
     char step[32] = "mkdir";
     char *out = NULL;
     int code = -1;
-    bool ok = mkdir_p(path);
+    bool created = mkdir(path, 0755) == 0;
+    bool ok = created;
+    const char *group = getenv("FERRITIN_ACL_GROUP");
+    if (ok && group && *group) {
+        strcpy(step, "setfacl");
+        ok = valid_name(group, false);
+        if (ok) {
+            char acl[128];
+            snprintf(acl, sizeof(acl), "g:%s:rwx,d:g:%s:rwx", group, group);
+            char *argv[] = {"setfacl", "-m", acl, "--", path, NULL};
+            out = argv_capture(argv, &code);
+            ok = code == 0;
+            if (ok) { free(out); out = NULL; }
+        }
+    }
     if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
         Share *share = &STATE.share[STATE.n_shares];
@@ -1544,29 +1603,9 @@ static void route_share_add(Resp *r, const char *body) {
             ok = false;
         }
     }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "exports");
-        if (!exports_write()) {
-            STATE.n_shares--;
-            state_save();
-            ok = false;
-        }
-    }
-    char *output = out;
-    if (!ok) {
-        rmdir(path);
-        output = step_failure(step, out);
-    } else {
-        char *argv[] = {"exportfs", "-r", NULL};
-        out = argv_capture(argv, &code);
-        if (code == 127) {
-            output = strdup("exportfs unavailable — share registered, reload skipped");
-            free(out);
-        } else {
-            output = out;
-        }
-    }
-    job_finish(job, output, ok);
+    if (!ok && created) rmdir(path);
+    char *output = ok ? exports_apply() : step_failure(step, out);
+    job_finish(job, output, ok && !output);
     job_reply(r, job);
     free(owned);
     free(diskcopy);
@@ -1604,12 +1643,8 @@ static void route_share_remove(Resp *r, const char *name) {
             ok = false;
         }
     }
-    if (ok) {
-        snprintf(step, sizeof(step), "%s", "exports");
-        if (!exports_write()) ok = false;
-    }
-    char *output = ok ? out : step_failure(step, out);
-    job_finish(job, output, ok);
+    char *output = ok ? exports_apply() : step_failure(step, out);
+    job_finish(job, output, ok && !output);
     job_reply(r, job);
 }
 

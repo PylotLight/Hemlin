@@ -104,6 +104,7 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         if (!strcmp(tool, "lsblk")) return fixture(argc, argv);
         record(tool, argc, argv);
+        if (getenv("FAIL_TOOL") && !strcmp(tool, getenv("FAIL_TOOL"))) return 1;
         if (!strcmp(tool, "userdel") && getenv("TEST_USERDEL_EXIT"))
             return atoi(getenv("TEST_USERDEL_EXIT"));
         if (!strcmp(tool, "losetup")) {
@@ -279,6 +280,10 @@ int main(int argc, char **argv) {
     assert(count_in_log("losetup -d") == 1);
 
     /* shares: a directory exported on a managed disk */
+    unsetenv("FERRITIN_NFS_DIR");
+    unsetenv("FERRITIN_SAMBA_DIR");
+    unsetenv("FERRITIN_ACL_GROUP");
+    unsetenv("FAIL_TOOL");
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
@@ -287,8 +292,9 @@ int main(int argc, char **argv) {
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\"}", "400", "disk required");
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"Data\",\"disk\":\"data0\"}", "400", "invalid share name");
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"ghost\"}", "404", "unknown disk");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"global\",\"disk\":\"data0\"}", "400", "reserved share name");
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "200 OK", "\"state\":\"done\"");
-    assert(strstr(read_log(), "exportfs -r\n"));
+    assert(!strstr(read_log(), "exportfs") && !strstr(read_log(), "smbcontrol"));
     check(shares_get, "200 OK", "\"name\":\"data\",\"disk\":\"data0\"");
     snprintf(expect, sizeof(expect), "\"path\":\"%s/mnt/data0/data\"", dir);
     check(shares_get, "200 OK", expect);
@@ -311,6 +317,47 @@ int main(int argc, char **argv) {
     state[sn] = 0;
     fclose(sf);
     assert(!strstr(state, "mnt/data0/data *(rw"));
+    assert(!strstr(read_log(), "exportfs"));
+    snprintf(path, sizeof(path), "%s/smbcontrol", dir);
+    assert(!symlink(argv[0], path));
+    snprintf(path, sizeof(path), "%s/setfacl", dir);
+    assert(!symlink(argv[0], path));
+    snprintf(expect, sizeof(expect), "%s:%s", dir, getenv("PATH"));
+    setenv("PATH", expect, 1);
+    setenv("FERRITIN_NFS_DIR", dir, 1);
+    setenv("FERRITIN_SAMBA_DIR", dir, 1);
+    setenv("FERRITIN_ACL_GROUP", "staff", 1);
+    const char *add = "POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}";
+    setenv("FAIL_TOOL", "setfacl", 1);
+    check(add, "200 OK", "failed at setfacl");
+    check(shares_get, "200 OK", "{\"shares\":[]}");
+    setenv("FAIL_TOOL", "exportfs", 1);
+    check(add, "200 OK", "failed at NFS");
+    unsetenv("FAIL_TOOL");
+    snprintf(expect, sizeof(expect), "setfacl -m g:staff:rwx,d:g:staff:rwx -- %s/mnt/data0/data\n", dir);
+    assert(strstr(read_log(), expect));
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+        assert(count_in_log("exportfs -r\n") == pass + 1);
+        assert(count_in_log("smbcontrol smbd reload-config\n") == pass + 1);
+        for (int smb = 0; smb < 2; smb++) {
+            snprintf(path, sizeof(path), "%s/ferritin.%s", dir, smb ? "conf" : "exports");
+            sf = fopen(path, "r");
+            assert(sf);
+            state[fread(state, 1, sizeof(state)-1, sf)] = 0;
+            fclose(sf);
+            assert((strstr(state, "mnt/data0/data") != NULL) == !pass);
+            if (smb && !pass) assert(strstr(state, "[data]\n    path = ") && strstr(state, "guest ok = no"));
+            if (pass) remove(path);
+        }
+    }
+    unsetenv("FERRITIN_NFS_DIR");
+    unsetenv("FERRITIN_SAMBA_DIR");
+    unsetenv("FERRITIN_ACL_GROUP");
+    snprintf(path, sizeof(path), "%s/smbcontrol", dir);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/setfacl", dir);
+    unlink(path);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
     /* onboarding: derived from state, drives the first boot */
@@ -344,6 +391,8 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/dev", dir);
     rmdir(path);
     snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    remove(path);
+    snprintf(path, sizeof(path), "%s/exports/ferritin.conf", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/exports", dir);
     rmdir(path);
