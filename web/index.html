@@ -78,8 +78,8 @@
   <section>
     <h2>Disks</h2>
     <table>
-      <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th></tr></thead>
-      <tbody id="disks"><tr><td colspan="5">loading…</td></tr></tbody>
+      <thead><tr><th>name</th><th>type</th><th>size</th><th>mount</th><th>model</th><th>parent</th><th>read-only</th></tr></thead>
+      <tbody id="disks"><tr><td colspan="7">loading…</td></tr></tbody>
     </table>
   </section>
 
@@ -141,9 +141,10 @@ async function tick() {
     $("disks").innerHTML = (inv.devices || []).map((d) =>
       `<tr><td>${esc(d.name)}</td><td>${esc(d.type)}</td>` +
       `<td class="num">${human(d.size)}</td>` +
-      `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td></tr>`
-    ).join("") || `<tr><td colspan="5">no devices</td></tr>`;
-  } catch (e) { $("disks").innerHTML = `<tr><td colspan="5">error</td></tr>`; }
+      `<td>${esc(d.mountpoint || "—")}</td><td>${esc(d.model || d.tran || "—")}</td>` +
+      `<td>${esc(d.parent || "—")}</td><td>${d.read_only === true ? "yes" : d.read_only === false ? "no" : "unknown"}</td></tr>`
+    ).join("") || `<tr><td colspan="7">no devices</td></tr>`;
+  } catch (e) { $("disks").innerHTML = `<tr><td colspan="7">Inventory unavailable</td></tr>`; }
 
   try {
     const s = await j("/api/system");

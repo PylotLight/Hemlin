@@ -4,12 +4,24 @@
 #   ./scripts/run.sh smoke    # background + curl the API + print results
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-IMG="ferritin-build"
+PLATFORM="${PLATFORM:-linux/arm64}"
+case "$PLATFORM" in
+  linux/arm64) IMG=ferritin-build; artifact=ferritin-nasd ;;
+  linux/amd64) IMG=ferritin-build-amd64; artifact=ferritin-nasd-amd64 ;;
+  *) echo "Unsupported platform: $PLATFORM" >&2; exit 2 ;;
+esac
 PORT="${PORT:-8199}"
+for source in "$REPO"/nasd/*.blood "$REPO"/nasd/*.c; do
+  if [[ ! -x "$REPO/bin/$artifact" || $source -nt "$REPO/bin/$artifact" ]]; then
+    echo "Run PLATFORM=$PLATFORM ./scripts/build.sh before starting Docker" >&2
+    exit 1
+  fi
+done
 
 if [ "${1:-}" = "smoke" ]; then
-  docker run -d --rm --name ferritin-smoke -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
-    -v "$REPO:/src" -w /src "$IMG" bin/ferritin-nasd >/dev/null
+  id=$(docker run -d --rm --platform "$PLATFORM" -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
+    -v "$REPO:/src:ro" -w /src "$IMG" "bin/$artifact")
+  trap 'docker stop "$id" >/dev/null' EXIT
   sleep 1
   for i in 1 2 3 4 5; do
     curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
@@ -21,9 +33,8 @@ if [ "${1:-}" = "smoke" ]; then
   echo "== job";       curl -fsS -X POST -H 'content-type: application/json' \
                         -d '{"verb":"lsblk"}' "http://127.0.0.1:$PORT/api/jobs"; echo
   echo "== jobs";      curl -fsS "http://127.0.0.1:$PORT/api/jobs"; echo
-  echo "== portal";    curl -fsS "http://127.0.0.1:$PORT/" | head -4
-  docker rm -f ferritin-smoke >/dev/null
+  echo "== portal";    curl -fsS "http://127.0.0.1:$PORT/" | grep -i '<title>.*ferritin'
 else
-  exec docker run --rm -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
-    -v "$REPO:/src" -w /src "$IMG" bin/ferritin-nasd
+  exec docker run --rm --platform "$PLATFORM" -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
+    -v "$REPO:/src:ro" -w /src "$IMG" "bin/$artifact"
 fi

@@ -1,6 +1,6 @@
 # Ferritin build image: Ubuntu 24.04 + clang/lld for the Blood compiler.
 # The Blood toolchain itself is mounted read-only from bloodos/vendor
-# (see scripts/build.sh) — nothing is downloaded at build time.
+# (see scripts/build.sh). Building this image uses apt. Compilation is offline.
 FROM ubuntu:24.04
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \

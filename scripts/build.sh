@@ -8,19 +8,30 @@
 #   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.21
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-BLOOD_DIR="${BLOOD_DIR:-$HOME/repos/Personal/bloodos/vendor/blood-0.0.21}"
 PLATFORM="${PLATFORM:-linux/arm64}"
-IMG="ferritin-build"
+vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.21"
+case "$PLATFORM" in
+  linux/arm64) machine=aarch64; IMG=ferritin-build; artifact=ferritin-nasd ;;
+  linux/amd64) machine=x86-64; vendor="$vendor-x86_64"; IMG=ferritin-build-amd64; artifact=ferritin-nasd-amd64 ;;
+  *) echo "Unsupported platform: $PLATFORM" >&2; exit 2 ;;
+esac
+BLOOD_DIR="${BLOOD_DIR:-$vendor}"
 
 [ -x "$BLOOD_DIR/blood" ] || { echo "blood toolchain missing: $BLOOD_DIR/blood" >&2; exit 1; }
+file -L "$BLOOD_DIR/blood" | grep -E "ELF.*$machine" || { echo "Expected $PLATFORM compiler" >&2; exit 1; }
+if [[ ${1:-} == --check ]]; then exit 0; fi
 
 if ! docker image inspect "$IMG" >/dev/null 2>&1; then
-  docker build -q -t "$IMG" -f "$REPO/scripts/Dockerfile.build" "$REPO/scripts" >/dev/null
+  docker build --platform "$PLATFORM" -q -t "$IMG" -f "$REPO/scripts/Dockerfile.build" "$REPO/scripts" >/dev/null
 fi
+[[ $(docker image inspect "$IMG" --format '{{.Os}}/{{.Architecture}}') == "$PLATFORM" ]] ||
+  { echo "Wrong builder platform for $IMG" >&2; exit 1; }
 
 mkdir -p "$REPO/bin"
-docker run --rm --platform "$PLATFORM" \
-  -v "$REPO:/src" -v "$BLOOD_DIR:/blood:ro" -w /src "$IMG" \
-  bash -ec 'cd /src/nasd && /blood/blood build --release -o /src/bin/ferritin-nasd'
+docker run --rm --network none --platform "$PLATFORM" \
+  -v "$REPO:/src:ro" -v "$REPO/bin:/out" -v "$BLOOD_DIR:/blood:ro" "$IMG" \
+  bash -ec 'mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/*.c /tmp/nasd/
+    cd /tmp/nasd && /blood/blood build --release -o "/out/$1"' bash "$artifact"
+file "$REPO/bin/$artifact" | grep -E "ELF.*$machine"
 
-echo "built: $REPO/bin/ferritin-nasd ($(du -h "$REPO/bin/ferritin-nasd" | cut -f1), $PLATFORM)"
+echo "built: $REPO/bin/$artifact ($(du -h "$REPO/bin/$artifact" | cut -f1), $PLATFORM)"

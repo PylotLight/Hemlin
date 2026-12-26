@@ -4,11 +4,11 @@
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
     name: "ferritin.nasd"
-    caps: []
+    caps: [.Env]
     entry: "ferritin.nasd.main"
     ffi: .Some { value: Ffi {
         symbols: ["frt_srv_*"]
-        linux: Link {
+        common: Link {
             c_sources: ["ferritin_host.c"]
             include_dirs: ["."]
             c_flags: ["-std=c11", "-O2"]

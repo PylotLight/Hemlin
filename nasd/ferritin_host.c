@@ -1,11 +1,10 @@
 /*
- * ferritin_host.c — Ferritin NAS host layer (C, the privileged half).
+ * ferritin_host.c — unprivileged Ferritin NAS host layer.
  *
  * PoC shape: one process, two halves. This C file is the host service the
  * Blood control plane (nasd/main.blood) calls through frt_srv_*; it owns
- * HTTP, the argv-allowlisted system verbs, and the portal files. Later
- * this splits into plasma-hostd-style root daemon + unprivileged nasd over
- * a unix socket; the verb table is the seam.
+ * HTTP, read-only diagnostic commands and the portal files.
+ * Privileged operations must stay outside this process.
  *
  * Verb allowlist (compile-time, argv arrays — never shell-interpolated
  * from HTTP): lsblk, df, uptime, free, meminfo, zpool-status.
@@ -48,7 +47,7 @@ typedef struct {
 
 static const Verb VERBS[] = {
     {"lsblk", {"lsblk", "-P", "-b", "-n", "-o",
-               "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL"}},
+               "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO"}},
     {"df", {"df", "-B1", "-P"}},
     {"uptime", {"uptime"}},
     {"free", {"free", "-b"}},
@@ -89,7 +88,8 @@ static char *verb_run(const Verb *v) {
     int status;
     pid_t waited;
     do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
-    if (!out || len == OUT_BUF || waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status)) {
+    if (!out || len == OUT_BUF || memchr(out, '\0', len) ||
+        waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status)) {
         free(out);
         return NULL;
     }
@@ -236,6 +236,47 @@ static void route_health(Resp *r) {
            FRT_VERSION);
 }
 
+/* util-linux --pairs hex-escapes unsafe characters. Keep that representation
+ * for display. Consume every field in order, without truncating long values. */
+static bool inventory_row(JBuf *body, char *line) {
+    static const char *keys[] = {
+        "NAME", "SIZE", "TYPE", "MOUNTPOINT", "TRAN", "MODEL", "PKNAME", "RO"
+    };
+    char *values[sizeof keys / sizeof *keys];
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+        if (i && *line++ != ' ') return false;
+        size_t len = strlen(keys[i]);
+        if (strncmp(line, keys[i], len) || strncmp(line + len, "=\"", 2)) return false;
+        values[i] = line + len + 2;
+        char *end = strchr(values[i], '"');
+        if (!end) return false;
+        *end = '\0';
+        line = end + 1;
+    }
+    if (*line || !*values[0] || !*values[2]) return false;
+    const char *size = values[1], *ro = values[7];
+    if (!*size || (size[0] == '0' && size[1]) ||
+        strspn(size, "0123456789") != strlen(size)) return false;
+    errno = 0;
+    (void)strtoull(size, NULL, 10);
+    if (errno || (strcmp(ro, "0") && strcmp(ro, "1"))) return false;
+
+    jb_add(body, "{\"name\":");
+    jb_str(body, values[0]);
+    jb_add(body, ",\"size\":%s,\"type\":", size);
+    jb_str(body, values[2]);
+    jb_add(body, ",\"mountpoint\":");
+    jb_str(body, values[3]);
+    jb_add(body, ",\"tran\":");
+    jb_str(body, values[4]);
+    jb_add(body, ",\"model\":");
+    jb_str(body, values[5]);
+    jb_add(body, ",\"parent\":");
+    jb_str(body, values[6]);
+    jb_add(body, ",\"read_only\":%s}", *ro == '1' ? "true" : "false");
+    return true;
+}
+
 static void route_inventory(Resp *r) {
     const Verb *v = verb_find("lsblk");
     char *out = verb_run(v);
@@ -245,62 +286,32 @@ static void route_inventory(Resp *r) {
         return;
     }
     jb_add(&r->body, "{\"devices\":[");
-    bool first = true;
-    /* lsblk -P lines: NAME="x" SIZE="n" TYPE="t" MOUNTPOINT="" TRAN="t" MODEL="m" */
     char *line = out;
-    while (line && *line) {
+    while (*line) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        if (*line) {
-            char name[64] = "", size[32] = "", type[16] = "", mp[256] = "",
-                 tran[16] = "", model[128] = "";
-            char *p = line;
-            struct { const char *key; char *dst; size_t cap; } fields[6] = {
-                {"NAME=", name, sizeof name},   {"SIZE=", size, sizeof size},
-                {"TYPE=", type, sizeof type},   {"MOUNTPOINT=", mp, sizeof mp},
-                {"TRAN=", tran, sizeof tran},   {"MODEL=", model, sizeof model},
-            };
-            for (int i = 0; i < 6; i++) {
-                char *q = strstr(p, fields[i].key);
-                if (!q) continue;
-                q += strlen(fields[i].key);
-                if (*q != '"') continue;
-                q++;
-                char *e = strchr(q, '"');
-                if (!e) e = q + strlen(q);
-                size_t n = (size_t)(e - q);
-                if (n >= fields[i].cap) n = fields[i].cap - 1;
-                memcpy(fields[i].dst, q, n);
-                fields[i].dst[n] = 0;
-                p = e + 1;
-            }
-            if (!name[0] || !type[0] || !size[0] || strspn(size, "0123456789") != strlen(size)
-                || (size[0] == '0' && size[1])) {
-                r->status = 503;
-                r->body.len = 0;
-                jb_add(&r->body, "{\"error\":\"invalid disk inventory\"}");
-                free(out);
-                return;
-            }
-            if (!first) jb_add(&r->body, ",");
-            first = false;
-            jb_add(&r->body,
-                   "{\"name\":");
-            jb_str(&r->body, name);
-            jb_add(&r->body, ",\"size\":%s,\"type\":", size);
-            jb_str(&r->body, type);
-            jb_add(&r->body, ",\"mountpoint\":");
-            jb_str(&r->body, mp);
-            jb_add(&r->body, ",\"tran\":");
-            jb_str(&r->body, tran);
-            jb_add(&r->body, ",\"model\":");
-            jb_str(&r->body, model);
-            jb_add(&r->body, "}");
+        if (line != out) jb_add(&r->body, ",");
+        if (!nl || !inventory_row(&r->body, line)) {
+            r->status = 503;
+            r->body.len = 0;
+            jb_add(&r->body, "{\"error\":\"invalid disk inventory\"}");
+            free(out);
+            return;
         }
-        line = nl ? nl + 1 : NULL;
+        line = nl + 1;
     }
     jb_add(&r->body, "]}");
     free(out);
+}
+
+/* Offline diagnostics use exactly the same snapshot as the portal. */
+uint8_t frt_srv_inventory(void) {
+    Resp r;
+    resp_init(&r, -1);
+    route_inventory(&r);
+    bool written = puts(r.body.buf) >= 0 && fflush(stdout) == 0;
+    resp_free(&r);
+    return r.status == 200 && written ? 0 : 1;
 }
 
 static void route_system(Resp *r) {
@@ -459,7 +470,7 @@ uint64_t frt_srv_start(int port) {
     sa.sin_family = AF_INET;
     sa.sin_addr.s_addr = getenv("FERRITIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
     sa.sin_port = htons((uint16_t)port);
-    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { close(fd); return 0; }
+    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
     LISTEN_FD = fd;
     WEB_HTML = web_load();
