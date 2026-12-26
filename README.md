@@ -17,7 +17,8 @@ Earlier design research
 [OMV review + base options](docs/omv-feature-review.md) ·
 [landscape research](docs/blood-nas-os.md) ·
 [colima review (reference for replacement)](docs/colima-review.md) ·
-[NAS OS research — the steal list](docs/nas-os-research.md)
+[NAS OS research — the steal list](docs/nas-os-research.md) ·
+[perf & sizes — the measured numbers](docs/perf.md)
 
 ## Shape
 

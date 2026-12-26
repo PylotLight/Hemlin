@@ -11,7 +11,7 @@ cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
 # QEMU's -serial stdio would otherwise swallow the rest of the script.
 rc=0
 output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s 2>&1 <<'CHECK'
-set -o pipefail
+set -eo pipefail
 cd "$HOME/ferritin-x86_64"
 if [[ ! -s out/images/bzImage ]]; then
   echo "No image yet; run bash scripts/x86_64.sh build first." >&2
@@ -23,11 +23,12 @@ file out/target/bin/busybox | grep -q "x86-64.*statically linked"
 work=$(mktemp -d "$PWD/check.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
-# The volumes os/x86_64/run.sh builds: one read-only FAT boot volume holding
-# the EFI stub (8 MiB — S99ferritin asserts that exact size), plus two blank
-# writable data volumes.
-truncate -s 8M "$work/efi.raw"
-mkfs.fat -F 32 "$work/efi.raw"
+# The volumes os/x86_64/run.sh builds: one read-only FAT16 boot volume
+# holding the EFI stub (16 MiB — the smallest shape OVMF boots cleanly;
+# S99ferritin asserts that exact sector count), plus two blank writable
+# data volumes.
+truncate -s 16M "$work/efi.raw"
+mkfs.fat -F 16 "$work/efi.raw"
 mmd -i "$work/efi.raw" ::/EFI ::/EFI/BOOT
 mcopy -i "$work/efi.raw" out/images/bzImage ::/EFI/BOOT/BOOTX64.EFI
 truncate -s 32M "$work/a.raw"
@@ -81,7 +82,7 @@ data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
 rc=0
 boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
 test "$rc" = 0
-grep -Fxq 'vda serial=ferritin-efi sectors=16384 ro=1' whole.log
+grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' whole.log
 grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' whole.log
 grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' whole.log
 grep -Fxq FERRITIN_X86_64_UEFI_OK whole.log

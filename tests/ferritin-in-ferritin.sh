@@ -7,8 +7,10 @@ cd "$(dirname "$0")/.."
 
 base=$(bash scripts/ferritin-in-ferritin.sh)
 printf '%s\n' "$base"
-# The kernel must reach PID 1 and the image must pass its own startup checks.
-printf '%s\n' "$base" | grep -qx 'Run /sbin/init as init process'
+# The kernel must reach PID 1 and the image must pass its own startup
+# checks. The init line carries the kernel timestamp now (PRINTK_TIME),
+# so it cannot be an exact-line match.
+printf '%s\n' "$base" | grep -q 'Run /sbin/init as init process'
 printf '%s\n' "$base" | grep -qx FERRITIN_BLOOD_OK
 printf '%s\n' "$base" | grep -qx FERRITIN_BOOT_OK
 printf '%s\n' "$base" | grep -q '^base\tmarkers .*FERRITIN_BOOT_OK'
