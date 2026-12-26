@@ -254,6 +254,19 @@ if want ferritin-in-ferritin; then
   fi
 fi
 
+# Live VZ guest agent: pinned digest, the host's live vsock channel and
+# the GetInfo RPC itself.
+if want guestagent-vz; then
+  if ! guest_up; then
+    skip guestagent-vz "guest ferritin not running"
+  elif ! LIMA_HOME="$HOME/.ferritin-lima-v2" limactl shell --workdir=/ ferritin \
+    python3 -c 'import h2' 2>/dev/null; then
+    skip guestagent-vz "python3-h2 missing in the guest"
+  else
+    run guestagent-vz bash tests/guestagent-vz.sh
+  fi
+fi
+
 # k3s builder + runtime on the same ARM64 node, both architectures.
 if want k3s; then
   if k3s_ready; then
