@@ -1391,6 +1391,210 @@ static void route_disk_remove(Resp *r, const char *name) {
 }
 
 /* ------------------------------------------------------------------ */
+/* shares — an exported directory on a managed disk                    */
+/* ------------------------------------------------------------------ */
+
+static int share_index(const char *name) {
+    for (int i = 0; i < STATE.n_shares; i++)
+        if (!strcmp(STATE.share[i].name, name)) return i;
+    return -1;
+}
+
+/* The exports fragment is generated from state, never edited by hand. It
+ * lives under the state dir; consuming it (nfs-utils deploy into
+ * /etc/exports.d, or Samba) is a later gate — exportfs -r reloads
+ * best-effort and the job says which way it went. */
+static bool exports_write(void) {
+    char dir[512], path[512], tmp[512];
+    snprintf(dir, sizeof(dir), "%s/exports", state_dir());
+    if (!mkdir_p(dir)) return false;
+    snprintf(path, sizeof(path), "%s/ferritin.exports", dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    JBuf j = {0};
+    jb_add(&j, "# ferritin generated exports — do not edit\n");
+    for (int i = 0; i < STATE.n_shares; i++) {
+        const Share *s = &STATE.share[i];
+        int di = disk_index(s->disk);
+        if (di < 0) continue;
+        jb_add(&j, "%s/%s *(rw,sync,no_subtree_check)\n",
+               STATE.disk[di].mountpoint, s->name);
+    }
+    FILE *f = fopen(tmp, "wb");
+    bool ok = f != NULL;
+    if (f) {
+        ok = fwrite(j.buf, 1, j.len, f) == j.len && fflush(f) == 0 &&
+             fsync(fileno(f)) == 0;
+        if (fclose(f) != 0) ok = false;
+        if (ok && rename(tmp, path) != 0) ok = false;
+        if (!ok) unlink(tmp);
+    }
+    free(j.buf);
+    return ok;
+}
+
+static void route_shares(Resp *r) {
+    jb_add(&r->body, "{\"shares\":[");
+    for (int i = 0; i < STATE.n_shares; i++) {
+        const Share *s = &STATE.share[i];
+        int di = disk_index(s->disk);
+        if (i) jb_add(&r->body, ",");
+        jb_add(&r->body, "{\"name\":");
+        jb_str(&r->body, s->name);
+        jb_add(&r->body, ",\"disk\":");
+        jb_str(&r->body, s->disk);
+        jb_add(&r->body, ",\"path\":");
+        if (di >= 0) {
+            char path[600];
+            snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, s->name);
+            jb_str(&r->body, path);
+        } else {
+            jb_str(&r->body, "");
+        }
+        jb_add(&r->body, "}");
+    }
+    jb_add(&r->body, "]}");
+}
+
+static void route_share_add(Resp *r, const char *body) {
+    JV *jv = jv_parse(body);
+    const char *name = jv ? jv_str(jv, "name") : NULL;
+    const char *disk = jv ? jv_str(jv, "disk") : NULL;
+    if (!name) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"share name required\"}");
+        jv_free(jv);
+        return;
+    }
+    if (!valid_name(name, false)) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"invalid share name\"}");
+        jv_free(jv);
+        return;
+    }
+    if (!disk) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"disk required\"}");
+        jv_free(jv);
+        return;
+    }
+    int di = disk_index(disk);
+    if (di < 0) {
+        r->status = 404;
+        jb_add(&r->body, "{\"error\":\"unknown disk\"}");
+        jv_free(jv);
+        return;
+    }
+    if (share_index(name) >= 0) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"share already exists\"}");
+        jv_free(jv);
+        return;
+    }
+    if (STATE.n_shares == MAX_SHARES) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"share capacity reached\"}");
+        jv_free(jv);
+        return;
+    }
+    char *owned = strdup(name);
+    char *diskcopy = strdup(disk);
+    jv_free(jv);
+    if (!owned || !diskcopy) {
+        free(owned);
+        free(diskcopy);
+        r->status = 500;
+        jb_add(&r->body, "{\"error\":\"out of memory\"}");
+        return;
+    }
+    char path[600];
+    snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, owned);
+
+    Job *job = job_start("share-add");
+    char step[32] = "mkdir";
+    char *out = NULL;
+    int code = -1;
+    bool ok = mkdir_p(path);
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "state");
+        Share *share = &STATE.share[STATE.n_shares];
+        snprintf(share->name, sizeof(share->name), "%s", owned);
+        snprintf(share->disk, sizeof(share->disk), "%s", diskcopy);
+        STATE.n_shares++;
+        if (!state_save()) {
+            STATE.n_shares--;
+            ok = false;
+        }
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "exports");
+        if (!exports_write()) {
+            STATE.n_shares--;
+            state_save();
+            ok = false;
+        }
+    }
+    char *output = out;
+    if (!ok) {
+        rmdir(path);
+        output = step_failure(step, out);
+    } else {
+        char *argv[] = {"exportfs", "-r", NULL};
+        out = argv_capture(argv, &code);
+        if (code == 127) {
+            output = strdup("exportfs unavailable — share registered, reload skipped");
+            free(out);
+        } else {
+            output = out;
+        }
+    }
+    job_finish(job, output, ok);
+    job_reply(r, job);
+    free(owned);
+    free(diskcopy);
+}
+
+static void route_share_remove(Resp *r, const char *name) {
+    if (!valid_name(name, false)) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"invalid share name\"}");
+        return;
+    }
+    int idx = share_index(name);
+    if (idx < 0) {
+        r->status = 404;
+        jb_add(&r->body, "{\"error\":\"unknown share\"}");
+        return;
+    }
+    Share saved = STATE.share[idx];
+    int di = disk_index(saved.disk);
+    char path[600] = "";
+    if (di >= 0) snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, saved.name);
+    Job *job = job_start("share-del");
+    char step[32] = "rmdir";
+    char *out = NULL;
+    bool ok = true;
+    if (path[0] && rmdir(path) != 0 && errno != ENOENT) ok = false;
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "state");
+        for (int i = idx; i < STATE.n_shares - 1; i++) STATE.share[i] = STATE.share[i + 1];
+        STATE.n_shares--;
+        if (!state_save()) {
+            for (int i = STATE.n_shares; i > idx; i--) STATE.share[i] = STATE.share[i - 1];
+            STATE.share[idx] = saved;
+            STATE.n_shares++;
+            ok = false;
+        }
+    }
+    if (ok) {
+        snprintf(step, sizeof(step), "%s", "exports");
+        if (!exports_write()) ok = false;
+    }
+    char *output = ok ? out : step_failure(step, out);
+    job_finish(job, output, ok);
+    job_reply(r, job);
+}
+
+/* ------------------------------------------------------------------ */
 /* server loop                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -1471,6 +1675,13 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_disk_add(&r, body);
     } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/disks/", 11) == 0) {
         route_disk_remove(&r, path + 11);
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/shares") == 0) {
+        route_shares(&r);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/shares") == 0) {
+        /* body: {"name":"data","disk":"data0"} */
+        route_share_add(&r, body);
+    } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/shares/", 12) == 0) {
+        route_share_remove(&r, path + 12);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/") == 0 && WEB_HTML) {
         r.ctype = "text/html; charset=utf-8";
         jb_ensure(&r.body, strlen(WEB_HTML) + 1);

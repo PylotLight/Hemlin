@@ -273,6 +273,41 @@ int main(int argc, char **argv) {
     check("DELETE /api/disks/data1 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
     assert(count_in_log("losetup -d") == 1);
 
+    /* shares: a directory exported on a managed disk */
+    reset_log();
+    check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
+          "200 OK", "\"state\":\"done\"");
+    const char *shares_get = "GET /api/shares HTTP/1.1\r\n\r\n";
+    check(shares_get, "200 OK", "{\"shares\":[]}");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\"}", "400", "disk required");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"Data\",\"disk\":\"data0\"}", "400", "invalid share name");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"ghost\"}", "404", "unknown disk");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "200 OK", "\"state\":\"done\"");
+    assert(strstr(read_log(), "exportfs -r\n"));
+    check(shares_get, "200 OK", "\"name\":\"data\",\"disk\":\"data0\"");
+    snprintf(expect, sizeof(expect), "\"path\":\"%s/mnt/data0/data\"", dir);
+    check(shares_get, "200 OK", expect);
+    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    sf = fopen(path, "r");
+    assert(sf);
+    sn = fread(state, 1, sizeof(state) - 1, sf);
+    state[sn] = 0;
+    fclose(sf);
+    snprintf(expect, sizeof(expect), "%s/mnt/data0/data *(rw,sync,no_subtree_check)\n", dir);
+    assert(strstr(state, expect));
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "share already exists");
+    /* the disk cannot leave while a share points at it */
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "409", "still has shares");
+    check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+    check(shares_get, "200 OK", "{\"shares\":[]}");
+    sf = fopen(path, "r");
+    assert(sf);
+    sn = fread(state, 1, sizeof(state) - 1, sf);
+    state[sn] = 0;
+    fclose(sf);
+    assert(!strstr(state, "mnt/data0/data *(rw"));
+    check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
+
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
@@ -287,6 +322,14 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/dev/loop9", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/dev", dir);
+    rmdir(path);
+    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    remove(path);
+    snprintf(path, sizeof(path), "%s/exports", dir);
+    rmdir(path);
+    snprintf(path, sizeof(path), "%s/mnt", dir);
+    rmdir(path);
+    snprintf(path, sizeof(path), "%s/disks", dir);
     rmdir(path);
     rmdir(dir);
     puts("host tests passed");

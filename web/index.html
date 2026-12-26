@@ -51,12 +51,12 @@
     cursor: pointer;
   }
   button:hover { border-color: var(--accent); }
-  input {
+  input, select {
     background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px;
     min-width: 140px;
   }
-  input:focus { outline: none; border-color: var(--accent); }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .jobs { max-height: 260px; overflow: auto; }
   .state-done { color: var(--ok); }
@@ -101,6 +101,20 @@
       <tbody id="datadisks"><tr><td colspan="7">loading…</td></tr></tbody>
     </table>
     <pre class="out" id="diskmsg" hidden></pre>
+  </section>
+
+  <section>
+    <h2>Shares</h2>
+    <div class="row">
+      <input id="sharename" type="text" placeholder="share name" spellcheck="false" autocomplete="off">
+      <select id="sharedisk"></select>
+      <button id="shareadd">export share</button>
+    </div>
+    <table>
+      <thead><tr><th>name</th><th>disk</th><th>path</th><th></th></tr></thead>
+      <tbody id="shares"><tr><td colspan="4">loading…</td></tr></tbody>
+    </table>
+    <pre class="out" id="sharemsg" hidden></pre>
   </section>
 
   <section>
@@ -189,7 +203,22 @@ async function tick() {
       `<td>${x.mounted === true ? "yes" : "no"}</td>` +
       `<td><button data-diskdel="${esc(x.name)}">remove</button></td></tr>`
     ).join("") || `<tr><td colspan="7">no managed disks</td></tr>`;
+    const sel = $("sharedisk");
+    const prev = sel.value;
+    sel.innerHTML = (inv.disks || []).map((x) =>
+      `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("") ||
+      `<option value="">no disks</option>`;
+    if (prev) sel.value = prev;
   } catch (e) { $("disks").innerHTML = `<tr><td colspan="8">Inventory unavailable</td></tr>`; }
+
+  try {
+    const sh = await j("/api/shares");
+    $("shares").innerHTML = (sh.shares || []).map((x) =>
+      `<tr><td>${esc(x.name)}</td><td>${esc(x.disk)}</td>` +
+      `<td>${esc(x.path || "—")}</td>` +
+      `<td><button data-sharename="${esc(x.name)}">remove</button></td></tr>`
+    ).join("") || `<tr><td colspan="4">no shares exported</td></tr>`;
+  } catch (e) { /* keep previous */ }
 
   try {
     const u = await j("/api/users");
@@ -312,6 +341,39 @@ $("disksize").addEventListener("keydown", (ev) => { if (ev.key === "Enter") disk
 $("datadisks").addEventListener("click", (ev) => {
   const n = ev.target && ev.target.dataset && ev.target.dataset.diskdel;
   if (n) diskRemove(n);
+});
+
+async function shareCreate() {
+  const name = $("sharename").value.trim();
+  const disk = $("sharedisk").value;
+  const msg = $("sharemsg");
+  if (!name || !disk) return;
+  msg.hidden = false;
+  msg.textContent = `share-add ${name} on ${disk} …`;
+  try {
+    const r = await writeJson("/api/shares", "POST", { name, disk });
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+    if (r.state === "done") $("sharename").value = "";
+  } catch (e) { msg.textContent = "share-add failed: " + e; }
+  tick();
+}
+
+async function shareRemove(name) {
+  const msg = $("sharemsg");
+  msg.hidden = false;
+  msg.textContent = `share-del ${name} …`;
+  try {
+    const r = await writeJson("/api/shares/" + encodeURIComponent(name), "DELETE");
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+  } catch (e) { msg.textContent = "share-del failed: " + e; }
+  tick();
+}
+
+$("shareadd").addEventListener("click", shareCreate);
+$("sharename").addEventListener("keydown", (ev) => { if (ev.key === "Enter") shareCreate(); });
+$("shares").addEventListener("click", (ev) => {
+  const n = ev.target && ev.target.dataset && ev.target.dataset.sharedel;
+  if (n) shareRemove(n);
 });
 
 $("verbrow").innerHTML = VERBS.map((v) =>
