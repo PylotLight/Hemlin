@@ -219,6 +219,10 @@ int main(int argc, char **argv) {
     assert(pf);
     fclose(pf);
     setenv("FERRITIN_DEVS", dir, 1);
+    /* The fixtures never let the mount stand-in change the mount table;
+     * reconcile must not burn its retry budget sleeping between passes. */
+    setenv("FERRITIN_RECONCILE_ATTEMPTS", "1", 1);
+    setenv("FERRITIN_RECONCILE_DELAY_US", "0", 1);
     reset_log();
     setenv("FIXTURE", "ok", 1);
     const char *disks_get = "GET /api/disks HTTP/1.1\r\n\r\n";
@@ -424,6 +428,24 @@ int main(int argc, char **argv) {
           "200 OK", "\"state\":\"done\"");
     snprintf(expect, sizeof(expect), "chcon -R -t samba_share_t -- %s/mnt/data0\n", dir);
     assert(strstr(read_log(), expect));
+    /* cold-boot retry: an unmounted disk re-enters the mount pass until
+     * the attempts budget is spent — device registration settles late */
+    setenv("FERRITIN_RECONCILE_ATTEMPTS", "3", 1);
+    setenv("FERRITIN_RECONCILE_DELAY_US", "1000", 1);
+    setenv("FAIL_TOOL", "mount", 1);
+    reset_log();
+    state_reconcile();
+    assert(count_in_log(attach) == 3);
+    assert(count_in_log(mounted) == 3);
+    unsetenv("FAIL_TOOL");
+    setenv("FERRITIN_RECONCILE_ATTEMPTS", "1", 1);
+    setenv("FERRITIN_RECONCILE_DELAY_US", "0", 1);
+    /* reconcile re-labels the mounted disk at start */
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "a");
+    assert(pf);
+    fprintf(pf, "/dev/loop9 %s/mnt/data0 ext4 rw 0 0\n", dir);
+    fclose(pf);
     reset_log();
     state_reconcile();
     assert(strstr(read_log(), expect));

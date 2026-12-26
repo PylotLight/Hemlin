@@ -1840,30 +1840,63 @@ static bool loop_attached(const char *dev, const char *file) {
     return ok;
 }
 
-static void state_reconcile(void) {
+/* Mount half of reconcile: re-attach and re-mount every disk the kernel
+ * mount table does not list yet. Returns true when all disks are mounted. */
+static bool reconcile_mount_pass(void) {
+    bool all = true;
     for (int i = 0; i < STATE.n_disks; i++) {
         Disk *d = &STATE.disk[i];
-        if (!mountpoint_active(d->mountpoint)) {
-            if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
-                char *attach[] = {"losetup", d->loop, d->file, NULL};
-                int code;
-                char *out = argv_capture(attach, &code);
-                free(out);
-            }
-            mkdir_p(d->mountpoint);
-            /* Host namespace, like route_disk_add: clients must see it. */
-            char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
-                            d->loop, d->mountpoint, NULL};
+        if (mountpoint_active(d->mountpoint)) continue;
+        all = false;
+        if (!devnode_exists(d->loop) || !loop_attached(d->loop, d->file)) {
+            char *attach[] = {"losetup", d->loop, d->file, NULL};
             int code;
-            char *out = argv_capture(argv, &code);
+            char *out = argv_capture(attach, &code);
             free(out);
         }
-        /* The label is desired state too: heal a disk labelled before
-         * FERRITIN_SELINUX_CONTEXT existed, or by hand outside the job. */
+        mkdir_p(d->mountpoint);
+        /* Host namespace, like route_disk_add: clients must see it. */
+        char *argv[] = {"nsenter", "--mount=/proc/1/ns/mnt", "mount",
+                        d->loop, d->mountpoint, NULL};
+        int code;
+        char *out = argv_capture(argv, &code);
+        free(out);
+    }
+    return all;
+}
+
+/* Label half: the SELinux context is desired state too — heal a disk
+ * labelled before FERRITIN_SELINUX_CONTEXT existed, or by hand outside
+ * the jobs. */
+static void reconcile_labels(void) {
+    for (int i = 0; i < STATE.n_disks; i++) {
         char *out = NULL;
         int code = -1;
-        label_selinux(d->mountpoint, &out, &code);
+        label_selinux(STATE.disk[i].mountpoint, &out, &code);
         free(out);
+    }
+}
+
+/* Cold boot races device registration: devtmpfs and udev settle the loop
+ * nodes (and later mdadm/ZFS members) after the first reconcile pass, so
+ * an unmounted disk would otherwise stay unmounted until the next restart
+ * (seen live on 2026-12-27: the loop module loaded in the same second the
+ * service started and the nodes were still missing). Retry the mount pass
+ * until every disk is mounted, then label; give up after the attempt
+ * budget. FERRITIN_RECONCILE_ATTEMPTS / _DELAY_US tune it (tests shrink
+ * both). */
+static void state_reconcile(void) {
+    long attempts = atol(frt_env("FERRITIN_RECONCILE_ATTEMPTS", "60"));
+    long delay_us = atol(frt_env("FERRITIN_RECONCILE_DELAY_US", "500000"));
+    if (attempts < 1) attempts = 1;
+    if (delay_us < 0) delay_us = 0;
+    for (long attempt = 0;; attempt++) {
+        bool all = reconcile_mount_pass();
+        if (all || attempt + 1 >= attempts) {
+            if (all) reconcile_labels();
+            return;
+        }
+        usleep((useconds_t)delay_us);
     }
 }
 
