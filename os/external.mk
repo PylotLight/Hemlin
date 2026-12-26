@@ -19,3 +19,11 @@ define FERRITIN_INSTALL_NASD
 endef
 endif
 TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_NASD
+
+# The virtual appliance has no writable persistent seed store. Never use
+# an image-wide seed or attempt to write to the read-only root.
+define FERRITIN_INSTALL_SEEDRNG
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/seedrng \
+		$(TARGET_DIR)/etc/default/seedrng
+endef
+TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_SEEDRNG
