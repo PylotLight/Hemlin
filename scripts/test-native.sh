@@ -11,12 +11,14 @@ cleanup() {
     kill "$pid" 2>/dev/null || true
     wait "$pid" || true
   fi
-  rm -f "$tmp/lsblk"
-  rmdir "$tmp"
+  rm -rf -- "$tmp"
 }
 trap cleanup EXIT
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
 unset FERRITIN_CONTAINER FERRITIN_WEB
+# The daemon now keeps desired state under FERRITIN_STATE (state.json).
+export FERRITIN_STATE="$tmp/state"
+mkdir -p "$FERRITIN_STATE"
 PATH="$tmp" FIXTURE=ok bin/ferritin-nasd-native --inventory | grep -F '"parent":"vda","read_only":true'
 if PATH="$tmp" FIXTURE=truncated bin/ferritin-nasd-native --inventory; then
   echo "Accepted a partial inventory" >&2

@@ -51,6 +51,12 @@
     cursor: pointer;
   }
   button:hover { border-color: var(--accent); }
+  input {
+    background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px;
+    min-width: 140px;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .jobs { max-height: 260px; overflow: auto; }
   .state-done { color: var(--ok); }
@@ -84,6 +90,19 @@
   </section>
 
   <section>
+    <h2>Users</h2>
+    <div class="row">
+      <input id="username" type="text" placeholder="new user name" spellcheck="false" autocomplete="off">
+      <button id="useradd">create</button>
+    </div>
+    <table>
+      <thead><tr><th>name</th><th>uid</th><th>home</th><th>shell</th><th>system</th><th></th></tr></thead>
+      <tbody id="users"><tr><td colspan="6">loading…</td></tr></tbody>
+    </table>
+    <pre class="out" id="usermsg" hidden></pre>
+  </section>
+
+  <section>
     <h2>System</h2>
     <dl class="kv" id="system"><dt>…</dt><dd></dd></dl>
   </section>
@@ -102,8 +121,9 @@
 </main>
 
 <footer>
-  ferritin PoC · nasd (Blood) + hostd (C) · verbs are argv-allowlisted in hostd ·
-  polls every 3s · <span class="warn">no TLS yet</span>
+  ferritin · nasd (Blood) + hostd (C) · verbs are argv-allowlisted in hostd ·
+  writes are jobs against atomic state.json · polls every 3s ·
+  <span class="warn">no TLS yet</span>
 </footer>
 
 <script>
@@ -147,6 +167,18 @@ async function tick() {
   } catch (e) { $("disks").innerHTML = `<tr><td colspan="7">Inventory unavailable</td></tr>`; }
 
   try {
+    const u = await j("/api/users");
+    $("users").innerHTML = (u.users || []).map((x) =>
+      `<tr><td>${esc(x.name)}</td>` +
+      `<td class="num">${x.exists ? x.uid : "—"}</td>` +
+      `<td>${esc(x.exists ? x.home : "—")}</td>` +
+      `<td>${esc(x.exists ? x.shell : "—")}</td>` +
+      `<td>${x.exists === true ? "yes" : "no"}</td>` +
+      `<td><button data-userdel="${esc(x.name)}">remove</button></td></tr>`
+    ).join("") || `<tr><td colspan="6">no managed users</td></tr>`;
+  } catch (e) { /* keep previous */ }
+
+  try {
     const s = await j("/api/system");
     $("system").innerHTML =
       `<dt>host</dt><dd>${esc(s.host)}</dd>` +
@@ -182,6 +214,46 @@ async function runVerb(v) {
   } catch (e) { $("lastout").textContent = v + " failed: " + e; }
   tick();
 }
+
+async function writeJson(url, method, body) {
+  return j(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function userCreate() {
+  const name = $("username").value.trim();
+  const msg = $("usermsg");
+  if (!name) return;
+  msg.hidden = false;
+  msg.textContent = `user-add ${name} …`;
+  try {
+    const r = await writeJson("/api/users", "POST", { name });
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+    $("username").value = "";
+  } catch (e) { msg.textContent = "user-add failed: " + e; }
+  tick();
+}
+
+async function userRemove(name) {
+  const msg = $("usermsg");
+  msg.hidden = false;
+  msg.textContent = `user-del ${name} …`;
+  try {
+    const r = await writeJson("/api/users/" + encodeURIComponent(name), "DELETE");
+    msg.textContent = `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`;
+  } catch (e) { msg.textContent = "user-del failed: " + e; }
+  tick();
+}
+
+$("useradd").addEventListener("click", userCreate);
+$("username").addEventListener("keydown", (ev) => { if (ev.key === "Enter") userCreate(); });
+$("users").addEventListener("click", (ev) => {
+  const n = ev.target && ev.target.dataset && ev.target.dataset.userdel;
+  if (n) userRemove(n);
+});
 
 $("verbrow").innerHTML = VERBS.map((v) =>
   `<button data-v="${v}">${v}</button>`).join("");

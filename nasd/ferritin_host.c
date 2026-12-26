@@ -8,6 +8,14 @@
  *
  * Verb allowlist (compile-time, argv arrays — never shell-interpolated
  * from HTTP): lsblk, df, uptime, free, meminfo, zpool-status.
+ *
+ * Phase 2 adds the first writers: users, loop-file data disks and shares.
+ * They follow the same pattern — jobs are the only writers, parameterised
+ * verbs are argv arrays whose extra elements are charset-validated names,
+ * and desired state lives in one atomic state.json under FERRITIN_STATE
+ * (default /var/lib/ferritin, the systemd StateDirectory). The storage
+ * gates in docs/nas.md still govern real hardware; these verbs drive
+ * synthetic loop-file disks on disposable systems.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -189,6 +197,468 @@ static void job_finish(Job *j, char *output, bool ok) {
     j->output = output;
     snprintf(j->state, sizeof(j->state), "%s", ok ? "done" : "error");
     j->ended_ms = now_ms();
+}
+
+/* ------------------------------------------------------------------ */
+/* minimal JSON reader — request bodies and the state file             */
+/* ------------------------------------------------------------------ */
+
+typedef enum { JV_NULL, JV_BOOL, JV_NUM, JV_STR, JV_ARR, JV_OBJ } JvType;
+
+typedef struct JV JV;
+struct JV {
+    JvType type;
+    double num;
+    bool flag;
+    char *str;   /* JV_STR value */
+    char *key;   /* object member key */
+    JV *kid;     /* first child */
+    JV *next;    /* next sibling */
+};
+
+static const char *jws(const char *s) {
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+    return s;
+}
+
+static JV *jv_new(JvType type) {
+    JV *v = calloc(1, sizeof *v);
+    if (v) v->type = type;
+    return v;
+}
+
+static void jv_free(JV *v) {
+    while (v) {
+        JV *next = v->next;
+        jv_free(v->kid);
+        free(v->str);
+        free(v->key);
+        free(v);
+        v = next;
+    }
+}
+
+static JV *jv_value(const char **sp);
+
+static JV *jv_string(const char **sp) {
+    const char *s = *sp + 1; /* skip the opening quote */
+    JBuf b = {0};
+    for (;;) {
+        char c = *s;
+        if (!c) { free(b.buf); return NULL; }
+        if (c == '"') { s++; break; }
+        if (c == '\\') {
+            c = *++s;
+            if (!c) { free(b.buf); return NULL; }
+            if (c == 'u') {
+                unsigned cp = 0;
+                for (int i = 1; i <= 4; i++) {
+                    if (!s[i] || !isxdigit((unsigned char)s[i])) { free(b.buf); return NULL; }
+                    unsigned d = isdigit((unsigned char)s[i]) ? s[i] - '0'
+                              : tolower((unsigned char)s[i]) - 'a' + 10;
+                    cp = cp * 16 + d;
+                }
+                s += 4;
+                if (cp < 0x80) jb_add(&b, "%c", (char)cp);
+                else if (cp < 0x800)
+                    jb_add(&b, "%c%c", (char)(0xC0 | cp >> 6), (char)(0x80 | (cp & 0x3F)));
+                else
+                    jb_add(&b, "%c%c%c", (char)(0xE0 | cp >> 12),
+                           (char)(0x80 | ((cp >> 6) & 0x3F)), (char)(0x80 | (cp & 0x3F)));
+                continue;
+            }
+            char out = c;
+            switch (c) {
+            case 'n': out = '\n'; break;
+            case 't': out = '\t'; break;
+            case 'r': out = '\r'; break;
+            case 'b': out = '\b'; break;
+            case 'f': out = '\f'; break;
+            default: break; /* \" \\ \/ pass through */
+            }
+            jb_add(&b, "%c", out);
+            s++;
+            continue;
+        }
+        jb_add(&b, "%c", c);
+        s++;
+    }
+    JV *v = jv_new(JV_STR);
+    if (!v) { free(b.buf); return NULL; }
+    v->str = b.buf ? b.buf : strdup("");
+    *sp = s;
+    return v;
+}
+
+static JV *jv_number(const char **sp) {
+    char *end;
+    double d = strtod(*sp, &end);
+    if (end == *sp) return NULL;
+    JV *v = jv_new(JV_NUM);
+    if (!v) return NULL;
+    v->num = d;
+    *sp = end;
+    return v;
+}
+
+static JV *jv_word(const char **sp, const char *word, JvType type, bool flag) {
+    size_t n = strlen(word);
+    if (strncmp(*sp, word, n)) return NULL;
+    JV *v = jv_new(type);
+    if (!v) return NULL;
+    v->flag = flag;
+    *sp += n;
+    return v;
+}
+
+static JV *jv_array(const char **sp) {
+    const char *s = jws(*sp + 1);
+    JV *v = jv_new(JV_ARR);
+    if (!v) return NULL;
+    if (*s == ']') { *sp = s + 1; return v; }
+    JV *tail = NULL;
+    for (;;) {
+        s = jws(s);
+        JV *kid = jv_value(&s);
+        if (!kid) { jv_free(v); return NULL; }
+        if (tail) tail->next = kid; else v->kid = kid;
+        tail = kid;
+        s = jws(s);
+        if (*s == ',') { s++; continue; }
+        if (*s == ']') { *sp = s + 1; return v; }
+        jv_free(v);
+        return NULL;
+    }
+}
+
+static JV *jv_object(const char **sp) {
+    const char *s = jws(*sp + 1);
+    JV *v = jv_new(JV_OBJ);
+    if (!v) return NULL;
+    if (*s == '}') { *sp = s + 1; return v; }
+    JV *tail = NULL;
+    for (;;) {
+        s = jws(s);
+        if (*s != '"') { jv_free(v); return NULL; }
+        JV *key = jv_string(&s);
+        if (!key) { jv_free(v); return NULL; }
+        s = jws(s);
+        if (*s != ':') { jv_free(key); jv_free(v); return NULL; }
+        s = jws(s + 1);
+        JV *val = jv_value(&s);
+        if (!val) { jv_free(key); jv_free(v); return NULL; }
+        val->key = key->str; /* the member takes over the key buffer */
+        free(key);
+        if (tail) tail->next = val; else v->kid = val;
+        tail = val;
+        s = jws(s);
+        if (*s == ',') { s++; continue; }
+        if (*s == '}') { *sp = s + 1; return v; }
+        jv_free(v);
+        return NULL;
+    }
+}
+
+static JV *jv_value(const char **sp) {
+    const char *s = jws(*sp);
+    *sp = s;
+    switch (*s) {
+    case '{': return jv_object(sp);
+    case '[': return jv_array(sp);
+    case '"': return jv_string(sp);
+    case 't': return jv_word(sp, "true", JV_BOOL, true);
+    case 'f': return jv_word(sp, "false", JV_BOOL, false);
+    case 'n': return jv_word(sp, "null", JV_NULL, false);
+    default: return jv_number(sp);
+    }
+}
+
+/* NULL on malformed input or trailing content. */
+static JV *jv_parse(const char *text) {
+    const char *s = text;
+    JV *v = jv_value(&s);
+    if (!v) return NULL;
+    if (*jws(s)) { jv_free(v); return NULL; }
+    return v;
+}
+
+static const JV *jv_get(const JV *obj, const char *key) {
+    for (const JV *v = obj ? obj->kid : NULL; v; v = v->next)
+        if (v->key && !strcmp(v->key, key)) return v;
+    return NULL;
+}
+
+static const char *jv_str(const JV *obj, const char *key) {
+    const JV *v = jv_get(obj, key);
+    return v && v->type == JV_STR ? v->str : NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* desired state — one atomic state.json, the wallfish pattern         */
+/* ------------------------------------------------------------------ */
+
+#define MAX_USERS 16
+#define MAX_DISKS 8
+#define MAX_SHARES 16
+
+typedef struct {
+    char name[40];
+    char file[512];
+    unsigned long long size;
+    char loop[64];
+    char fs[16];
+    char mountpoint[512];
+} Disk;
+
+typedef struct {
+    char name[40];
+    char disk[40];
+} Share;
+
+typedef struct {
+    char *user[MAX_USERS];
+    int n_users;
+    Disk disk[MAX_DISKS];
+    int n_disks;
+    Share share[MAX_SHARES];
+    int n_shares;
+} State;
+
+static State STATE;
+
+static const char *frt_env(const char *key, const char *fallback) {
+    const char *v = getenv(key);
+    return v && *v ? v : fallback;
+}
+
+static const char *state_dir(void) { return frt_env("FERRITIN_STATE", "/var/lib/ferritin"); }
+
+static bool mkdir_p(const char *path) {
+    char buf[512];
+    size_t n = strlen(path);
+    if (!n || n >= sizeof buf) return false;
+    memcpy(buf, path, n + 1);
+    for (size_t i = 1; i < n; i++) {
+        if (buf[i] == '/') {
+            buf[i] = 0;
+            if (mkdir(buf, 0755) < 0 && errno != EEXIST) return false;
+            buf[i] = '/';
+        }
+    }
+    return mkdir(buf, 0755) == 0 || errno == EEXIST;
+}
+
+static bool state_save(void) {
+    if (!mkdir_p(state_dir())) return false;
+    JBuf j = {0};
+    jb_add(&j, "{\"users\":[");
+    for (int i = 0; i < STATE.n_users; i++) {
+        if (i) jb_add(&j, ",");
+        jb_str(&j, STATE.user[i]);
+    }
+    jb_add(&j, "],\"disks\":[");
+    for (int i = 0; i < STATE.n_disks; i++) {
+        const Disk *d = &STATE.disk[i];
+        if (i) jb_add(&j, ",");
+        jb_add(&j, "{\"name\":");
+        jb_str(&j, d->name);
+        jb_add(&j, ",\"file\":");
+        jb_str(&j, d->file);
+        jb_add(&j, ",\"size\":%llu,\"loop\":", d->size);
+        jb_str(&j, d->loop);
+        jb_add(&j, ",\"fs\":");
+        jb_str(&j, d->fs);
+        jb_add(&j, ",\"mountpoint\":");
+        jb_str(&j, d->mountpoint);
+        jb_add(&j, "}");
+    }
+    jb_add(&j, "],\"shares\":[");
+    for (int i = 0; i < STATE.n_shares; i++) {
+        const Share *s = &STATE.share[i];
+        if (i) jb_add(&j, ",");
+        jb_add(&j, "{\"name\":");
+        jb_str(&j, s->name);
+        jb_add(&j, ",\"disk\":");
+        jb_str(&j, s->disk);
+        jb_add(&j, "}");
+    }
+    jb_add(&j, "]}");
+    char tmp[520], dest[520];
+    snprintf(tmp, sizeof(tmp), "%s/state.json.tmp", state_dir());
+    snprintf(dest, sizeof(dest), "%s/state.json", state_dir());
+    bool ok = false;
+    FILE *f = fopen(tmp, "wb");
+    if (f) {
+        size_t want = j.len;
+        ok = fwrite(j.buf, 1, want, f) == want && fflush(f) == 0 &&
+             fsync(fileno(f)) == 0;
+        if (fclose(f) != 0) ok = false;
+        if (ok && rename(tmp, dest) != 0) ok = false;
+        if (!ok) unlink(tmp);
+    }
+    free(j.buf);
+    return ok;
+}
+
+/* A missing state file is an empty state; malformed content is fatal so a
+ * corrupt file is visible instead of silently discarded. */
+static bool state_load(void) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/state.json", state_dir());
+    FILE *f = fopen(path, "rb");
+    if (!f) return errno == ENOENT;
+    char *text = malloc(OUT_BUF);
+    bool ok = text != NULL;
+    if (text) {
+        size_t n = fread(text, 1, OUT_BUF - 1, f);
+        ok = !ferror(f) && n < OUT_BUF - 1;
+        text[n] = 0;
+    }
+    fclose(f);
+    if (!ok) { free(text); return false; }
+    JV *jv = jv_parse(text);
+    free(text);
+    if (!jv || jv->type != JV_OBJ) { jv_free(jv); return false; }
+    const JV *users = jv_get(jv, "users");
+    if (users && users->type == JV_ARR) {
+        for (const JV *u = users->kid; u; u = u->next) {
+            if (u->type != JV_STR || !u->str[0] || STATE.n_users == MAX_USERS) { jv_free(jv); return false; }
+            STATE.user[STATE.n_users++] = strdup(u->str);
+        }
+    }
+    const JV *disks = jv_get(jv, "disks");
+    if (disks && disks->type == JV_ARR) {
+        for (const JV *d = disks->kid; d; d = d->next) {
+            const char *name = jv_str(d, "name"), *file = jv_str(d, "file");
+            const char *loop = jv_str(d, "loop"), *fs = jv_str(d, "fs");
+            const char *mp = jv_str(d, "mountpoint");
+            const JV *size = jv_get(d, "size");
+            if (!name || !file || !loop || !fs || !mp ||
+                !size || size->type != JV_NUM ||
+                STATE.n_disks == MAX_DISKS) { jv_free(jv); return false; }
+            Disk *disk = &STATE.disk[STATE.n_disks++];
+            snprintf(disk->name, sizeof(disk->name), "%s", name);
+            snprintf(disk->file, sizeof(disk->file), "%s", file);
+            snprintf(disk->loop, sizeof(disk->loop), "%s", loop);
+            snprintf(disk->fs, sizeof(disk->fs), "%s", fs);
+            snprintf(disk->mountpoint, sizeof(disk->mountpoint), "%s", mp);
+            disk->size = (unsigned long long)size->num;
+        }
+    }
+    const JV *shares = jv_get(jv, "shares");
+    if (shares && shares->type == JV_ARR) {
+        for (const JV *s = shares->kid; s; s = s->next) {
+            const char *name = jv_str(s, "name"), *disk = jv_str(s, "disk");
+            if (!name || !disk || STATE.n_shares == MAX_SHARES) { jv_free(jv); return false; }
+            Share *share = &STATE.share[STATE.n_shares++];
+            snprintf(share->name, sizeof(share->name), "%s", name);
+            snprintf(share->disk, sizeof(share->disk), "%s", disk);
+        }
+    }
+    jv_free(jv);
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* parameterised verbs — validated names join argv arrays              */
+/* ------------------------------------------------------------------ */
+
+/* Runs argv with stdout+stderr captured. Returns the output (NUL-terminated,
+ * no embedded NUL, under OUT_BUF) on exit 0, else NULL. *code receives the
+ * exit status, or -1 when the child could not be waited for; 127 means the
+ * program itself is missing. */
+static char *argv_capture(char **argv, int *code) {
+    int pipefd[2];
+    if (pipe(pipefd) < 0) return NULL;
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
+        if (dup2(pipefd[1], STDERR_FILENO) < 0) _exit(126);
+        close(pipefd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    if (pid < 0) { close(pipefd[0]); return NULL; }
+    char *out = malloc(OUT_BUF);
+    size_t len = 0;
+    while (out && len < OUT_BUF) {
+        ssize_t n = read(pipefd[0], out + len, OUT_BUF - len);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { free(out); out = NULL; break; }
+        if (!n) break;
+        len += (size_t)n;
+    }
+    close(pipefd[0]);
+    int status;
+    pid_t waited;
+    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+    if (code) *code = (waited > 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+    if (!out || len == OUT_BUF || memchr(out, '\0', len) || waited < 0 ||
+        !WIFEXITED(status) || WEXITSTATUS(status)) {
+        free(out);
+        return NULL;
+    }
+    out[len] = 0;
+    return out;
+}
+
+/* POSIX-ish name: letters/digits/underscore/dash. POSIX users and shares
+ * start with a letter or underscore; disks may also start with a digit. */
+static bool valid_name(const char *s, bool digit_first) {
+    size_t n = strlen(s);
+    if (!n || n > 32) return false;
+    bool first = islower((unsigned char)s[0]) || s[0] == '_';
+    if (!first && !(digit_first && isdigit((unsigned char)s[0]))) return false;
+    for (size_t i = 1; i < n; i++) {
+        char c = s[i];
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* passwd facts — the system view of a managed user                    */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    long uid;
+    char home[256];
+    char shell[64];
+    bool found;
+} PasswdFact;
+
+static PasswdFact passwd_lookup(const char *name) {
+    PasswdFact f = {0};
+    FILE *p = fopen(frt_env("FERRITIN_PASSWD", "/etc/passwd"), "r");
+    if (!p) return f;
+    char line[512];
+    while (fgets(line, sizeof(line), p)) {
+        /* fields: name:x:uid:gid:gecos:home:shell */
+        char *fields[7];
+        int nf = 0;
+        char *s = line;
+        for (;;) {
+            char *colon = strchr(s, ':');
+            if (nf == (int)(sizeof(fields) / sizeof(*fields))) break;
+            fields[nf++] = s;
+            if (!colon) break;
+            *colon = 0;
+            s = colon + 1;
+        }
+        if (nf == 7 && !strcmp(fields[0], name)) {
+            f.uid = strtol(fields[2], NULL, 10);
+            snprintf(f.home, sizeof(f.home), "%s", fields[5]);
+            snprintf(f.shell, sizeof(f.shell), "%s", fields[6]);
+            f.found = true;
+            break;
+        }
+    }
+    fclose(p);
+    size_t n = strlen(f.shell);
+    while (n && (f.shell[n - 1] == '\n' || f.shell[n - 1] == '\r')) f.shell[--n] = 0;
+    return f;
 }
 
 /* ------------------------------------------------------------------ */
@@ -379,6 +849,139 @@ static void route_jobs(Resp *r, const char *verb) {
 }
 
 /* ------------------------------------------------------------------ */
+/* users — managed names in state, facts from passwd                   */
+/* ------------------------------------------------------------------ */
+
+static void job_reply(Resp *r, Job *j) {
+    jb_add(&r->body, "{\"id\":%d,\"verb\":", j->id);
+    jb_str(&r->body, j->verb);
+    jb_add(&r->body, ",\"state\":");
+    jb_str(&r->body, j->state);
+    jb_add(&r->body, ",\"ms\":%lld}", j->ended_ms - j->started_ms);
+}
+
+static void route_users(Resp *r) {
+    jb_add(&r->body, "{\"users\":[");
+    for (int i = 0; i < STATE.n_users; i++) {
+        const char *name = STATE.user[i];
+        PasswdFact fact = passwd_lookup(name);
+        if (i) jb_add(&r->body, ",");
+        jb_add(&r->body, "{\"name\":");
+        jb_str(&r->body, name);
+        if (fact.found) {
+            jb_add(&r->body, ",\"uid\":%ld,\"home\":", fact.uid);
+            jb_str(&r->body, fact.home);
+            jb_add(&r->body, ",\"shell\":");
+            jb_str(&r->body, fact.shell);
+            jb_add(&r->body, ",\"exists\":true}");
+        } else {
+            jb_add(&r->body, ",\"exists\":false}");
+        }
+    }
+    jb_add(&r->body, "]}");
+}
+
+static void route_user_add(Resp *r, const char *body) {
+    JV *jv = jv_parse(body);
+    const char *name = jv ? jv_str(jv, "name") : NULL;
+    if (!name) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"user name required\"}");
+        jv_free(jv);
+        return;
+    }
+    if (!valid_name(name, false)) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"invalid user name\"}");
+        jv_free(jv);
+        return;
+    }
+    for (int i = 0; i < STATE.n_users; i++) {
+        if (!strcmp(STATE.user[i], name)) {
+            r->status = 409;
+            jb_add(&r->body, "{\"error\":\"user already managed\"}");
+            jv_free(jv);
+            return;
+        }
+    }
+    if (passwd_lookup(name).found) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"name exists on the system\"}");
+        jv_free(jv);
+        return;
+    }
+    if (STATE.n_users == MAX_USERS) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"user capacity reached\"}");
+        jv_free(jv);
+        return;
+    }
+    /* The name must outlive the parse tree: it joins the argv array. */
+    char *owned = strdup(name);
+    jv_free(jv);
+    if (!owned) {
+        r->status = 500;
+        jb_add(&r->body, "{\"error\":\"out of memory\"}");
+        return;
+    }
+    char *argv[] = {"useradd", "-m", owned, NULL};
+    Job *job = job_start("user-add");
+    char *out = argv_capture(argv, NULL);
+    bool ok = out != NULL;
+    if (ok) {
+        char *copy = strdup(owned);
+        if (!copy) {
+            ok = false;
+        } else {
+            STATE.user[STATE.n_users++] = copy;
+            if (!state_save()) {
+                free(STATE.user[--STATE.n_users]);
+                STATE.user[STATE.n_users] = NULL;
+                ok = false;
+            }
+        }
+    }
+    job_finish(job, out, ok);
+    job_reply(r, job);
+    free(owned);
+}
+
+static void route_user_remove(Resp *r, const char *name) {
+    if (!valid_name(name, false)) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"invalid user name\"}");
+        return;
+    }
+    int idx = -1;
+    for (int i = 0; i < STATE.n_users; i++)
+        if (!strcmp(STATE.user[i], name)) { idx = i; break; }
+    if (idx < 0) {
+        r->status = 404;
+        jb_add(&r->body, "{\"error\":\"unknown user\"}");
+        return;
+    }
+    char *argv[] = {"userdel", "-r", (char *)name, NULL};
+    Job *job = job_start("user-del");
+    char *out = argv_capture(argv, NULL);
+    bool ok = out != NULL;
+    if (ok) {
+        char *saved = STATE.user[idx];
+        for (int i = idx; i < STATE.n_users - 1; i++) STATE.user[i] = STATE.user[i + 1];
+        STATE.user[--STATE.n_users] = NULL;
+        if (!state_save()) {
+            for (int i = STATE.n_users; i > idx; i--) STATE.user[i] = STATE.user[i - 1];
+            STATE.user[idx] = saved;
+            STATE.n_users++;
+            ok = false;
+        } else {
+            free(saved);
+        }
+    }
+    job_finish(job, out, ok);
+    job_reply(r, job);
+}
+
+/* ------------------------------------------------------------------ */
 /* server loop                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -445,6 +1048,13 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         }
         route_jobs(&r, verb[0] ? verb : NULL);
         if (!verb[0]) { r.status = 400; r.body.len = 0; jb_add(&r.body, "{\"error\":\"verb required\"}"); }
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/users") == 0) {
+        route_users(&r);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/users") == 0) {
+        /* body: {"name":"alice"} */
+        route_user_add(&r, body);
+    } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/users/", 11) == 0) {
+        route_user_remove(&r, path + 11);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/") == 0 && WEB_HTML) {
         r.ctype = "text/html; charset=utf-8";
         jb_ensure(&r.body, strlen(WEB_HTML) + 1);
@@ -461,6 +1071,11 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
 
 uint64_t frt_srv_start(int port) {
     signal(SIGPIPE, SIG_IGN);
+    if (!mkdir_p(state_dir())) { perror("ferritin: state directory"); return 0; }
+    if (!state_load()) {
+        fprintf(stderr, "ferritin: unreadable or malformed state file\n");
+        return 0;
+    }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return 0;
     int one = 1;
