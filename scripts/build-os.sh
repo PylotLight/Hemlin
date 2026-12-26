@@ -37,6 +37,15 @@ instance bash -ec '
   mkdir -p "$HOME/ferritin-build/buildroot"
 '
 inputs | instance bash -ec 'tar -xf - -C "$HOME/ferritin-build/buildroot"'
+agent=off
+if [[ -n ${FERRITIN_GUESTAGENT:-} ]]; then
+  gzip -dc "$FERRITIN_GUESTAGENT" | instance bash -ec '
+    cd "$HOME/ferritin-build"
+    cat > lima-guestagent
+    echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-guestagent" | sha256sum -c -
+  '
+  agent=on
+fi
 payload=(os web/index.html)
 if [[ ${1:-} == --with-daemon ]]; then payload+=(bin/ferritin-nasd); fi
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${payload[@]}" | instance bash -ec 'tar -xf - -C "$HOME/ferritin-build"'
@@ -44,6 +53,7 @@ instance bash -ec '
   cd "$HOME/ferritin-build"
   opts=(-C buildroot O="$PWD/out" BR2_EXTERNAL="$PWD/os" BR2_DL_DIR="$PWD/buildroot/dl")
   if [[ $1 == --with-daemon ]]; then opts+=(FERRITIN_NASD="$PWD/bin/ferritin-nasd"); fi
+  if [[ $2 == on ]]; then opts+=(FERRITIN_GUESTAGENT="$PWD/lima-guestagent"); fi
   make "${opts[@]}" ferritin_virt_defconfig
   grep -Fx BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64=y out/.config
   grep -Fx BR2_PACKAGE_UTIL_LINUX_BINARIES=y out/.config
@@ -52,8 +62,11 @@ instance bash -ec '
     tail -60 build.log >&2
     exit 1
   fi
-' bash "${1:-base}"
+' bash "${1:-base}" "$agent"
 mkdir -p bin/os
 instance bash -ec 'cd "$HOME/ferritin-build/out/images"; tar -cf - Image rootfs.ext2' |
   tar -xf - -C bin/os Image rootfs.ext2
 echo "Built bin/os/Image and bin/os/rootfs.ext2"
+if [[ $agent == on ]]; then
+  bun run tests/guestagent.ts "$FERRITIN_GUESTAGENT" --embedded
+fi

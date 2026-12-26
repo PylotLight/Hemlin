@@ -6,12 +6,16 @@ cd "$(dirname "$0")/.."
 export LIMA_HOME="$HOME/.ferritin-lima-v2"
 cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
 [[ $# == 0 ]] || { echo "usage: bash tests/x86_64.sh" >&2; exit 2; }
+pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x86_64/configs/ferritin_x86_64_defconfig)
+[[ -n $pin ]]
 
 # The guest script arrives on stdin, so nothing inside it may read stdin:
 # QEMU's -serial stdio would otherwise swallow the rest of the script.
 rc=0
-output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s 2>&1 <<'CHECK'
+output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s -- "$pin" "${FERRITIN_CI_STRICT:-0}" 2>&1 <<'CHECK'
 set -eo pipefail
+expected="Ferritin OS $1 x86_64 UEFI64 pid1=init"
+strict=$2
 cd "$HOME/ferritin-x86_64"
 if [[ ! -s out/images/bzImage ]]; then
   echo "No image yet; run bash scripts/x86_64.sh build first." >&2
@@ -86,7 +90,7 @@ grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' whole.log
 grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' whole.log
 grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' whole.log
 grep -Fxq FERRITIN_X86_64_UEFI_OK whole.log
-grep -q '^Ferritin OS [^ ]* x86_64 UEFI64 pid1=init$' whole.log
+grep -Fxq "$expected" whole.log
 echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
 # Drop ferritin-data-b: the check must stop after ferritin-data-a and the
@@ -109,9 +113,11 @@ if [[ -s out/images/ferritin-x86_64.img ]]; then
     boot iso.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
   test "$rc" = 0
   grep -Fxq FERRITIN_X86_64_UEFI_OK iso.log
+  grep -Fxq "$expected" iso.log
   echo "KERNELTIME iso kernel_at_marker=$(kernel_at_marker iso.log)s"
 else
   echo "No out/images/ferritin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."
+  [[ $strict != 1 ]] || exit 1
 fi
 
 # Proves the script ran to the end rather than being swallowed by a child.

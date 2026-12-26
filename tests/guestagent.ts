@@ -22,8 +22,9 @@ try {
     ["os/board/virt/S97guestagent", "/etc/init.d/S97guestagent"],
   ]) {
     // debugfs can exit successfully even when a write failed.
-    for (const cmd of [`write "${src}" ${dest}`, `set_inode_field ${dest} mode 0100755`,
-      `dump ${dest} "${work}/verify"`]) {
+    const inject = process.argv[3] === "--embedded" ? [] :
+      [`write "${src}" ${dest}`, `set_inode_field ${dest} mode 0100755`];
+    for (const cmd of [...inject, `dump ${dest} "${work}/verify"`]) {
       execFileSync(debugfs, ["-w", "-R", cmd, disk]);
     }
     assert.ok(readFileSync(work + "/verify").equals(readFileSync(src)), dest);

@@ -3,7 +3,7 @@
 #
 # Every stage degrades to SKIPPED with a reason when a dependency is
 # missing — qemu, debugfs, uv, blood, the live guest, a build artifact —
-# and only real failures make this script exit non-zero. Each stage is
+# and --strict makes skips fatal too. Each stage is
 # timed (the perf item reuses the numbers) and the summary matrix prints
 # at the end. Stage logs land in a temp directory printed on exit.
 #
@@ -23,17 +23,16 @@ fails=0
 passes=0
 skips=0
 
+strict=0
+case ${1:-} in
+  --strict|--release) strict=1; shift ;;
+esac
+export FERRITIN_CI_STRICT=$strict
 only=""
 [[ $# == 0 ]] || only=" $* "
 want() { [[ -z $only || $only == *" $1 "* ]]; }
 
-# The Python tests run under uv when present (offline, no cache, no project)
-# and plain python3 otherwise.
-if command -v uv >/dev/null 2>&1; then
-  py=(uv run --offline --no-cache --no-project)
-else
-  py=(python3)
-fi
+py=(uv run --offline --no-cache --no-project)
 
 # Perf pass (docs/perf.md): size-first codegen for every Blood build, so CI
 # artifacts match scripts/build.sh. Override for experiments.
@@ -74,6 +73,7 @@ k3s_ready() {
 
 seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}
 firmware=${FERRITIN_FIRMWARE:-/opt/homebrew/share/qemu/edk2-aarch64-code.fd}
+agent_archive=${FERRITIN_GUESTAGENT:-/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz}
 images_ok() { [[ -f bin/os/Image && -f bin/os/rootfs.ext2 ]]; }
 daemon_ok() { [[ -f bin/ferritin-nasd ]]; }
 
@@ -88,11 +88,24 @@ record() { # record <result> <name> <seconds> <detail>
   esac
 }
 
+checked_stage() {
+  case $1 in
+    boot-image|boot-image-daemon|efi|slots|guestagent|ferritin-in-ferritin)
+      "${py[@]}" tests/boot.py --check-kernel bin/os || return 1 ;;
+  esac
+  shift
+  "$@"
+}
+
 run() { # run <name> <command...>
   local name=$1 t0=$SECONDS rc=0
   shift
+  case $name in
+    cli-lifecycle|boot-*|efi|slots|guestagent|ferritin-in-ferritin)
+      if ! have uv; then skip "$name" "need uv"; return; fi ;;
+  esac
   printf '==> %-26s ' "$name"
-  if "$@" >"$logdir/$name.log" 2>&1; then
+  if checked_stage "$name" "$@" >"$logdir/$name.log" 2>&1; then
     printf 'PASS (%ds)\n' $((SECONDS - t0))
     record PASS "$name" $((SECONDS - t0)) ""
   else
@@ -220,9 +233,25 @@ fi
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
     have ssh && [[ -f $firmware ]] && images_ok; then
-    run efi "${py[@]}" tests/efi.py --images bin/os
+    run efi "${py[@]}" tests/efi.py --images bin/os --firmware "$firmware"
   else
     skip efi "need qemu + EDK II firmware + mke2fs + bin/os images"
+  fi
+fi
+
+if want slots; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok; then
+    run slots "${py[@]}" tests/slots.py
+  else
+    skip slots "need qemu + debugfs + bin/os images"
+  fi
+fi
+
+if want guestagent; then
+  if have bun && have qemu-system-aarch64 && [[ -n $(debugfs_path) && -f $agent_archive ]] && images_ok; then
+    run guestagent bun run tests/guestagent.ts "$agent_archive"
+  else
+    skip guestagent "need bun + qemu + debugfs + bin/os images + Lima guest agent archive"
   fi
 fi
 
@@ -267,6 +296,19 @@ if want guestagent-vz; then
   fi
 fi
 
+# Fresh-instance share publication: a disposable guest under a scratch
+# Lima home runs the whole scripted path (deploy -> share-publish ->
+# onboard), then NFS client access, Samba list/put/get and ACL
+# inheritance are proven from the client side. Self-contained like the
+# lifecycle drill: it only needs limactl and the ARM64 daemon artifact.
+if want share-publish; then
+  if have limactl && daemon_ok; then
+    run share-publish bash tests/share-publish.sh
+  else
+    skip share-publish "need limactl + bin/ferritin-nasd"
+  fi
+fi
+
 # k3s builder + runtime on the same ARM64 node, both architectures.
 if want k3s; then
   if k3s_ready; then
@@ -308,4 +350,10 @@ done <<<"$matrix"
 printf '\n%d passed, %d failed, %d skipped — logs in %s\n' \
   "$passes" "$fails" "$skips" "$logdir"
 
-[[ $fails == 0 ]]
+for requested in "$@"; do
+  if ! awk -F '\t' -v stage="$requested" '$2 == stage {seen=1} END {exit !seen}' <<<"$matrix"; then
+    echo "Unknown stage: $requested" >&2
+    exit 2
+  fi
+done
+(( fails == 0 && (strict == 0 || skips == 0) ))
