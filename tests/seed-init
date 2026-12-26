@@ -16,7 +16,7 @@ if test -x /bin/ferritin-nasd; then
     export PATH=/bin
     facts=$(/bin/ferritin-nasd --sysfs)
     echo "$facts"
-    echo "$facts" | $bb grep -F '"name":"vda","sectors_512":65536,"read_only":true'
+    echo "$facts" | $bb grep -qF '"name":"vda","sectors_512":65536,"read_only":true'
     echo FERRITIN_BLOOD_OK
 fi
 echo FERRITIN_INITRAMFS_OK

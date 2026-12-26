@@ -70,7 +70,7 @@ and filesystem are returned to bin/os on the Mac.
 ```sh
 bash scripts/build-os.sh --check
 bash scripts/build-os.sh --with-daemon
-uv run --offline --no-cache --no-project tests/boot.py --images bin/os
+uv run --offline --no-cache --no-project tests/boot.py --images bin/os --require-blood
 ```
 
 The boot test requires qemu-system-aarch64. It attaches only the generated
@@ -78,7 +78,7 @@ filesystem and disables networking. The startup script must confirm the
 hostname, a read-only root, sysfs block visibility and successful lsblk.
 The `--with-daemon` option needs a fresh ARM64 binary from the guest.
 It adds the portal and binary and runs the Blood sysfs collector at boot.
-Omit the flag to qualify just the base filesystem and kernel.
+Omit both `--with-daemon` and `--require-blood` to qualify just the base filesystem and kernel.
 
 A faster, independent boot experiment reuses only the kernel, BusyBox and
 glibc libraries from the existing bloodos image and runs our PID 1 in a
@@ -133,8 +133,10 @@ Commands leave the active context alone. No host directories are mounted.
 Keep the socket private because it grants root-equivalent guest access.
 Smoke builds a disposable BusyBox image, checks its HTTP response on
 127.0.0.1:18080 and removes test resources. Benchmark measures five Docker
-socket requests. To test persistence on an idle Ferritin VM, run
-`bash tests/lifecycle.sh --restart` before stopping. Stop preserves the
+socket requests. To test persistence without interrupting the shared VM,
+run `bash tests/lifecycle.sh --disposable`. This boots a temporary VM and
+removes it after checking service restart, a persistent file and a guest
+bind mount. Use `--restart` only on an idle Ferritin VM. Stop preserves the
 virtual disk. Check and start refuse broken instances or a stored
 configuration that differs from the template. Inspect drift before
 deciding whether to recreate a VM. There is no automatic deletion.

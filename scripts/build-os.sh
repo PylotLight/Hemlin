@@ -8,15 +8,15 @@ grep -Fx 'export BR2_VERSION := 2026.11' "$br/Makefile"
 instance() { limactl shell --workdir=/ ferritin "$@"; }
 inputs() {
   local paths=(Config.in Config.in.legacy Makefile Makefile.legacy COPYING
-    arch board boot configs fs linux package support system toolchain utils)
+    arch board boot configs docs fs linux package support system toolchain utils)
   # Reuse only relevant archives from the local Buildroot download cache.
   local pkg
   for pkg in busybox linux toolchain-external-arm-aarch64 e2fsprogs util-linux \
-      fakeroot libzlib pkgconf patchelf m4 autoconf automake libtool gettext-tiny \
+      fakeroot libzlib libarchive acl attr pkgconf patchelf m4 autoconf automake libtool gettext-tiny \
       bison flex libopenssl; do
     if [[ -d "$br/dl/$pkg" ]]; then paths+=("dl/$pkg"); fi
   done
-  COPYFILE_DISABLE=1 tar -C "$br" -cf - "${paths[@]}"
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$br" -cf - "${paths[@]}"
 }
 if [[ ${1:-} == --check ]]; then
   inputs | tar -tf - | grep -Fx board/qemu/aarch64-virt/linux.config
@@ -30,7 +30,7 @@ fi
 instance bash -ec '
   source /etc/os-release
   [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
-  sudo -n dnf -y install make gcc-c++ rsync unzip wget which patch diffutils \
+  sudo -n dnf -y install make cmake gcc-c++ rsync unzip wget which patch diffutils \
       perl perl-Data-Dumper perl-FindBin perl-File-Compare perl-File-Copy \
       perl-Thread-Queue bc bison flex xz bzip2 gzip cpio file git openssl-devel \
       ncurses-devel python3 findutils gawk sed
@@ -39,7 +39,7 @@ instance bash -ec '
 inputs | instance bash -ec 'tar -xf - -C "$HOME/ferritin-build/buildroot"'
 payload=(os web/index.html)
 if [[ ${1:-} == --with-daemon ]]; then payload+=(bin/ferritin-nasd); fi
-COPYFILE_DISABLE=1 tar -cf - "${payload[@]}" | instance bash -ec 'tar -xf - -C "$HOME/ferritin-build"'
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${payload[@]}" | instance bash -ec 'tar -xf - -C "$HOME/ferritin-build"'
 instance bash -ec '
   cd "$HOME/ferritin-build"
   opts=(-C buildroot O="$PWD/out" BR2_EXTERNAL="$PWD/os" BR2_DL_DIR="$PWD/buildroot/dl")

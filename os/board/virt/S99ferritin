@@ -6,13 +6,18 @@ test "$(hostname)" = ferritin
 test -b /dev/vda
 test -d /sys/block/vda
 awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/mounts
-lsblk -P -b -n -o NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO /dev/vda
+# util-linux installs /bin/lsblk. BusyBox's /usr/bin/lsblk lacks --pairs.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+/bin/lsblk -P -b -n -o NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO /dev/vda
 if [ -e /usr/bin/ferritin-nasd ]; then
     test -r /usr/share/ferritin/web/index.html
     /lib/ld-linux-aarch64.so.1 --list /usr/bin/ferritin-nasd
     echo FERRITIN_ABI_OK
     facts=$(/usr/bin/ferritin-nasd --sysfs)
     echo "$facts" | grep -F '"name":"vda"'
+    snapshot=$(/usr/bin/ferritin-nasd --inventory)
+    echo "$snapshot" | grep -F '"name":"vda"' | grep -F '"mountpoint":"/"'
+    echo FERRITIN_INVENTORY_OK
     echo FERRITIN_BLOOD_OK
 fi
 echo FERRITIN_BOOT_OK
