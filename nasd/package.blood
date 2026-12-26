@@ -1,9 +1,12 @@
-/// Ferritin NAS daemon package (Blood 0.0.21).
+/// Ferritin NAS daemon package (Blood 0.0.23).
 /// Mirrors wallfish/native/server/package.blood: one C host translation
 /// unit behind the frt_srv_* FFI boundary. No TLS in the PoC — the host
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
     name: "ferritin.nasd"
+    // Pin the whole checkout to Blood 0.0.23 (docs/blood-0.0.23-upgrade.md).
+    // Dispatch needs `blood toolchain install 0.0.23` once per machine.
+    toolchain: "0.0.23"
     caps: [.Env, .Fs, .Stdio]
     entry: "ferritin.nasd.main"
     ffi: .Some { value: Ffi {
