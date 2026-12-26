@@ -154,6 +154,9 @@ if [[ $MODE == efi ]]; then
     -fw_cfg "name=opt/ferritin/key,file=$work/client.pub" \
     -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1 ferritin_qualify'
   await FERRITIN_EFI_SSH_OK
+  # S98qualify runs before S99ferritin. Wait for the last marker so the report
+  # describes a complete boot rather than a truncated one.
+  await FERRITIN_BOOT_OK
   grep -aq 'UEFI firmware' "$boot_log" || { echo "No EDK II banner." >&2; exit 1; }
   evidence
   printf 'efi\tmarkers %s\n' "$(markers)"

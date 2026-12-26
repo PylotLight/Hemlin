@@ -16,6 +16,8 @@ printf '%s\n' "$base" | grep -q '^base\tmarkers .*FERRITIN_BOOT_OK'
 efi=$(bash scripts/ferritin-in-ferritin.sh --efi)
 printf '%s\n' "$efi"
 printf '%s\n' "$efi" | grep -q '^efi\tmarkers .*FERRITIN_EFI_SSH_OK'
+printf '%s\n' "$efi" | grep -qx FERRITIN_BLOOD_OK
+printf '%s\n' "$efi" | grep -qx FERRITIN_BOOT_OK
 # The SSH client runs in the Fedora guest and lands inside the inner OS.
 printf '%s\n' "$efi" | grep -qx 'ssh\tprobe'
 printf '%s\n' "$efi" | grep -qx 'ssh\tferritin'
