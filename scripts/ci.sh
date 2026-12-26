@@ -238,6 +238,17 @@ fi
 # k3s builder + runtime on the same ARM64 node, both architectures.
 if want k3s; then
   if k3s_ready; then
+    # An interrupted earlier run can leave a ferritin-test-* namespace
+    # behind; its svclb pods hold the LoadBalancer hostPorts, so a fresh
+    # service would stay EXTERNAL-IP <pending>. Prune the strays first.
+    if have kubectl; then
+      kc=$HOME/.ferritin-lima-v2/ferritin/kubeconfig
+      for stale in $(kubectl --kubeconfig "$kc" get namespaces -o name 2>/dev/null |
+        sed -n 's|^namespace/ferritin-test-||p'); do
+        kubectl --kubeconfig "$kc" delete namespace "ferritin-test-$stale" \
+          --timeout=60s >/dev/null 2>&1 || true
+      done
+    fi
     run k3s bash tests/k3s.sh
   else
     skip k3s "guest ferritin/k3s not ready"
