@@ -104,6 +104,16 @@ uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Perso
 uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz" --daemon bin/ferritin-nasd
 ```
 
+The same ARM64 image also boots inside the Fedora guest, which qualifies it
+on a Linux host and not only on macOS. See
+[ferritin inside ferritin](docs/ferritin-in-ferritin.md).
+
+```sh
+bash scripts/ferritin-in-ferritin.sh --check
+bash scripts/ferritin-in-ferritin.sh --efi
+bash tests/ferritin-in-ferritin.sh
+```
+
 ## Optional Docker builder
 
 The alternate container build needs a Docker engine with project and
