@@ -137,7 +137,6 @@ newest kernel timestamp above the marker — the init marker follows it
 within ~0.1–0.3 s), and `tests/x86_64.sh` prints `BOOTTIME`/`KERNELTIME`
 per boot.
 
-<!-- BOOTTIMINGS -->
 ARM64 (mac host, `qemu-system-aarch64 -machine virt -cpu cortex-a72
 -accel tcg -m 512`, 2026-12-27):
 
@@ -220,11 +219,12 @@ tab is invisible; the polling interval needs no tuning.
 
 **Done**: `--opt z --lto full` + `-Os` on every build site (mac, Linux
 arm64, Linux x86-64, guest deploy) with the runtime bench and the host
-stage matrix green; the small bootable artifacts (8 MiB raw image tested
-under OVMF, 3.9 MiB El Torito ISO documented) wired into
+stage matrix green; the small bootable artifacts (16 MiB FAT16 raw image
+tested under OVMF, 3.9 MiB El Torito ISO documented) wired into
 `scripts/x86_64.sh iso` and `tests/x86_64.sh`; the boot-volume shrink
-64 → 8 MiB; `CONFIG_PRINTK_TIME` + the timing output in boot.py/efi.py/
-x86_64.sh; the idle-RSS and polling measurements above.
+64 → 16 MiB; `CONFIG_PRINTK_TIME` + the timing output in boot.py/efi.py/
+x86_64.sh; the idle-RSS and polling measurements above; the full
+17-stage CI re-run green.
 
 **Deferred, with reasons**:
 
