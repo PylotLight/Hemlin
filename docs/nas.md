@@ -1,16 +1,21 @@
 # Bare-metal NAS bring-up
 
 The first target is an x86-64 UEFI machine with an isolated OS SSD. Everything
-here can be rehearsed on virtual disks. Ferritin currently displays inventory
-and runs read-only diagnostics. It has no storage write API. Keep that boundary
-until all gates below pass on disposable systems.
+here can be rehearsed on virtual disks. Ferritin now has a storage-write
+API — but only for synthetic loop-file disks on disposable systems:
+users, loop-file data disks and shares, all driven as jobs against one
+atomic state file. The five release gates below still govern real
+hardware; nothing in the Phase-2 slice touches a production disk.
 
 ## First vertical slice
 
 Run `bash scripts/test-host.sh` on the development host. The test builds a
 stand-in for `lsblk` and replaces PATH for the test process. It exercises the
 real C request handler and subprocess runner with synthetic output. No block
-device access, VM or root privileges are needed.
+device access, VM or root privileges are needed. The same stand-in binary
+plays every Phase-2 write tool (useradd, losetup, truncate, mkfs.ext4,
+mount, umount, exportfs) and records the argv arrays it executed, so the
+tests assert what the allowlist ran, not just what answered.
 
 `GET /api/inventory` requests these columns from util-linux.
 
@@ -31,6 +36,44 @@ point and `read_only: false` can host the running OS or belong to an exported
 pool. A single mount point and parent cannot describe multiple mounts,
 multipath or stacked arrays. The collector sees its own mount namespace.
 Container and sandbox views may omit host use. Device names can change.
+
+## Phase 2 vertical slice (landed 2026-12-27)
+
+The write API, on loop-file disks, end to end:
+
+- **Users.** `POST /api/users` / `DELETE /api/users/<name>` run
+  `useradd -m` / `userdel -r` as jobs; names are charset-validated before
+  they join an argv array. `GET /api/users` merges the managed list with
+  passwd facts, and a managed user missing from passwd shows
+  `exists: false` — drift stays visible instead of being hidden.
+- **Disks.** `GET /api/disks` returns the managed loop-file disks plus
+  the inventory as candidates, each with one primary block reason — the
+  same engine `cli/inventory.blood` audits with. The rule holds: an
+  unmounted writable disk is `unverified_ownership`, never "free"; a
+  mounted root is `system_root`; a disk with children is `has_dependents`.
+  `disk-create` runs truncate → losetup → mkfs.ext4 → mount as one job
+  with best-effort undo; `mounted` is answered from the kernel mount
+  table, so a disk whose mount died with a service restart reports
+  `mounted: false` until startup reconcile re-mounts it (loop
+  attachments are kernel-global and survive; mounts do not).
+- **Shares.** A share is a directory on a managed disk. `share-add`
+  mkdirs it, regenerates `state/exports/ferritin.exports` from state and
+  reloads with `exportfs -r`; without nfs-utils the share still
+  registers and the job says the reload was skipped. Consuming the
+  fragment (nfs-utils deploy, Samba) is the next gate.
+- **Onboarding.** `GET /api/onboarding` derives user → disk → share →
+  complete from the same state. `bash tests/onboard.sh` scripts the
+  whole sequence over HTTP with synthetic disks; `bash scripts/vm.sh
+  onboard` runs it inside the guest with real loop devices. The portal
+  shows the sequence and drives every step.
+
+Evidence: `tests/onboard.sh` green locally (argv assertions included)
+and the guest onboarding passed on the Fedora 45 VM — user `admin`,
+256 MiB ext4 loop disk `data0` on a real `/dev/loopN`, share `data`,
+`complete: true` after a restart that exercised reconcile.
+
+Still gated on hardware (below): real disks, the storage engine
+trial, Samba/NFS consumption, ACLs, and the recovery drills.
 
 ## Build and consume
 
@@ -83,5 +126,6 @@ serve as a durable audit trail.
    before any production disk writes.
 
 The C fixtures and native Blood tests passed. The [QEMU test](../tests/boot.py)
-exercises ARM64 boot without real disks. No x86-64 boot,
+exercises ARM64 boot without real disks, and `tests/onboard.sh` plus the
+guest run prove the loop-file slice end to end. No x86-64 boot,
 physical controller, storage engine or recovery drill has been validated.

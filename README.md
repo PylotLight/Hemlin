@@ -24,15 +24,22 @@ Earlier design research
 web/index.html      portal UI (static, served by the daemon)
 cli/                native Blood lifecycle and offline inventory audit
 nasd/main.blood     Blood entry point for the daemon and --inventory
-nasd/ferritin_host.c  C host half: HTTP, argv-allowlist verbs, jobs
+nasd/ferritin_host.c  C host half: HTTP, argv-allowlist verbs, jobs,
+                    users/disks/shares writers and the state file
 os/                 Buildroot external tree for the ARM64 virt target
 vm/                 Lima reference guest and systemd service
 scripts/            build, deployment and runtime adapters
+tests/onboard.sh    scripted first boot over HTTP with synthetic disks
 ```
 
-The C host executes a fixed list of read-only commands using argv arrays.
-The native CLI calls Lima through Blood's process API. It has no privileged
-listener and accepts no arbitrary VM names or command lines.
+The C host executes a fixed list of diagnostic commands using argv
+arrays, and the Phase-2 writers (users, loop-file disks, shares) run
+parameterised argv arrays whose extra elements are charset-validated
+names. Desired state lives in one atomic `state.json` under
+`FERRITIN_STATE`; jobs are the only writers and every job response
+carries the captured output so a failure is legible. The native CLI
+calls Lima through Blood's process API. It has no privileged listener
+and accepts no arbitrary VM names or command lines.
 
 ## Local validation
 
@@ -50,7 +57,13 @@ mkdir -p bin
 bash scripts/test-native.sh --offline
 bash tests/docker.sh
 uv run --offline --no-cache --no-project tests/cli.py
+bash tests/onboard.sh
 ```
+
+`tests/onboard.sh` runs the real daemon over HTTP with synthetic
+loop-file disks and argv-recording stand-ins: the full first-boot
+sequence (user → data disk → share → complete), asserting the exact
+argv arrays the allowlist executed.
 
 The Docker tests use mocks, including a conflicting context and a failed
 port forward. They never connect to a Docker engine.
@@ -160,10 +173,16 @@ bash scripts/vm.sh start
 bash scripts/vm.sh status
 docker --context ferritin info
 bash scripts/vm.sh smoke
+bash scripts/vm.sh onboard
 bash scripts/vm.sh benchmark
 bash scripts/vm.sh shell
 bash scripts/vm.sh stop
 ```
+
+`onboard` drives the first-boot sequence inside the guest — create the
+admin user, a 256 MiB loop-file data disk and a share on it — with real
+loop devices and the real mount table. It is idempotent: steps already
+done are skipped.
 
 Start provisions a dedicated VM under ~/.ferritin-lima-v2, compiles the
 daemon in the guest and checks the portal at http://127.0.0.1:18199.
@@ -195,7 +214,9 @@ The [end-to-end guide](docs/e2e.md) proves the Colima behaviour: a
 in k3s through the shared image store — no registry, no push. Run it with
 `bash tests/e2e.sh` (`--keep` retains the workloads).
 
-## Endpoints (PoC)
+## Endpoints
+
+Reads:
 
 | Route | Returns |
 |---|---|
@@ -203,11 +224,32 @@ in k3s through the shared image store — no registry, no push. Run it with
 | `GET /api/inventory` | `lsblk -P` parsed to JSON (name/size/type/mountpoint/tran/model/parent/read_only) |
 | `GET /api/system` | meminfo, uptime, load, kernel, hostname |
 | `GET /api/jobs` | job ring |
-| `POST /api/jobs {"verb":…}` | run allowlisted verb: `lsblk df uptime free meminfo zpool` |
+| `GET /api/users` | managed users with passwd facts (uid/home/shell/exists) |
+| `GET /api/disks` | managed loop-file disks (mounted = kernel truth) + inventory candidates with one block reason each |
+| `GET /api/shares` | shares on managed disks |
+| `GET /api/onboarding` | first-boot sequence state: user → disk → share → complete |
 | `GET /` | the portal |
+
+Writes (jobs are the only writers; every response carries the job
+record, and the captured output when something failed):
+
+| Route | Job |
+|---|---|
+| `POST /api/jobs {"verb":…}` | diagnostic verb: `lsblk df uptime free meminfo zpool` |
+| `POST /api/users {"name":…}` | `user-add` — `useradd -m` |
+| `DELETE /api/users/<name>` | `user-del` — `userdel -r` |
+| `POST /api/disks {"name":…,"size_mb":…}` | `disk-create` — truncate → losetup → mkfs.ext4 → mount |
+| `DELETE /api/disks/<name>` | `disk-remove` — umount → losetup -d → drop state |
+| `POST /api/shares {"name":…,"disk":…}` | `share-add` — mkdir + exports fragment + `exportfs -r` |
+| `DELETE /api/shares/<name>` | `share-del` — rmdir + rewrite fragment |
+
+On a system without `exportfs`, share-add still registers the share
+and the job says the reload was skipped.
 
 ## Not yet (roadmap in the report)
 
-SSE push, state persistence, zpool verbs wired to a real pool, shares
-(Samba/NFS generation), users, k3s on the custom OS, TLS in the host, A/B OS image,
-the Debian-free base (Buildroot custom image — see omv-feature-review.md).
+SSE push, zpool verbs wired to a real pool, Samba/NFS *consumption* of
+the generated exports fragment (the fragment exists; nfs-utils/Samba
+deploy into /etc is the next gate), k3s on the custom OS, TLS in the
+host, A/B OS image, the Debian-free base (Buildroot custom image — see
+omv-feature-review.md).

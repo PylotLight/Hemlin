@@ -38,7 +38,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define FRT_VERSION "0.1.0"
+#define FRT_VERSION "0.2.0"
 #define FRT_PORT 8199
 #define MAX_JOBS 16
 #define MAX_DISK_MB (16ULL * 1024 * 1024) /* 16 TiB cap on size_mb */
