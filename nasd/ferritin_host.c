@@ -1575,6 +1575,11 @@ static bool write_fragment(const char *dir, const char *file, const JBuf *j) {
     snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path);
     int fd = mkstemp(tmp);
     if (fd < 0) return false;
+    /* mkstemp's 0600 hides the published copy from smbd's root-side
+     * readers: samba-dcerpcd (the srvsvc pipe) runs under an SELinux
+     * domain without dac_override, and its config load dies on a 0600
+     * include, leaving `smbclient -L` empty. 0644 serves every reader. */
+    fchmod(fd, 0644);
     FILE *f = fdopen(fd, "wb");
     bool ok = f && fwrite(j->buf, 1, j->len, f) == j->len &&
               fflush(f) == 0 && fsync(fd) == 0;
