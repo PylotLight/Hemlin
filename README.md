@@ -240,18 +240,17 @@ record, and the captured output when something failed):
 | `POST /api/jobs {"verb":…}` | diagnostic verb: `lsblk df uptime free meminfo zpool` |
 | `POST /api/users {"name":…}` | `user-add` — `useradd -m` |
 | `DELETE /api/users/<name>` | `user-del` — `userdel -r` |
-| `POST /api/disks {"name":…,"size_mb":…}` | `disk-create` — truncate → losetup → mkfs.ext4 → mount |
+| `POST /api/disks {"name":…,"size_mb":…}` | `disk-create` — exclusively create image → losetup → mkfs.ext4 → mount |
 | `DELETE /api/disks/<name>` | `disk-remove` — umount → losetup -d → drop state |
-| `POST /api/shares {"name":…,"disk":…}` | `share-add` — mkdir + exports fragment + `exportfs -r` |
+| `POST /api/shares {"name":…,"disk":…}` | `share-add` — verify mount, create directory and generate fragments |
 | `DELETE /api/shares/<name>` | `share-del` — rmdir + rewrite fragment |
 
-On a system without `exportfs`, share-add still registers the share
-and the job says the reload was skipped.
+Network publication is [opt-in](docs/shares.md). A failed reload returns
+an error job. Startup retries publication from saved state after mount
+reconciliation. Check `/api/onboarding` for publication status and verify
+access from a client.
 
 ## Not yet (roadmap in the report)
 
-SSE push, zpool verbs wired to a real pool, Samba/NFS *consumption* of
-the generated exports fragment (the fragment exists; nfs-utils/Samba
-deploy into /etc is the next gate), k3s on the custom OS, TLS in the
-host, A/B OS image, the Debian-free base (Buildroot custom image — see
-omv-feature-review.md).
+SSE push, real pool management, k3s on the Buildroot image, host TLS
+and firmware-backed A/B recovery remain open. See [status](docs/status.md).

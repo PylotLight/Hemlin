@@ -51,16 +51,13 @@ The write API, on loop-file disks, end to end:
   same engine `cli/inventory.blood` audits with. The rule holds: an
   unmounted writable disk is `unverified_ownership`, never "free"; a
   mounted root is `system_root`; a disk with children is `has_dependents`.
-  `disk-create` runs truncate → losetup → mkfs.ext4 → mount as one job
-  with best-effort undo; `mounted` is answered from the kernel mount
-  table, so a disk whose mount died with a service restart reports
-  `mounted: false` until startup reconcile re-mounts it (loop
-  attachments are kernel-global and survive; mounts do not).
-- **Shares.** A share is a directory on a managed disk. `share-add`
-  mkdirs it, regenerates `state/exports/ferritin.exports` from state and
-  reloads with `exportfs -r`; without nfs-utils the share still
-  registers and the job says the reload was skipped. Consuming the
-  fragment (nfs-utils deploy, Samba) is the next gate.
+  `disk-create` reserves an exclusive image, sizes it and runs losetup,
+  mkfs.ext4 and mount. The daemon verifies the mount source and loop
+  backing. Removal commits state before unlinking. On cleanup failure,
+  preserve the leftover image and inspect it before reusing the name.
+- **Shares.** Share mutations require a verified mount. The daemon writes
+  private fragments and optionally [publishes NFS and Samba](shares.md).
+  Startup replays publication after reconciling disk mounts.
 - **Onboarding.** `GET /api/onboarding` derives user → disk → share →
   complete from the same state. `bash tests/onboard.sh` scripts the
   whole sequence over HTTP with synthetic disks; `bash scripts/vm.sh
