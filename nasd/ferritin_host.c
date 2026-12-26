@@ -721,6 +721,21 @@ static void resp_send(Resp *r) {
     }
 }
 
+/* The job record every writer answers with. The captured output rides
+ * along so a failure is legible from the portal without journal spelunking. */
+static void job_reply(Resp *r, Job *j) {
+    jb_add(&r->body, "{\"id\":%d,\"verb\":", j->id);
+    jb_str(&r->body, j->verb);
+    jb_add(&r->body, ",\"state\":");
+    jb_str(&r->body, j->state);
+    jb_add(&r->body, ",\"ms\":%lld", j->ended_ms - j->started_ms);
+    if (j->output && j->output[0]) {
+        jb_add(&r->body, ",\"output\":");
+        jb_str(&r->body, j->output);
+    }
+    jb_add(&r->body, "}");
+}
+
 /* ------------------------------------------------------------------ */
 /* routes                                                              */
 /* ------------------------------------------------------------------ */
@@ -1004,14 +1019,6 @@ static void route_jobs(Resp *r, const char *verb) {
 /* users — managed names in state, facts from passwd                   */
 /* ------------------------------------------------------------------ */
 
-static void job_reply(Resp *r, Job *j) {
-    jb_add(&r->body, "{\"id\":%d,\"verb\":", j->id);
-    jb_str(&r->body, j->verb);
-    jb_add(&r->body, ",\"state\":");
-    jb_str(&r->body, j->state);
-    jb_add(&r->body, ",\"ms\":%lld}", j->ended_ms - j->started_ms);
-}
-
 static void route_users(Resp *r) {
     jb_add(&r->body, "{\"users\":[");
     for (int i = 0; i < STATE.n_users; i++) {
@@ -1272,11 +1279,13 @@ static void route_disk_add(Resp *r, const char *body) {
     char *out = NULL;
     int code = -1;
     char *loop = NULL;
+    bool truncated = false;
     bool ok = mkdir_p(state_dir()) && mkdir_p(disks_dir) && mkdir_p(mount_root);
     if (ok) {
         snprintf(step, sizeof(step), "%s", "truncate");
         char *argv[] = {"truncate", "-s", size_str, file, NULL};
         out = argv_capture(argv, &code);
+        truncated = out != NULL; /* the image exists even on a failed resize */
         ok = out != NULL && code == 0;
     }
     if (ok) {
@@ -1321,12 +1330,14 @@ static void route_disk_add(Resp *r, const char *body) {
             ok = false;
         }
     }
-    if (!ok && loop) {
+    if (!ok) {
         /* Best-effort undo: detach the loop device and drop the image. */
-        char *argv[] = {"losetup", "-d", loop, NULL};
-        char *undo = argv_capture(argv, &code);
-        free(undo);
-        unlink(file);
+        if (loop) {
+            char *argv[] = {"losetup", "-d", loop, NULL};
+            char *undo = argv_capture(argv, &code);
+            free(undo);
+        }
+        if (truncated) unlink(file);
     }
     char *output = ok ? out : step_failure(step, out);
     job_finish(job, output, ok);
@@ -1728,6 +1739,28 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     close(fd);
 }
 
+/* Desired state is truth. Loop attachments are kernel-global and survive a
+ * restart; the mounts do not (they die with the service's namespace). On
+ * start, re-mount what state says should be mounted — re-attaching the
+ * loop device only when the node itself is gone (host reboot). */
+static void state_reconcile(void) {
+    for (int i = 0; i < STATE.n_disks; i++) {
+        Disk *d = &STATE.disk[i];
+        if (mountpoint_active(d->mountpoint)) continue;
+        if (!devnode_exists(d->loop)) {
+            char *attach[] = {"losetup", d->file, d->loop, NULL};
+            int code;
+            char *out = argv_capture(attach, &code);
+            free(out);
+        }
+        mkdir_p(d->mountpoint);
+        char *argv[] = {"mount", d->loop, d->mountpoint, NULL};
+        int code;
+        char *out = argv_capture(argv, &code);
+        free(out);
+    }
+}
+
 uint64_t frt_srv_start(int port) {
     signal(SIGPIPE, SIG_IGN);
     if (!mkdir_p(state_dir())) { perror("ferritin: state directory"); return 0; }
@@ -1735,6 +1768,7 @@ uint64_t frt_srv_start(int port) {
         fprintf(stderr, "ferritin: unreadable or malformed state file\n");
         return 0;
     }
+    state_reconcile();
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return 0;
     int one = 1;
