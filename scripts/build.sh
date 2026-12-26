@@ -17,6 +17,9 @@ case "$PLATFORM" in
   *) echo "Unsupported platform: $PLATFORM" >&2; exit 2 ;;
 esac
 BLOOD_DIR="${BLOOD_DIR:-$vendor}"
+# Perf pass (docs/perf.md): size-first codegen for every target. Override
+# with FERRITIN_BLOOD_BUILD_FLAGS for experiments; the default is measured.
+BLOOD_BUILD_FLAGS="${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full}"
 IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
 
 [[ -x "$BLOOD_DIR/blood" && -f "$BLOOD_DIR/std-store/sysroot.k2" && -d "$BLOOD_DIR/share" ]] ||
@@ -39,9 +42,10 @@ fi
 
 mkdir -p "$REPO/bin"
 docker run --rm --network none --platform "$PLATFORM" -e BLOOD_CPU=generic \
+  -e BLOOD_BUILD_FLAGS="$BLOOD_BUILD_FLAGS" \
   -v "$REPO:/src:ro" -v "$REPO/bin:/out" -v "$BLOOD_DIR:/blood:ro" "$IMG" \
   bash -ec 'mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/*.c /tmp/nasd/
-    cd /tmp/nasd && /blood/blood build --release -o "/out/$1"' bash "$artifact"
+    cd /tmp/nasd && /blood/blood build --release $BLOOD_BUILD_FLAGS -o "/out/$1"' bash "$artifact"
 file "$REPO/bin/$artifact" | grep -E "ELF.*$machine"
 
 echo "built: $REPO/bin/$artifact ($(du -h "$REPO/bin/$artifact" | cut -f1), $PLATFORM)"

@@ -35,6 +35,10 @@ else
   py=(python3)
 fi
 
+# Perf pass (docs/perf.md): size-first codegen for every Blood build, so CI
+# artifacts match scripts/build.sh. Override for experiments.
+blood_flags="${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full}"
+
 # ---------------------------------------------------------------- probes --
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -126,16 +130,16 @@ fi
 # the host build goes to bin/ferritin-nasd-native like test-native.sh.
 if want blood-cli; then
   if blood_ok; then
-    run blood-cli bash -c 'cd cli && blood test && blood lint &&
-      blood build --release -o ../bin/ferritin'
+    run blood-cli bash -c "cd cli && blood test && blood lint &&
+      blood build --release ${blood_flags} -o ../bin/ferritin"
   else
     skip blood-cli "no blood or toolchain 0.0.23 not installed"
   fi
 fi
 if want blood-nasd; then
   if blood_ok; then
-    run blood-nasd bash -c 'cd nasd && blood test && blood lint &&
-      blood build --release -o ../bin/ferritin-nasd-native'
+    run blood-nasd bash -c "cd nasd && blood test && blood lint &&
+      blood build --release ${blood_flags} -o ../bin/ferritin-nasd-native"
   else
     skip blood-nasd "no blood or toolchain 0.0.23 not installed"
   fi

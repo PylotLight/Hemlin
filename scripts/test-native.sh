@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p bin
-(cd nasd && blood build --release -o ../bin/ferritin-nasd-native)
+(cd nasd && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin-nasd-native)
 tmp=$(mktemp -d)
 pid=
 cleanup() {
