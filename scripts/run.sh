@@ -8,7 +8,7 @@ IMG="ferritin-build"
 PORT="${PORT:-8199}"
 
 if [ "${1:-}" = "smoke" ]; then
-  docker run -d --rm --name ferritin-smoke -p "$PORT:$PORT" \
+  docker run -d --rm --name ferritin-smoke -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
     -v "$REPO:/src" -w /src "$IMG" bin/ferritin-nasd >/dev/null
   sleep 1
   for i in 1 2 3 4 5; do
@@ -24,6 +24,6 @@ if [ "${1:-}" = "smoke" ]; then
   echo "== portal";    curl -fsS "http://127.0.0.1:$PORT/" | head -4
   docker rm -f ferritin-smoke >/dev/null
 else
-  exec docker run --rm -p "$PORT:$PORT" \
+  exec docker run --rm -e FERRITIN_CONTAINER=1 -p "127.0.0.1:$PORT:8199" \
     -v "$REPO:/src" -w /src "$IMG" bin/ferritin-nasd
 fi

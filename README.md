@@ -6,11 +6,11 @@ shares, users, k3s and jobs behind one small daemon and one web portal,
 on top of a minimal Linux. Named for the iron-storage protein — the store
 of what blood carries.
 
-Companion docs (in the wallfish repo):
-[plasma/ferritin report](../wallfish/docs/ferritin-report.md) ·
-[fleet & ZimaOS comparison](../wallfish/docs/ferritin-fleet.md) ·
-[OMV review + base options](../wallfish/docs/omv-feature-review.md) ·
-[landscape research](../wallfish/docs/blood-nas-os.md)
+Project documents
+[Ferritin report](docs/ferritin-report.md) ·
+[fleet & ZimaOS comparison](docs/ferritin-fleet.md) ·
+[OMV review + base options](docs/omv-feature-review.md) ·
+[landscape research](docs/blood-nas-os.md)
 
 ## Shape
 
@@ -37,6 +37,29 @@ PLATFORM=linux/amd64 ./scripts/build.sh
 ./scripts/run.sh                   # foreground daemon on :8199
 ./scripts/run.sh smoke             # container + curl every endpoint
 ```
+
+## Mac VM experiment
+
+On Apple Silicon with Lima 2.3.2 and the matching cached Colima image,
+run these commands from the repository root. The native host tests need
+only a C compiler. The Linux build uses the Docker setup above.
+
+```sh
+bash scripts/test-host.sh
+bash scripts/vm.sh check
+./scripts/build.sh
+bash scripts/vm.sh start
+bash scripts/vm.sh status
+bash scripts/vm.sh smoke
+bash scripts/vm.sh stop
+```
+
+The start command provisions a dedicated VM under ~/.ferritin-lima
+and checks the portal at http://127.0.0.1:18199. Stop preserves the
+virtual disk. Existing instances retain their initial Lima settings.
+The template pins a machine-local cache file. Check fails if it is
+missing or changed. There is no automatic download. Use only for local
+testing, since the API lacks authentication. See [validation status](docs/ferritin-fleet.md#8-mac-prototype).
 
 ## Endpoints (PoC)
 

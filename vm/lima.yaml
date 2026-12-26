@@ -1,0 +1,21 @@
+vmType: vz
+arch: aarch64
+cpus: 2
+memory: 1GiB
+disk: 8GiB
+images:
+  - location: "~/Library/Caches/colima/caches/b0992ab88f5a3c0c436bbb3065c01466f20dc1dd0eb0a60299d410176f21a1c3"
+    arch: aarch64
+    digest: sha256:1fc0354f4f99734ce3886628cc7af8b0437c1a1d391b126bd09cba0df35ee53f
+mounts: []
+ssh:
+  loadDotSSHPubKeys: false
+containerd:
+  system: false
+  user: false
+portForwards:
+  - guestPort: 8199
+    hostIP: "127.0.0.1"
+    hostPort: 18199
+  - guestPortRange: [1, 65535]
+    ignore: true

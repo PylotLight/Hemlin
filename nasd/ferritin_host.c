@@ -26,6 +26,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -33,7 +34,6 @@
 #define FRT_VERSION "0.1.0"
 #define FRT_PORT 8199
 #define MAX_JOBS 16
-#define MAX_VERBS 12
 #define REQ_BUF 8192
 #define OUT_BUF (1 << 20)
 
@@ -43,64 +43,65 @@
 
 typedef struct {
     const char *name;
-    const char *argv[6];
-    int argc;
+    char *argv[7];
 } Verb;
 
-static const Verb VERBS[MAX_VERBS] = {
+static const Verb VERBS[] = {
     {"lsblk", {"lsblk", "-P", "-b", "-n", "-o",
-               "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL"}, 6},
-    {"df", {"df", "-B1", "-P"}, 3},
-    {"uptime", {"uptime"}, 1},
-    {"free", {"free", "-b"}, 2},
-    {"meminfo", {"meminfo"}, 1},
-    {"zpool", {"zpool", "status"}, 2},
+               "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL"}},
+    {"df", {"df", "-B1", "-P"}},
+    {"uptime", {"uptime"}},
+    {"free", {"free", "-b"}},
+    {"meminfo", {"meminfo"}},
+    {"zpool", {"zpool", "status"}},
 };
 
 static const Verb *verb_find(const char *name) {
-    for (int i = 0; i < MAX_VERBS; i++)
+    for (size_t i = 0; i < sizeof VERBS / sizeof *VERBS; i++)
         if (strcmp(VERBS[i].name, name) == 0) return &VERBS[i];
     return NULL;
 }
 
-/* Run an allowlisted verb, capture stdout+stderr. Returns malloc'd text.
- * Args are joined verbatim; only args containing whitespace get quoted
- * (none in the current table — the guard is for future verbs). */
+/* NULL means failure, including truncated output. Never parse diagnostics. */
 static char *verb_run(const Verb *v) {
-    char cmd[768];
-    size_t off = 0;
-    cmd[0] = 0;
-    for (int i = 0; i < v->argc && off < sizeof(cmd) - 128; i++) {
-        bool quote = strpbrk(v->argv[i], " \t\"'") != NULL;
-        int n = quote
-                    ? snprintf(cmd + off, sizeof(cmd) - off, "%s'%s' ",
-                               i ? " " : "", v->argv[i])
-                    : snprintf(cmd + off, sizeof(cmd) - off, "%s%s ",
-                               i ? " " : "", v->argv[i]);
-        if (n > 0) off += (size_t)n;
+    int pipefd[2];
+    if (pipe(pipefd) < 0) return NULL;
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
+        close(pipefd[1]);
+        execvp(v->argv[0], v->argv);
+        _exit(127);
     }
-    snprintf(cmd + off, sizeof(cmd) - off, "2>&1");
-    FILE *f = popen(cmd, "r");
-    if (!f) return strdup("");
+    close(pipefd[1]);
+    if (pid < 0) { close(pipefd[0]); return NULL; }
     char *out = malloc(OUT_BUF);
     size_t len = 0;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0 && len + n < OUT_BUF - 1) {
-        memcpy(out + len, buf, n);
-        len += n;
+    while (out && len < OUT_BUF) {
+        ssize_t n = read(pipefd[0], out + len, OUT_BUF - len);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { free(out); out = NULL; break; }
+        if (!n) break;
+        len += (size_t)n;
+    }
+    close(pipefd[0]);
+    int status;
+    pid_t waited;
+    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+    if (!out || len == OUT_BUF || waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status)) {
+        free(out);
+        return NULL;
     }
     out[len] = 0;
-    pclose(f);
     return out;
 }
 
-/* meminfo is read in-process (no popen): keeps the verb table pure exec. */
 static char *meminfo_run(void) {
     char *out = malloc(4096);
     size_t len = 0;
     FILE *f = fopen("/proc/meminfo", "r");
-    if (!f) { out[0] = 0; return out; }
+    if (!f || !out) { if (f) fclose(f); free(out); return NULL; }
     char l[256];
     while (fgets(l, sizeof(l), f)) {
         if (strncmp(l, "MemTotal", 8) == 0 || strncmp(l, "MemAvailable", 12) == 0 ||
@@ -214,10 +215,10 @@ static void resp_free(Resp *r) { free(r->body.buf); }
 static void resp_send(Resp *r) {
     char head[256];
     int hn = snprintf(head, sizeof(head),
-                      "HTTP/1.1 %d OK\r\nContent-Type: %s\r\n"
+                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\n"
                       "Content-Length: %zu\r\nConnection: close\r\n"
-                      "Access-Control-Allow-Origin: *\r\n\r\n",
-                      r->status, r->ctype, r->body.len);
+                      "Cache-Control: no-store\r\n\r\n",
+                      r->status, r->status == 200 ? "OK" : "Error", r->ctype, r->body.len);
     ssize_t w = write(r->fd, head, (size_t)hn);
     (void)w;
     if (r->body.len) {
@@ -238,6 +239,11 @@ static void route_health(Resp *r) {
 static void route_inventory(Resp *r) {
     const Verb *v = verb_find("lsblk");
     char *out = verb_run(v);
+    if (!out) {
+        r->status = 503;
+        jb_add(&r->body, "{\"error\":\"disk inventory unavailable\"}");
+        return;
+    }
     jb_add(&r->body, "{\"devices\":[");
     bool first = true;
     /* lsblk -P lines: NAME="x" SIZE="n" TYPE="t" MOUNTPOINT="" TRAN="t" MODEL="m" */
@@ -267,6 +273,14 @@ static void route_inventory(Resp *r) {
                 memcpy(fields[i].dst, q, n);
                 fields[i].dst[n] = 0;
                 p = e + 1;
+            }
+            if (!name[0] || !type[0] || !size[0] || strspn(size, "0123456789") != strlen(size)
+                || (size[0] == '0' && size[1])) {
+                r->status = 503;
+                r->body.len = 0;
+                jb_add(&r->body, "{\"error\":\"invalid disk inventory\"}");
+                free(out);
+                return;
             }
             if (!first) jb_add(&r->body, ",");
             first = false;
@@ -330,7 +344,7 @@ static void route_jobs(Resp *r, const char *verb) {
         }
         Job *j = job_start(verb);
         char *out = strcmp(verb, "meminfo") == 0 ? meminfo_run() : verb_run(v);
-        job_finish(j, out, true);
+        job_finish(j, out, out != NULL);
         jb_add(&r->body,
                "{\"id\":%d,\"verb\":\"%s\",\"state\":\"%s\",\"ms\":%lld}",
                j->id, j->verb, j->state, j->ended_ms - j->started_ms);
@@ -385,6 +399,7 @@ static char *web_load(void) {
 }
 
 static void handle_client(int fd, const char *req, size_t reqlen) {
+    (void)reqlen;
     Resp r;
     resp_init(&r, fd);
     /* request line */
@@ -402,7 +417,7 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_system(&r);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/jobs") == 0) {
         route_jobs(&r, NULL);
-    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/jobs", 9) == 0) {
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/jobs") == 0) {
         /* body: {"verb":"lsblk"} */
         char verb[24] = "";
         const char *q = strstr(body, "\"verb\"");
@@ -442,7 +457,7 @@ uint64_t frt_srv_start(int port) {
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = INADDR_ANY;
+    sa.sin_addr.s_addr = getenv("FERRITIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
     sa.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
