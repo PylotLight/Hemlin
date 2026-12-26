@@ -92,7 +92,7 @@ artifacts (`os/x86_64/mkiso.sh`), boots the raw one under OVMF
 
 | Artifact | Size | Boots via |
 | --- | ---: | --- |
-| `bin/ferritin-x86_64.img` | 16 MiB (≈4.4 MiB used) | OVMF virtio-blk scan, real UEFI, BIOS (FAT boot sector) |
+| `bin/ferritin-x86_64.img` | 16 MiB (3.7 MiB on disk) | OVMF virtio-blk scan, real UEFI, BIOS (FAT boot sector) |
 | `bin/ferritin-x86_64.iso` | 4,077,568 B (3.9 MiB) | El Torito on ISO9660-reading firmware |
 
 **Budgets: 16 MiB raw / 8 MiB ISO** — `mkiso.sh` enforces both and fails
