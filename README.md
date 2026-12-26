@@ -36,8 +36,11 @@ listener and accepts no arbitrary VM names or command lines.
 
 ## Local validation
 
-Tested on Apple Silicon with Blood 0.0.19 and Clang. The first command
-only needs a C compiler. All disks here are synthetic or virtual.
+Tested on Apple Silicon with Blood 0.0.23 and Clang. The package
+manifests pin `toolchain: "0.0.23"`, so run `blood toolchain install
+0.0.23` once per machine; every `blood` verb then dispatches to it.
+The first command only needs a C compiler. All disks here are
+synthetic or virtual.
 
 ```sh
 bash scripts/test-host.sh
@@ -54,6 +57,8 @@ port forward. They never connect to a Docker engine.
 Omit `--offline` from the native shell test to also exercise localhost HTTP.
 To audit a saved API response, pipe it into `bin/ferritin audit`. A successful
 audit means the report was produced. Every device is blocked for writes.
+The 0.0.23 upgrade note — pins, vendored toolchains, breaking changes and
+the full test matrix — is [docs/blood-0.0.23-upgrade.md](docs/blood-0.0.23-upgrade.md).
 
 ## Build Ferritin OS
 
@@ -128,7 +133,7 @@ bash tests/ferritin-in-ferritin.sh
 ## Optional Docker builder
 
 The alternate container build needs a Docker engine with project and
-compiler path mounts and the vendored Blood 0.0.21 toolchain under
+compiler path mounts and the vendored Blood 0.0.23 toolchain under
 `~/repos/Personal/bloodos/vendor`. Set BLOOD_DIR for another installation.
 The x86-64 directory has the suffix `-x86_64`. The initial builder image
 build requires network access unless cached. Compilation runs offline.
@@ -144,7 +149,7 @@ PLATFORM=linux/amd64 ./scripts/build.sh  # bin/ferritin-nasd-amd64
 ## Mac VM experiment
 
 On Apple Silicon, install Lima 2.3.2 or later, Docker CLI with Buildx,
-Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.21
+Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.23
 directory if needed. The wrapper builds the native Blood CLI on demand.
 No pre-existing Docker engine is required. First boot downloads the pinned
 Fedora Cloud 45 ARM64 disk and installs Moby and build tools in the guest.
