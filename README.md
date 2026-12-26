@@ -227,7 +227,9 @@ covers disposable VZ guests with a writable project mount.
 The [end-to-end guide](docs/e2e.md) proves the Colima behaviour: a
 `docker --context ferritin pull` (or a local build) is immediately usable
 in k3s through the shared image store — no registry, no push. Run it with
-`bash tests/e2e.sh` (`--keep` retains the workloads).
+`bash tests/e2e.sh` (`--keep` retains the workloads). The
+[full-stack guide](docs/full-stack.md) serves nginx through every layer
+(Mac → VM → OS → k3s → ServiceLB) and documents the forwarding gotchas.
 
 ## Endpoints
 
