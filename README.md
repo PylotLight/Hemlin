@@ -15,7 +15,8 @@ Earlier design research
 [Ferritin report](docs/ferritin-report.md) ·
 [fleet & ZimaOS comparison](docs/ferritin-fleet.md) ·
 [OMV review + base options](docs/omv-feature-review.md) ·
-[landscape research](docs/blood-nas-os.md)
+[landscape research](docs/blood-nas-os.md) ·
+[colima review (reference for replacement)](docs/colima-review.md)
 
 ## Shape
 
