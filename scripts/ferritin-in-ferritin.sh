@@ -19,7 +19,9 @@ esac
 names=(Image rootfs.ext2)
 if [[ $mode == efi ]]; then names+=(QEMU_EFI.fd QEMU_VARS.fd); fi
 missing=()
-for name in "${names[@]}"; do [[ -f $images/$name ]] || missing+=("$name"); done
+for name in "${names[@]}"; do
+  [[ -f $images/$name && -s $images/$name && ! -L $images/$name ]] || missing+=("$name")
+done
 if [[ ${#missing[@]} != 0 ]]; then
   echo "Missing ${missing[*]} in $images. Run bash scripts/build-os.sh first." >&2
   exit 1
@@ -35,6 +37,7 @@ if [[ $mode == check ]]; then
   instance bash -s <<'CHECK'
 set -euo pipefail
 source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
 printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
 printf 'qemu\t%s\n' "$(command -v qemu-system-aarch64 || echo not-installed)"
 printf 'free\t%s\n' "$(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
@@ -45,30 +48,27 @@ fi
 
 # Stream the selected artifacts once, then verify them inside the guest.
 sums=$(cd "$images" && shasum -a 256 "${names[@]}")
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$images" "${names[@]}" |
-  instance bash -ec '
-    dir=$HOME/ferritin-in-ferritin
-    mkdir -p "$dir/images"
-    tar -xf - -C "$dir/images"
-  '
-
-instance env MODE="$mode" EXPECTED="$sums" bash -s <<'CHECK'
+guest=$(cat <<'CHECK'
 set -euo pipefail
 # Runs inside the Fedora guest. MODE and EXPECTED arrive from the Mac checkout.
 dir=$HOME/ferritin-in-ferritin
-cd "$dir/images"
 source /etc/os-release
 [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
 printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
 
-# One boot at a time, and politely, while the shared VM runs k3s.
+# Protect extraction as well as boot so a queued run cannot replace a
+# kernel or disk between verification and QEMU opening it.
+mkdir -p "$dir/images"
 exec 9>"$dir/.lock"
 flock -w 600 9
+cd "$dir/images"
+tar -xf -
+exec </dev/null
+printf '%s\n' "$EXPECTED" | sha256sum -c -
 if ! command -v qemu-system-aarch64 >/dev/null; then
   sudo -n dnf -y -q install qemu-system-aarch64
 fi
 printf 'qemu\t%s\n' "$(qemu-system-aarch64 --version | head -1)"
-printf '%s\n' "$EXPECTED" | sha256sum -c -
 
 qemu_pid=
 boot_log=
@@ -88,7 +88,7 @@ launch() {
 await() {
   local marker=$1 state
   while (( $(date +%s) < qemu_deadline )); do
-    grep -aqF "$marker" "$boot_log" && return 0
+    grep -aEqx "$marker"$'\r?' "$boot_log" && return 0
     state=$(ps -o stat= -p "$qemu_pid" 2>/dev/null) || state=
     # A zombie still answers kill -0, so read the process state instead.
     [[ -n $state && ${state:0:1} != Z ]] || break
@@ -108,7 +108,7 @@ stop() {
 trap stop EXIT
 # The kernel handoff to PID 1 and every startup check the image prints.
 evidence() { grep -aE 'Linux version|Run /sbin/init|FERRITIN_[A-Z_]*_OK' "$boot_log" | tr -d '\r'; }
-markers() { grep -ao 'FERRITIN_[A-Z_]*_OK' "$boot_log" | sort -u | paste -sd ' ' -; }
+markers() { tr -d '\r' < "$boot_log" | grep -axE 'FERRITIN_[A-Z0-9_]+_OK' | sort -u | paste -sd ' ' -; }
 
 # Direct kernel boot. The read-only root and the startup checks are the subject.
 launch "$dir/serial.log" 180 \
@@ -165,10 +165,10 @@ if [[ $MODE == efi ]]; then
   printf 'efi\tmarkers %s\n' "$(markers)"
 
   # Trust the serial console for enrollment, then require the same host key.
-  key=$(grep -ao 'FERRITIN_HOSTKEY ssh-ed25519 [A-Za-z0-9+/=]*' "$boot_log" | head -1)
-  [[ -n $key ]] || { echo "No SSH host key on the console." >&2; exit 1; }
+  key=$(grep -aoE '^FERRITIN_HOSTKEY ssh-ed25519 [A-Za-z0-9+/=]+' "$boot_log" | sort -u || true)
+  [[ -n $key && $key != *$'\n'* ]] || { echo "Expected one SSH host key on the console." >&2; exit 1; }
   printf 'ferritin-test %s\n' "${key#FERRITIN_HOSTKEY }" > "$work/hosts"
-  out=$(ssh -F /dev/null -i "$work/client" -p "$port" -o HostKeyAlias=ferritin-test \
+  out=$(timeout 45s ssh -F /dev/null -i "$work/client" -p "$port" -o HostKeyAlias=ferritin-test \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/hosts" \
     -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none \
     -o BatchMode=yes -o ConnectTimeout=20 probe@127.0.0.1 \
@@ -179,4 +179,8 @@ if [[ $MODE == efi ]]; then
   [[ $(printf '%s\n' "$out" | sed -n 2p) == ferritin ]] || { echo "Wrong hostname." >&2; exit 1; }
   printf '%s\n' "$out" | sed -n 3p | grep -q ' aarch64 ' || { echo "Not an aarch64 kernel." >&2; exit 1; }
 fi
+echo FERRITIN_NESTED_COMPLETE
 CHECK
+)
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$images" "${names[@]}" |
+  instance env MODE="$mode" EXPECTED="$sums" bash -c "$guest"

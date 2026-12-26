@@ -4,8 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LIMA_HOME="$HOME/.ferritin-lima-v2"
-cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
 [[ $# == 0 ]] || { echo "usage: bash tests/x86_64.sh" >&2; exit 2; }
+cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
+[[ $(limactl list --format '{{.Status}}' ferritin) == Running ]] || { echo "Ferritin is not running" >&2; exit 1; }
 pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x86_64/configs/ferritin_x86_64_defconfig)
 [[ -n $pin ]]
 
@@ -13,10 +14,14 @@ pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x
 # QEMU's -serial stdio would otherwise swallow the rest of the script.
 rc=0
 output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s -- "$pin" "${FERRITIN_CI_STRICT:-0}" 2>&1 <<'CHECK'
-set -eo pipefail
+set -euo pipefail
+source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
 expected="Ferritin OS $1 x86_64 UEFI64 pid1=init"
 strict=$2
 cd "$HOME/ferritin-x86_64"
+exec 9>.lock
+flock -w 600 9
 if [[ ! -s out/images/bzImage ]]; then
   echo "No image yet; run bash scripts/x86_64.sh build first." >&2
   exit 1
@@ -62,7 +67,7 @@ boot() {
     echo "--- $log: QEMU exited $rc, wanted $want ---" >&2
     tail -30 "$log" >&2
   fi
-  return "$rc"
+  [[ $rc == "$want" ]]
 }
 
 # The newest kernel timestamp above the init marker: the kernel-clock
@@ -83,23 +88,25 @@ data_a=(-drive "if=none,id=a,file=$work/a.raw,format=raw"
 data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
         -device virtio-blk-pci,drive=b,serial=ferritin-data-b)
 
-rc=0
-boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
-test "$rc" = 0
-grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' whole.log
-grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' whole.log
-grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' whole.log
-grep -Fxq FERRITIN_X86_64_UEFI_OK whole.log
-grep -Fxq "$expected" whole.log
+check_disks() {
+  grep -Fxq "$expected" "$1"
+  grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' "$1"
+  grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' "$1"
+}
+check_complete() {
+  check_disks "$1"
+  grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' "$1"
+  grep -Fxq FERRITIN_X86_64_UEFI_OK "$1"
+}
+BOOT_VOLUME="$work/efi.raw" boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}"
+check_complete whole.log
 echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
 # Drop ferritin-data-b: the check must stop after ferritin-data-a and the
 # idle init must hold QEMU until the timeout instead of reaching the marker.
-rc=0
-boot short.log 90 124 "${data_a[@]}" || rc=$?
-test "$rc" = 124
-grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' short.log
-if grep -Fxq FERRITIN_X86_64_UEFI_OK short.log; then
+BOOT_VOLUME="$work/efi.raw" boot short.log 90 124 "${data_a[@]}"
+check_disks short.log
+if grep -Eq '^(vdc |FERRITIN_X86_64_UEFI_OK$)' short.log; then
   echo "The marker appeared without ferritin-data-b." >&2
   exit 1
 fi
@@ -108,12 +115,9 @@ fi
 # same check as the fixture volume (docs/perf.md). Skipped, not failed,
 # until the artifact exists.
 if [[ -s out/images/ferritin-x86_64.img ]]; then
-  rc=0
   BOOT_VOLUME="$PWD/out/images/ferritin-x86_64.img" \
-    boot iso.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
-  test "$rc" = 0
-  grep -Fxq FERRITIN_X86_64_UEFI_OK iso.log
-  grep -Fxq "$expected" iso.log
+    boot iso.log 180 0 "${data_a[@]}" "${data_b[@]}"
+  check_complete iso.log
   echo "KERNELTIME iso kernel_at_marker=$(kernel_at_marker iso.log)s"
 else
   echo "No out/images/ferritin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."

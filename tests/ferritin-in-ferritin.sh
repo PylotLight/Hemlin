@@ -7,29 +7,33 @@ cd "$(dirname "$0")/.."
 pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/configs/ferritin_virt_defconfig)
 [[ -n $pin ]]
 
-base=$(bash scripts/ferritin-in-ferritin.sh)
-printf '%s\n' "$base"
-# The kernel must reach PID 1 and the image must pass its own startup
-# checks. The init line carries the kernel timestamp now (PRINTK_TIME),
-# so it cannot be an exact-line match.
-printf '%s\n' "$base" | grep -q 'Run /sbin/init as init process'
-grep -Fq "Linux version $pin " <<< "$base"
-printf '%s\n' "$base" | grep -qx FERRITIN_BLOOD_OK
-printf '%s\n' "$base" | grep -qx FERRITIN_BOOT_OK
-printf '%s\n' "$base" | grep -q '^base\tmarkers .*FERRITIN_BOOT_OK'
-
+# --efi runs both boots. Require fresh kernel, init and startup evidence
+# between summaries so the first boot cannot satisfy the second.
 efi=$(bash scripts/ferritin-in-ferritin.sh --efi)
 printf '%s\n' "$efi"
-printf '%s\n' "$efi" | grep -q '^efi\tmarkers .*FERRITIN_EFI_SSH_OK'
-printf '%s\n' "$efi" | grep -qx FERRITIN_BLOOD_OK
-printf '%s\n' "$efi" | grep -qx FERRITIN_BOOT_OK
+awk -v pin="$pin" '
+  index($0, "Linux version " pin " ") { kernel=1 }
+  /Run \/sbin\/init as init process/ { init=1 }
+  /^FERRITIN_BLOOD_OK$/ { blood=1 }
+  /^FERRITIN_BOOT_OK$/ { boot=1 }
+  /^FERRITIN_EFI_SSH_OK$/ { ssh=1 }
+  /^(base|efi)\tmarkers / {
+    if (!kernel || !init || !blood || !boot ||
+        $1 != (phase ? "efi" : "base") || (phase && !ssh)) exit 1
+    phase++
+    kernel=init=blood=boot=ssh=0
+  }
+  END { if (phase != 2) exit 1 }
+' <<< "$efi"
 # The SSH client runs in the Fedora guest and lands inside the inner OS.
-printf '%s\n' "$efi" | grep -qx 'ssh\tprobe'
-printf '%s\n' "$efi" | grep -qx 'ssh\tferritin'
+grep -Fxq $'ssh\tprobe' <<< "$efi"
+grep -Fxq $'ssh\tferritin' <<< "$efi"
 grep -Fq $'ssh\t'"Linux $pin aarch64 " <<< "$efi"
+grep -Fxq FERRITIN_NESTED_COMPLETE <<< "$efi"
 
 # A missing artifact must fail before any guest work starts.
-if IMAGES=bin/absent bash scripts/ferritin-in-ferritin.sh >/dev/null 2>&1; then
+if error=$(IMAGES=/dev/null bash scripts/ferritin-in-ferritin.sh 2>&1); then
   echo "Expected a failure for a missing image." >&2
   exit 1
 fi
+[[ $error == "Missing Image rootfs.ext2 "* ]]
