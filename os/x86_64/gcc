@@ -1,0 +1,11 @@
+#!/bin/sh
+# The headerless Fedora compiler ships a freestanding limits.h. Prefer musl's
+# headers in userspace and leave Linux's own include search path alone.
+cc=/usr/bin/x86_64-linux-gnu-gcc
+case " $* " in
+  *" -nostdinc "*) ;;
+  *) set -- -nostdinc -isystem =/usr/include -isystem "$("$cc" -print-file-name=include)" "$@" ;;
+esac
+# The Fedora cross package has no libatomic. BusyBox needs only inline atomics.
+exec "$cc" --sysroot="$(dirname "$0")/../sysroot" \
+  -mmusl -fno-link-libatomic -static "$@"

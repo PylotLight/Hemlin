@@ -104,6 +104,16 @@ uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Perso
 uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz" --daemon bin/ferritin-nasd
 ```
 
+The x86-64 experiment is independent of all of the above. It builds a second
+Buildroot tree in the same guest and boots it under QEMU TCG, with no host
+artifacts, no KVM and no shared folders. See [docs/x86_64.md](docs/x86_64.md).
+
+```sh
+bash scripts/x86_64.sh deps  # once per guest
+bash scripts/x86_64.sh       # build and boot
+bash tests/x86_64.sh         # re-run the nested init check
+```
+
 The same ARM64 image also boots inside the Fedora guest, which qualifies it
 on a Linux host and not only on macOS. See
 [ferritin inside ferritin](docs/ferritin-in-ferritin.md).

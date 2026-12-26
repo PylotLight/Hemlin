@@ -1,0 +1,26 @@
+#!/bin/sh
+[ "$1" = start ] || exit 0
+set -eu
+test "$(hostname)" = ferritin
+test "$(uname -m)" = x86_64
+test "$(cat /proc/1/comm)" = init
+test "$(readlink /proc/1/exe)" = /bin/busybox
+test "$(cat /sys/firmware/efi/fw_platform_size)" = 64
+echo "Ferritin OS $(uname -mr) UEFI64 pid1=$(cat /proc/1/comm)"
+
+check_disk() {
+    for disk in /sys/block/vd*; do
+        [ "$(cat "$disk/serial")" = "$1" ] || continue
+        test -b "/dev/${disk##*/}"
+        test "$(cat "$disk/size")" = "$2"
+        test "$(cat "$disk/ro")" = "$3"
+        echo "${disk##*/} serial=$1 sectors=$2 ro=$3"
+        return 0
+    done
+    return 1
+}
+check_disk ferritin-efi 131072 1
+check_disk ferritin-data-a 65536 0
+check_disk ferritin-data-b 98304 0
+echo FERRITIN_X86_64_UEFI_OK
+poweroff -f
