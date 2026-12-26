@@ -1,0 +1,1 @@
+probe 1050 probe 1050 * /run/probe /bin/sh - Ferritin QEMU test

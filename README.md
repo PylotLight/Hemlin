@@ -56,9 +56,9 @@ audit means the report was produced. Every device is blocked for writes.
 ## Build Ferritin OS
 
 The ARM64 target uses Buildroot 2026.11, Linux 6.18.70, Arm GNU 15.2.rel1,
-glibc, BusyBox init and a 128 MiB read-only ext4 root. The current target
-boots directly under QEMU. It has no provisioned user, writable data
-partition, network management plane or support for installation on hardware.
+glibc, BusyBox init and a 128 MiB read-only ext4 root. It supports direct
+kernel boot and QEMU EDK II EFI-stub boot. Normal startup leaves SSH off.
+Hardware installation and a production management plane are still pending.
 
 With the dedicated Fedora build guest running, set BUILDROOT to your clean
 Buildroot 2026.11 source directory (default ~/repos/Personal/bloodos/buildroot).
@@ -71,6 +71,7 @@ and filesystem are returned to bin/os on the Mac.
 bash scripts/build-os.sh --check
 bash scripts/build-os.sh --with-daemon
 uv run --offline --no-cache --no-project tests/boot.py --images bin/os --require-blood
+uv run --offline --no-cache --no-project tests/efi.py --images bin/os
 ```
 
 The boot test requires qemu-system-aarch64. It attaches only the generated
@@ -79,6 +80,17 @@ hostname, a read-only root, sysfs block visibility and successful lsblk.
 The `--with-daemon` option needs a fresh ARM64 binary from the guest.
 It adds the portal and binary and runs the Blood sysfs collector at boot.
 Omit both `--with-daemon` and `--require-blood` to qualify just the base filesystem and kernel.
+
+The separate EFI test requires the daemon, QEMU's EDK II firmware, OpenSSH
+and mke2fs from e2fsprogs. It supplies the kernel to firmware with `-kernel`.
+Boot from a partitioned EFI system disk remains a separate gate. The test
+provides a disposable ext4 disk, virtio networking restricted to a loopback
+SSH forward, a fresh Ed25519 public key through QEMU fw_cfg and the
+`ferritin_qualify` kernel argument. Only this mode starts Dropbear, with
+root login, passwords and port forwarding disabled. It authenticates as
+the unprivileged probe user, syncs a random value and restarts QEMU.
+The second boot must retain the SSH host key and the value. Neither disk
+images nor credentials from a real NAS are required.
 
 A faster, independent boot experiment reuses only the kernel, BusyBox and
 glibc libraries from the existing bloodos image and runs our PID 1 in a

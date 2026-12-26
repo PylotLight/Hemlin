@@ -13,7 +13,7 @@ inputs() {
   local pkg
   for pkg in busybox linux toolchain-external-arm-aarch64 e2fsprogs util-linux \
       fakeroot libzlib libarchive acl attr pkgconf patchelf m4 autoconf automake libtool gettext-tiny \
-      bison flex libopenssl; do
+      bison flex libopenssl dropbear libxcrypt; do
     if [[ -d "$br/dl/$pkg" ]]; then paths+=("dl/$pkg"); fi
   done
   COPYFILE_DISABLE=1 tar --no-xattrs -C "$br" -cf - "${paths[@]}"
