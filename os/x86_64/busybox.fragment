@@ -1,0 +1,6 @@
+# Storage-path applets for S98storage (docs/x86_64.md): blockdev --rereadpt
+# makes the kernel rescan the partition table written in the same boot, and
+# mkfs.ext2 formats the partition. Buildroot's curated busybox.config leaves
+# both off; this fragment is the x86-64 tree's only local deviation.
+CONFIG_BLOCKDEV=y
+CONFIG_MKFS_EXT2=y

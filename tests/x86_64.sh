@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Boot the nested x86-64 image twice: whole, then short a data disk. The
-# second boot shows the embedded init check can actually fail.
+# Boot the nested x86-64 image three ways: whole, short a data disk, then
+# persist. The second boot shows the embedded init check can actually fail;
+# the third proves the S98storage token written by the first survives the
+# poweroff (docs/x86_64.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LIMA_HOME="$HOME/.ferritin-lima-v2"
@@ -100,6 +102,10 @@ check_complete() {
 }
 BOOT_VOLUME="$work/efi.raw" boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}"
 check_complete whole.log
+# S98storage on the blank volumes: one ext2 partition each, token written.
+grep -Fxq 'vdb1 serial=ferritin-data-a sectors=63488 fs=ext2 token=written' whole.log
+grep -Fxq 'vdc1 serial=ferritin-data-b sectors=96256 fs=ext2 token=written' whole.log
+grep -Fxq FERRITIN_X86_64_FS_OK whole.log
 echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
 # Drop ferritin-data-b: the check must stop after ferritin-data-a and the
@@ -110,6 +116,17 @@ if grep -Eq '^(vdc |FERRITIN_X86_64_UEFI_OK$)' short.log; then
   echo "The marker appeared without ferritin-data-b." >&2
   exit 1
 fi
+
+# Persistence: a third boot on the same data volumes. S98storage must read
+# the token back the whole boot wrote instead of formatting again — the
+# disk assertions cannot pass vacuously because the short boot proved the
+# check fails, and this boot proves the writes survive poweroff.
+BOOT_VOLUME="$work/efi.raw" boot persist.log 180 0 "${data_a[@]}" "${data_b[@]}"
+check_complete persist.log
+grep -Fxq 'vdb1 serial=ferritin-data-a sectors=63488 fs=ext2 token=verified' persist.log
+grep -Fxq 'vdc1 serial=ferritin-data-b sectors=96256 fs=ext2 token=verified' persist.log
+grep -Fxq FERRITIN_X86_64_PERSIST_OK persist.log
+echo "KERNELTIME persist kernel_at_marker=$(kernel_at_marker persist.log)s"
 
 # The small bootable image from `bash scripts/x86_64.sh iso` must pass the
 # same check as the fixture volume (docs/perf.md). Skipped, not failed,

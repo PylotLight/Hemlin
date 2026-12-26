@@ -1,0 +1,93 @@
+#!/bin/sh
+# The NAS storage path on the x86-64 image: partition, format and persist
+# on every writable data volume, driven by the disk's own state so each
+# boot is idempotent and two boots prove persistence (docs/x86_64.md):
+#
+#   blank volume     -> MBR + one ext2 partition, token written (FS_OK)
+#   formatted volume -> mount and verify the token              (PERSIST_OK)
+#
+# The boot volume is read-only in the fixture boots, and the ferritin-vm
+# bare boot has no data volumes at all; both skip this check untouched.
+[ "$1" = start ] || exit 0
+set -eu
+
+data_disk() { # data_disk <serial>: print the writable device's name
+    local disk
+    for disk in /sys/block/vd*; do
+        [ -e "$disk/serial" ] || continue
+        [ "$(cat "$disk/serial")" = "$1" ] || continue
+        [ "$(cat "$disk/ro")" = 0 ] || return 1
+        printf '%s\n' "${disk##*/}"
+        return 0
+    done
+    return 1
+}
+
+seed_table() { # seed_table <name> <sectors>: a handwritten MBR — boot
+               # code, one 0x83 entry from sector 2048 (1 MiB alignment)
+               # to the end of the disk, 55AA — needs no partitioner
+               # applet and writes the identical table on every boot.
+    local name=$1 count=$(( $2 - 2048 )) mbr=/tmp/ferritin-mbr
+    dd if=/dev/zero of="$mbr" bs=512 count=1 2>/dev/null
+    printf '\203' | dd of="$mbr" bs=1 seek=450 conv=notrunc 2>/dev/null
+    printf '\000\010\000\000' | dd of="$mbr" bs=1 seek=454 conv=notrunc 2>/dev/null
+    printf '%b' "$(printf '\\%03o\\%03o\\%03o\\%03o' \
+        "$((count & 255))" "$((count >> 8 & 255))" \
+        "$((count >> 16 & 255))" "$((count >> 24 & 255))")" \
+        | dd of="$mbr" bs=1 seek=458 conv=notrunc 2>/dev/null
+    # 55 AA: the MBR signature — 0xAA is octal 252, not 126.
+    printf '\125\252' | dd of="$mbr" bs=1 seek=510 conv=notrunc 2>/dev/null
+    dd if="$mbr" of="/dev/$name" bs=512 count=1 conv=notrunc 2>/dev/null
+    blockdev --rereadpt "/dev/$name"
+}
+
+wait_part() { # wait_part <name>: BLKRRPART re-parsed the table; devtmpfs
+              # normally exposes the partition, but a lagging uevent must
+              # not fail the boot — create the node from the sysfs identity.
+    local name=$1 part="/dev/${name}1" dm i=0
+    while [ ! -b "$part" ] && [ "$i" -lt 100 ]; do
+        i=$((i + 1))
+        sleep 0.1
+    done
+    if [ ! -b "$part" ]; then
+        [ -e "/sys/block/$name/${name}1" ] || return 1
+        read -r dm < "/sys/block/$name/dev"
+        mknod "$part" b "${dm%:*}" $(( ${dm#*:} + 1 ))
+        echo "S98storage: created ${part} manually (${dm}+1)"
+    fi
+    [ -b "$part" ]
+}
+
+mkdir -p /run/data
+for serial in ferritin-data-a ferritin-data-b; do
+    name=$(data_disk "$serial") || continue
+    part="/dev/${name}1"
+    if [ ! -b "$part" ]; then
+        seed_table "$name" "$(cat "/sys/block/$name/size")"
+        wait_part "$name" || { echo "S98storage: no partition on $name" >&2; exit 1; }
+    fi
+    if mount -t ext2 "$part" /run/data 2>/dev/null; then
+        if [ -f /run/data/token ]; then
+            grep -qx ferritin-persist-ok /run/data/token
+            state=verified
+        else
+            printf 'ferritin-persist-ok\n' > /run/data/token
+            sync
+            state=written
+        fi
+    else
+        mkfs.ext2 "$part"
+        mount -t ext2 "$part" /run/data
+        printf 'ferritin-persist-ok\n' > /run/data/token
+        sync
+        state=written
+    fi
+    umount /run/data
+    sync
+    echo "${name}1 serial=$serial sectors=$(cat "/sys/block/$name/${name}1/size") fs=ext2 token=$state"
+    if [ "$state" = written ]; then
+        echo FERRITIN_X86_64_FS_OK
+    else
+        echo FERRITIN_X86_64_PERSIST_OK
+    fi
+done
