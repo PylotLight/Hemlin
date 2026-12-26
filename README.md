@@ -143,6 +143,14 @@ deciding whether to recreate a VM. There is no automatic deletion.
 Use only for local
 testing, since the API lacks authentication. See [validation status](docs/ferritin-fleet.md#8-mac-prototype).
 
+## Kubernetes and development
+
+With the Fedora guest running, use `bash scripts/vm.sh cluster-up` and
+`bash scripts/vm.sh cluster-status`. The [k3s guide](docs/k3s.md) covers
+the isolated kubeconfig, localhost ServiceLB ports, native ARM64 images,
+AMD64 emulation and mixed-platform tests. The [workspace guide](docs/workspace.md)
+covers disposable VZ guests with a writable project mount.
+
 ## Endpoints (PoC)
 
 | Route | Returns |
@@ -157,5 +165,5 @@ testing, since the API lacks authentication. See [validation status](docs/ferrit
 ## Not yet (roadmap in the report)
 
 SSE push, state persistence, zpool verbs wired to a real pool, shares
-(Samba/NFS generation), users, k3s module, TLS in the host, A/B OS image,
+(Samba/NFS generation), users, k3s on the custom OS, TLS in the host, A/B OS image,
 the Debian-free base (Buildroot custom image — see omv-feature-review.md).
