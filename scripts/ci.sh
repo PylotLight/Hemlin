@@ -163,6 +163,18 @@ if want docker-mock; then
   run docker-mock bash tests/docker.sh
 fi
 
+if want workspace-mock; then
+  if [[ $(uname -s) == Darwin ]]; then
+    run workspace-mock bash tests/workspace.sh
+  else
+    skip workspace-mock "requires macOS path and stat semantics"
+  fi
+fi
+
+if want lima-offline; then
+  run lima-offline bash tests/lima-offline.sh
+fi
+
 # Native orchestrator lifecycle against a mock limactl (needs blood + cc).
 if want cli-lifecycle; then
   if blood_ok && have cc; then
