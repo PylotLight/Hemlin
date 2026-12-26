@@ -3,7 +3,7 @@ set -euo pipefail
 test -s out/images/bzImage
 work=$(mktemp -d "$PWD/boot.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-truncate -s 64M "$work/efi.raw"
+truncate -s 8M "$work/efi.raw"
 mkfs.fat -F 32 "$work/efi.raw"
 mmd -i "$work/efi.raw" ::/EFI ::/EFI/BOOT
 mcopy -i "$work/efi.raw" out/images/bzImage ::/EFI/BOOT/BOOTX64.EFI

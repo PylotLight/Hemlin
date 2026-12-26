@@ -19,7 +19,7 @@ check_disk() {
     done
     return 1
 }
-check_disk ferritin-efi 131072 1
+check_disk ferritin-efi 16384 1
 check_disk ferritin-data-a 65536 0
 check_disk ferritin-data-b 98304 0
 echo FERRITIN_X86_64_UEFI_OK

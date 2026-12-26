@@ -1,3 +1,6 @@
 # The upstream virt config supplies PL011, PCI/MMIO virtio block, console,
 # networking, virtiofs, RNG and ext4. Add the VZ socket transport.
 CONFIG_VIRTIO_VSOCKETS=y
+# Kernel-clock timestamps on the serial log: the perf pass reads the
+# kernel time at the init marker from them (docs/perf.md).
+CONFIG_PRINTK_TIME=y

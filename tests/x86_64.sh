@@ -24,8 +24,9 @@ work=$(mktemp -d "$PWD/check.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 # The volumes os/x86_64/run.sh builds: one read-only FAT boot volume holding
-# the EFI stub, plus two blank writable data volumes.
-truncate -s 64M "$work/efi.raw"
+# the EFI stub (8 MiB — S99ferritin asserts that exact size), plus two blank
+# writable data volumes.
+truncate -s 8M "$work/efi.raw"
 mkfs.fat -F 32 "$work/efi.raw"
 mmd -i "$work/efi.raw" ::/EFI ::/EFI/BOOT
 mcopy -i "$work/efi.raw" out/images/bzImage ::/EFI/BOOT/BOOTX64.EFI
@@ -34,22 +35,42 @@ truncate -s 48M "$work/b.raw"
 
 # boot <log> <seconds> <wanted QEMU exit> [further QEMU arguments]
 # Keep the whole console in the log and echo only the check's own lines.
+# The wall time from QEMU spawn to exit is perf evidence (docs/perf.md).
 boot() {
-  local log=$1 limit=$2 want=$3 rc=0
+  local log=$1 limit=$2 want=$3 rc=0 t0 t1
   shift 3
+  # BOOT_VOLUME swaps the ferritin-efi boot volume — the artifact boot in
+  # tests uses it to boot the small image mkiso.sh produces.
+  local bootvol=${BOOT_VOLUME:-$work/efi.raw}
+  t0=$(date +%s.%N)
   timeout --kill-after=5s "${limit}s" qemu-system-x86_64 \
     -machine q35,accel=tcg -cpu max -smp 1 -m 256M \
     -nodefaults -display none -monitor none -serial stdio -nic none -no-reboot \
     -bios /usr/share/edk2/ovmf/OVMF.stateless.fd \
-    -drive "if=none,id=efi,file=$work/efi.raw,format=raw,readonly=on" \
+    -drive "if=none,id=efi,file=$bootvol,format=raw,readonly=on" \
     -device virtio-blk-pci,drive=efi,serial=ferritin-efi,bootindex=1 "$@" \
     </dev/null 2>&1 | tr -d '\r' > "$log" || rc=$?
+  t1=$(date +%s.%N)
+  echo "BOOTTIME $log wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')s rc=$rc"
   grep -E '^(Ferritin OS|vd[^ ]* serial=|FERRITIN_)' "$log" || true
   if (( rc != want )); then
     echo "--- $log: QEMU exited $rc, wanted $want ---" >&2
     tail -30 "$log" >&2
   fi
   return "$rc"
+}
+
+# The newest kernel timestamp above the init marker: the kernel-clock
+# reading at the moment the check ran (docs/perf.md).
+kernel_at_marker() {
+  awk '
+    match($0, /^\[[ ]*[0-9]+\.[0-9]+\]/) {
+      ts = substr($0, RSTART + 1, RLENGTH - 2)
+      gsub(/ /, "", ts)
+      last = ts
+    }
+    index($0, "FERRITIN_X86_64_UEFI_OK") { print last; exit }
+  ' "$1"
 }
 
 data_a=(-drive "if=none,id=a,file=$work/a.raw,format=raw"
@@ -60,11 +81,12 @@ data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
 rc=0
 boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
 test "$rc" = 0
-grep -Fxq 'vda serial=ferritin-efi sectors=131072 ro=1' whole.log
+grep -Fxq 'vda serial=ferritin-efi sectors=16384 ro=1' whole.log
 grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' whole.log
 grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' whole.log
 grep -Fxq FERRITIN_X86_64_UEFI_OK whole.log
 grep -q '^Ferritin OS [^ ]* x86_64 UEFI64 pid1=init$' whole.log
+echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
 # Drop ferritin-data-b: the check must stop after ferritin-data-a and the
 # idle init must hold QEMU until the timeout instead of reaching the marker.
@@ -75,6 +97,20 @@ grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' short.log
 if grep -Fxq FERRITIN_X86_64_UEFI_OK short.log; then
   echo "The marker appeared without ferritin-data-b." >&2
   exit 1
+fi
+
+# The small bootable image from `bash scripts/x86_64.sh iso` must pass the
+# same check as the fixture volume (docs/perf.md). Skipped, not failed,
+# until the artifact exists.
+if [[ -s out/images/ferritin-x86_64.img ]]; then
+  rc=0
+  BOOT_VOLUME="$PWD/out/images/ferritin-x86_64.img" \
+    boot iso.log 180 0 "${data_a[@]}" "${data_b[@]}" || rc=$?
+  test "$rc" = 0
+  grep -Fxq FERRITIN_X86_64_UEFI_OK iso.log
+  echo "KERNELTIME iso kernel_at_marker=$(kernel_at_marker iso.log)s"
+else
+  echo "No out/images/ferritin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."
 fi
 
 # Proves the script ran to the end rather than being swallowed by a child.
