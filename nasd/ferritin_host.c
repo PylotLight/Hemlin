@@ -958,8 +958,16 @@ static bool mount_matches(const char *mp, const char *source) {
         while (*end && *end != ' ' && *end != '\t' && *end != '\n') end++;
         size_t len = (size_t)(end - s);
         if (len == strlen(mp) && !strncmp(s, mp, len)) {
-            if (found) { found = false; break; }
-            if (source && (device_len != strlen(source) || memcmp(line, source, device_len))) break;
+            if (!source) { found = true; break; }
+            if (device_len != strlen(source) || memcmp(line, source, device_len)) {
+                found = false;
+                break;
+            }
+            /* Identical duplicate rows are normal: a mount made in PID 1's
+             * namespace propagates into the service namespace as a second
+             * row for the same target (seen live on a fresh guest, where
+             * the old any-duplicate guard reported mounted:false forever).
+             * Keep scanning so a conflicting later row still fails. */
             found = true;
         }
     }
@@ -970,6 +978,19 @@ static bool mount_matches(const char *mp, const char *source) {
 static bool mountpoint_active(const char *mp) { return mount_matches(mp, NULL); }
 
 static bool disk_ready(const Disk *d) {
+#ifdef __linux__
+    if (!getenv("FERRITIN_MOUNTS")) {
+        /* The service may see propagated mounts under a different device
+         * spelling, or multiple rows for a single target. Verify the
+         * filesystem actually visible at the target against the loop node. */
+        struct stat mounted, device;
+        if (!mountpoint_active(d->mountpoint) ||
+            lstat(d->mountpoint, &mounted) || !S_ISDIR(mounted.st_mode) ||
+            stat(d->loop, &device) || !S_ISBLK(device.st_mode) ||
+            mounted.st_dev != device.st_rdev) return false;
+        return loop_attached(d->loop, d->file);
+    }
+#endif
     return mount_matches(d->mountpoint, d->loop) && loop_attached(d->loop, d->file);
 }
 
@@ -1953,26 +1974,17 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     close(fd);
 }
 
-/* Desired state is truth. Loop attachments are kernel-global and survive a
- * restart; the mounts do not (they die with the service's namespace). On
- * start, re-mount what state says should be mounted — re-attaching the
- * loop device only when the node itself is gone (host reboot). */
-/* losetup <dev> prints "<dev>: [maj]:min (<file>)" while the device backs
- * that file and fails when it is free. A reboot can leave the node in
- * place (udev recreates it) with no backing, so reconcile compares the
- * backing, not just the node. util-linux takes the device first: the
- * reversed order fails with ENOTTY on a free device. */
+/* Ask for one explicit column. Human-readable losetup output can contain
+ * extra fields and paths with parentheses. Empty or ambiguous rows fail. */
 static bool loop_attached(const char *dev, const char *file) {
-    char *argv[] = {"losetup", (char *)dev, NULL};
+    char *argv[] = {"losetup", "--list", "--noheadings", "--output", "BACK-FILE",
+                    (char *)dev, NULL};
     int code = -1;
     char *out = argv_capture(argv, &code);
     if (!out || code) { free(out); return false; }
     size_t n = strlen(out);
     if (n && out[n - 1] == '\n') out[--n] = 0;
-    char *paren = strrchr(out, '(');
-    size_t flen = strlen(file);
-    bool ok = paren && strlen(paren) == flen + 2 &&
-              paren[flen + 1] == ')' && !memcmp(paren + 1, file, flen);
+    bool ok = n && !strchr(out, '\n') && !strcmp(out, file);
     free(out);
     return ok;
 }

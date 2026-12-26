@@ -110,14 +110,12 @@ int main(int argc, char **argv) {
         if (!strcmp(tool, "losetup")) {
             if (argc == 3 && !strcmp(argv[1], "/dev/loop9") &&
                 getenv("FERRITIN_LOSETUP_BACKING")) return 1; /* busy */
-            if (argc == 2) {
-                /* show mode: losetup <dev> answers with the backing file
-                 * while the device is attached, and nothing when free. */
+            if (argc == 6 && !strcmp(argv[1], "--list") &&
+                !strcmp(argv[2], "--noheadings") && !strcmp(argv[3], "--output") &&
+                !strcmp(argv[4], "BACK-FILE") && !strcmp(argv[5], "/dev/loop9")) {
                 const char *backing = getenv("FERRITIN_LOSETUP_BACKING");
-                if (backing && *backing) {
-                    printf("%s: [0056]:96171 (%s)\n", argv[1], backing);
-                    return 0;
-                }
+                if (backing && *backing) puts(backing);
+                return 0;
             }
             for (int i = 1; i < argc; i++)
                 if (!strcmp(argv[i], "--show") || !strcmp(argv[i], "-s")) {
@@ -366,6 +364,10 @@ int main(int argc, char **argv) {
     snprintf(data0img, sizeof(data0img), "%s/disks/data0.img", dir);
     snprintf(data0mnt, sizeof(data0mnt), "%s/mnt/data0", dir);
     snprintf(ghostimg, sizeof(ghostimg), "%s/disks/ghost.img", dir);
+    setenv("FERRITIN_LOSETUP_BACKING", "/tmp/a(b).img", 1);
+    assert(loop_attached("/dev/loop9", "/tmp/a(b).img"));
+    setenv("FERRITIN_LOSETUP_BACKING", "/tmp/a.img\n/tmp/b.img", 1);
+    assert(!loop_attached("/dev/loop9", "/tmp/a.img"));
     snprintf(attach, sizeof(attach), "losetup /dev/loop9 %s\n", data0img);
     snprintf(mounted, sizeof(mounted),
              "nsenter --mount=/proc/1/ns/mnt mount /dev/loop9 %s\n", data0mnt);
@@ -409,7 +411,9 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/mounts", dir);
     pf = fopen(path, "w");
     assert(pf);
-    fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n", data0mnt);
+    /* a propagated identical duplicate row (service namespace) is ready */
+    fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n/dev/loop9 %s ext4 rw 0 0\n",
+            data0mnt, data0mnt);
     fclose(pf);
     setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "mount unavailable");
@@ -428,6 +432,19 @@ int main(int argc, char **argv) {
     snprintf(expect, sizeof(expect), "%s/mnt/data0/data *(rw,sync,no_subtree_check)\n", dir);
     assert(strstr(state, expect));
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "share already exists");
+    /* a conflicting duplicate row for the same target stays ambiguous */
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n/dev/loop8 %s ext4 rw 0 0\n",
+            data0mnt, data0mnt);
+    fclose(pf);
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data2\",\"disk\":\"data0\"}", "409", "mount unavailable");
+    snprintf(path, sizeof(path), "%s/mounts", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n", data0mnt);
+    fclose(pf);
     /* the disk cannot leave while a share points at it */
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "409", "still has shares");
     check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
