@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The minimal base: the 16 MiB ferritin-x86_64 image — the boot artifact
-# ferritin-vm (the VM layer) serves. Both verbs run on the Mac.
+# The 16 MiB Hemlin OS boot artifact that Hemlin VM serves.
 #
 #   bash scripts/minimal.sh check   # artifact budget + sha256 evidence
 #   bash scripts/minimal.sh vm      # boot it under the VM layer itself
@@ -8,12 +7,18 @@
 # The `vm` verb creates a disposable lima instance (qemu driver) whose only
 # disk is the artifact, served as-is (no resize). The artifact has no
 # sshd, so lima's start waits for SSH and gives up — the boot is proven by
-# the serial log: S99ferritin's bare-mode check (no virtio serials) finds
+# the serial log: S99hemlin's bare-mode check (no virtio serials) finds
 # the 32768-sector boot volume, prints FERRITIN_X86_64_MINIMAL_OK and
 # powers the VM off. See docs/os-core.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-artifact=bin/ferritin-x86_64.img
+stem=bin/hemlin-os-$(cat VERSION)-x86_64-minimal-base
+legacy=0
+if [[ ! -e $stem.img && ! -e $stem.MANIFEST ]]; then
+  legacy=1
+  stem=bin/ferritin-x86_64
+fi
+artifact=$stem.img
 budget=$((16 << 20))
 
 check_artifact() {
@@ -21,7 +26,7 @@ check_artifact() {
     echo "Missing $artifact — run bash scripts/x86_64.sh iso" >&2
     exit 1
   }
-  local size sha recorded manifest=bin/ferritin-x86_64.MANIFEST
+  local size sha recorded= manifest=$stem.MANIFEST
   size=$(stat -f %z "$artifact")
   echo "$artifact: $size bytes (budget $budget)"
   [[ $size -le $budget ]] || { echo "$artifact is over its budget" >&2; exit 1; }
@@ -30,14 +35,14 @@ check_artifact() {
   # The deploy manifest from scripts/x86_64.sh iso pins the served
   # artifact: a mismatch means bin/ drifted from the last build.
   if [[ -f $manifest ]]; then
-    recorded=$(sed -n "s/^sha256 $(basename "$artifact") \([0-9a-f]*\)$/\1/p" "$manifest")
-    if [[ -n $recorded ]]; then
-      [[ $recorded == "$sha" ]] || {
-        echo "$manifest disagrees with the artifact — rerun scripts/x86_64.sh iso" >&2
-        exit 1
-      }
-      echo "manifest: verified"
-    fi
+    recorded=$(awk -v asset="${artifact##*/}" '$1 == "sha256" && $2 == asset && NF == 3 {print $3}' "$manifest")
+  fi
+  if [[ $legacy == 0 || -n $recorded ]]; then
+    [[ $recorded == "$sha" ]] || {
+      echo "$manifest disagrees with the artifact — rerun scripts/x86_64.sh iso" >&2
+      exit 1
+    }
+    echo "manifest: verified"
   fi
 }
 

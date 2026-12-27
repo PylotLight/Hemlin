@@ -187,7 +187,11 @@ if want workspace-mock; then
 fi
 
 if want lima-offline; then
-  run lima-offline bash tests/lima-offline.sh
+  if [[ $(uname -s) == Darwin ]]; then
+    run lima-offline bash -c 'bash tests/lima-offline.sh && bash tests/x86_64-artifacts.sh'
+  else
+    run lima-offline bash tests/lima-offline.sh
+  fi
 fi
 
 if want native-vm; then
@@ -331,10 +335,10 @@ fi
 # instance (qemu driver) boots the 16 MiB artifact through the host's
 # own UEFI firmware; the image self-checks (bare mode) and powers off.
 if want minimal-vm; then
-  if have limactl && [[ -s bin/ferritin-x86_64.img ]]; then
+  if have limactl && [[ -s bin/hemlin-os-$(cat VERSION)-x86_64-minimal-base.img || -s bin/ferritin-x86_64.img ]]; then
     run minimal-vm bash scripts/minimal.sh vm
   else
-    skip minimal-vm "need limactl + bin/ferritin-x86_64.img (run bash scripts/x86_64.sh iso)"
+    skip minimal-vm "need limactl + a minimal-base image (run bash scripts/x86_64.sh iso)"
   fi
 fi
 
@@ -411,7 +415,7 @@ fi
 
 # ---------------------------------------------------------------- summary --
 
-printf '\n== ferritin CI matrix ==\n'
+printf '\n== Hemlin CI matrix ==\n'
 printf '%-6s %-26s %8s  %s\n' RESULT STAGE SECONDS DETAIL
 printf '%-6s %-26s %8s  %s\n' ------ ------------------------- -------- ------
 while IFS=$'\t' read -r result name seconds detail; do

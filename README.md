@@ -167,8 +167,11 @@ bash scripts/x86_64.sh deps  # once per guest
 bash scripts/x86_64.sh       # build and boot
 bash tests/x86_64.sh         # re-run the nested init check
 bash scripts/x86_64.sh iso   # artifacts + deploy manifest (the minimal base)
-bash scripts/minimal.sh vm   # boot the artifact on top of ferritin-vm
+bash scripts/minimal.sh vm   # boot the artifact under Hemlin VM
 ```
+
+The Mac receives `bin/hemlin-os-<version>-x86_64-minimal-base.{img,iso,MANIFEST}`.
+The `live` build exports its own `-live` image pair and manifest.
 
 The same ARM64 image also boots inside the Fedora guest, which qualifies it
 on a Linux host and not only on macOS. See
