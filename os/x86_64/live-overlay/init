@@ -26,8 +26,11 @@ mount -t devtmpfs dev /dev 2>/dev/null || mdev -s 2>/dev/null
 /etc/init.d/rcS
 
 if grep -q squashfs /proc/mounts; then
-    # MS_MOVE refuses a target with submounts: hand / back to bare and
-    # let S01live re-mount the pseudo filesystems inside the new root.
+    # MS_MOVE refuses a target with submounts and a mount tree residing
+    # under a shared mount: bare / AND private propagation before the
+    # switch. S01live re-mounts the pseudo filesystems inside the new
+    # root.
+    mount --make-rprivate / 2>/dev/null || mount -o rprivate / 2>/dev/null || true
     umount /dev 2>/dev/null || umount -l /dev 2>/dev/null
     umount /sys 2>/dev/null || umount -l /sys 2>/dev/null
     umount /proc 2>/dev/null || umount -l /proc 2>/dev/null
