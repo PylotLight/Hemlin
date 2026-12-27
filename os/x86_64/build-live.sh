@@ -20,5 +20,9 @@ if [[ ! -f sdk/sysroot/usr/include/linux/version.h ]]; then
 fi
 bash os/x86_64/toolchain.sh
 make "${opts[@]}"
+test -x out-live/target/usr/bin/enroll
+for symbol in EFI_STUB EFIVAR_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1 USB_XHCI_HCD USB_XHCI_PCI IGC R8169 E1000E; do
+  grep -Fx "CONFIG_$symbol=y" out-live/build/linux-7.3.11/.config
+done
 file out-live/images/bzImage out-live/target/bin/busybox \
   out-live/images/rootfs.squashfs

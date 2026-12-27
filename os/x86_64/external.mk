@@ -18,9 +18,12 @@ define FERRITIN_X86_LIVE_INSTALL
 	$(SED) '/^tty1::/d' $(TARGET_DIR)/etc/inittab
 	echo 'tty1::respawn:/sbin/getty -L tty1 0 vt100' >> $(TARGET_DIR)/etc/inittab
 	# Key-only SSH: S50dropbear sources this; enrolled keys live on the
-	# tmpfs /var/lib (see live-overlay/usr/bin/enroll).
+	# tmpfs /var/lib (see enroll). Keep enroll outside the overlay
+	# so the later overlay copy cannot replace its executable mode.
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/dropbear.default \
 		$(TARGET_DIR)/etc/default/dropbear
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/enroll \
+		$(TARGET_DIR)/usr/bin/enroll
 endef
 TARGET_FINALIZE_HOOKS += FERRITIN_X86_LIVE_INSTALL
 else

@@ -7,7 +7,7 @@
 #                             in the ISO tree) for the optical path, and
 #                             MBR + esp-stick.img (32 MiB FAT16, kernel
 #                             AND rootfs.squashfs, appended as partition
-#                             2 type 0xEF at offset 16) for the USB-stick
+#                             2 type 0xEF after the ISO) for the USB-stick
 #                             path. rootfs.squashfs also stays on the
 #                             outer ISO9660 volume for the ide-cd path.
 #                             Budget ≈ 93 MiB ≤ 96 MiB (the tree's
@@ -61,6 +61,18 @@ mcopy -i "$stick" "$root/rootfs.squashfs" ::/rootfs.squashfs
 xorriso -as mkisofs -quiet -o out-live/images/ferritin-x86_64-live.iso \
   -V FERRITINL -c boot.cat -e esp-boot.img -no-emul-boot \
   -append_partition 2 0xef "$stick" -partition_offset 16 "$root"
+
+# Check the final catalog and MBR before exporting. The offset above
+# locates partition 1 in 2 KiB blocks, not the appended ESP in sectors.
+map=$(xorriso -abort_on FAILURE -indev out-live/images/ferritin-x86_64-live.iso \
+  -report_el_torito plain -report_system_area plain)
+printf '%s\n' "$map"
+awk '
+  /^El Torito boot img *:/ { entries++; if ($7 == "UEFI" && $8 == "y" && $9 == "none") efi++ }
+  /^El Torito img path *:/ && $NF == "/esp-boot.img" { image++ }
+  /^MBR partition *:/ && $4 == 2 && tolower($6) == "0xef" && $7 > 64 && $8 == 65536 { esp++ }
+  END { exit !(entries == 1 && efi == 1 && image == 1 && esp == 1) }
+' <<<"$map" || { echo "unexpected live ISO boot map" >&2; exit 1; }
 
 truncate -s 128M out-live/images/ferritin-x86_64-live.img
 mkfs.fat -F 32 out-live/images/ferritin-x86_64-live.img

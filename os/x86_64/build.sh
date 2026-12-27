@@ -14,4 +14,5 @@ if [[ ! -f sdk/sysroot/usr/include/linux/version.h ]]; then
 fi
 bash os/x86_64/toolchain.sh
 make "${opts[@]}"
+grep -Fx CONFIG_EFIVAR_FS=y out/build/linux-7.3.11/.config
 file out/images/bzImage out/target/bin/busybox

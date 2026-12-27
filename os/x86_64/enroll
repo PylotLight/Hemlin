@@ -1,5 +1,6 @@
 #!/bin/sh
-# enroll — add an operator SSH public key to the live session
+# Installed as /usr/bin/enroll by the live image finalize hook.
+# Add an operator SSH public key to the live session
 # (docs/nas-hardware-install.md §7.1). Dropbear runs key-only with
 # DROPBEAR_ARGS="-s -D /var/lib/dropbear/keys" (etc/default/dropbear),
 # so the shared authorized_keys file there is the only credential.

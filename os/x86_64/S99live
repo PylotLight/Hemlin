@@ -3,7 +3,7 @@
 #
 # Same contract as S99hemlin (identity checks, disk report) but WITHOUT
 # the poweroff: a live session stays up for console/ssh. Stage the
-# squashfs from the ISO9660 volume for PID 1 to switch into. On the
+# squashfs from ISO9660 or FAT for PID 1 to switch into. On the
 # second rcS pass, confirm that squashfs is the running root.
 [ "$1" = start ] || exit 0
 set -eu
@@ -30,46 +30,23 @@ if grep -q '^[^ ]* / squashfs ' /proc/mounts; then
 fi
 grep -q '^[^ ]* /newroot squashfs ' /proc/mounts && exit 0
 
-# USB enumeration races the initramfs: the stick may not be a block
-# device yet when we run (proven on the usb-storage boot: sda attached
-# ~1 s after S99live's first pass). Wait briefly for any non-loop
-# block device to appear before declaring nothing bootable.
-tries=0
-while :; do
-    found=""
-    for d in /sys/block/*; do
-        [ -e "$d/dev" ] || continue
-        case "${d##*/}" in loop*) continue ;; esac
-        if [ -b "/dev/${d##*/}" ]; then found=1; break; fi
-    done
-    [ -n "$found" ] && break
-    tries=$((tries + 1))
-    [ "$tries" -ge 100 ] && break
-    sleep 0.1
-done
-
 mnt=$(mktemp -d /mnt-live.XXXXXX)
 mkdir -p /newroot
-# Every real block device, whatever the controller calls it: sd*/vd*/sr*/
-# nvme*. The loop devices are ours (the squashfs gets one below), never a
-# source.
-for d in /sys/block/*; do
-    [ -e "$d/dev" ] || continue
-    c="/dev/${d##*/}"
-    case "$c" in /dev/loop*) continue ;; esac
-    [ -b "$c" ] || continue
-    # The squashfs rides the ISO9660 volume (ide-cd path) or the vfat
-    # ESP partition (single-stick path) — try both per device; a failed
-    # whole-device mount just falls through to the next shape.
-    fstype=""
+
+stage() {
+    c="/dev/${1##*/}"
+    [ -b "$c" ] || return 0
     if mount -r -t iso9660 "$c" "$mnt" 2>/dev/null; then
         fstype=iso9660
     elif mount -r -t vfat "$c" "$mnt" 2>/dev/null; then
         fstype=vfat
     else
-        continue
+        return 0
     fi
-    [ -e "$mnt/rootfs.squashfs" ] || { umount "$mnt"; continue; }
+    if [ ! -f "$mnt/rootfs.squashfs" ]; then
+        umount "$mnt"
+        return 0
+    fi
     echo "S99live: rootfs.squashfs from $c ($fstype)"
     # BusyBox losetup: -f prints the free device, then associate.
     dev=$(losetup -f)
@@ -81,6 +58,24 @@ for d in /sys/block/*; do
     # The switch_root happens in /init (live-overlay/init): busybox
     # switch_root refuses any pid but 1, and rcS is never pid 1.
     exit 0
+}
+
+# A SATA disk can appear before the USB stick. Wait for usable media,
+# not just the first block device. /sys/block/* omits partitions, so
+# also try the hybrid's 32 MiB partition 2 if the whole ISO didn't mount.
+for attempt in 1 2 3 4 5 6 7 8 9 10 11; do
+    for d in /sys/block/*; do
+        [ -e "$d/dev" ] || continue
+        case "${d##*/}" in loop*|ram*) continue ;; esac
+        stage "$d"
+        for part in "$d"/*/partition; do
+            [ -f "$part" ] || continue
+            [ "$(cat "$part")" = 2 ] || continue
+            [ "$(cat "${part%/*}/size")" = 65536 ] || continue
+            stage "${part%/*}"
+        done
+    done
+    [ "$attempt" = 11 ] || sleep 1
 done
 echo "S99live: no ISO9660 or VFAT volume with rootfs.squashfs" >&2
 exit 1
