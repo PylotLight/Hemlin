@@ -228,6 +228,7 @@ its `ferritin` guest. The command compiles the daemon in the guest and
 checks the portal at http://127.0.0.1:18199.
 New deployments install `hemlin-nasd.service`. Existing Fedora guests
 retain their installed daemon unit name and its drop-ins on redeploy.
+The same service-name rule applies to the managed k3s unit.
 The guest's Docker context (`hemlin` on a fresh install and `ferritin`
 for the legacy guest) points to that guest's own socket. An explicit
 native cutover uses `hemlin-native` for a fresh socket and reuses
