@@ -12,9 +12,13 @@ test "$(uname -m)" = x86_64
 echo "Ferritin OS live $(uname -mr) pid1=$(cat /proc/1/comm)"
 
 # Read-only disk report on whatever hardware this is.
-for d in /sys/block/sd* /sys/block/vd* /sys/block/nvme*n1 /sys/block/sr*; do
+for d in /sys/block/*; do
     [ -e "$d/size" ] || continue
     echo "disk ${d##*/} sectors=$(cat "$d/size") ro=$(cat "$d/ro")"
+done
+for n in /sys/class/net/*; do
+    [ -e "$n" ] || continue
+    echo "net ${n##*/}"
 done
 
 # Already inside the squashfs root (rcS re-runs after switch_root).
@@ -23,8 +27,10 @@ grep -q squashfs /proc/mounts && exit 0
 
 mnt=$(mktemp -d /mnt-live.XXXXXX)
 mkdir -p /newroot
-for c in /dev/sr0 /dev/sr1 /dev/sda /dev/sdb /dev/sdc /dev/sdd \
-         /dev/sda1 /dev/sdb1 /dev/sdc1 /dev/sdd1; do
+# Every block device, whatever the controller calls it: sd*/vd*/sr*/nvme*.
+for d in /sys/block/*; do
+    [ -e "$d/dev" ] || continue
+    c="/dev/${d##*/}"
     [ -b "$c" ] || continue
     mount -r -t iso9660 "$c" "$mnt" 2>/dev/null || continue
     [ -e "$mnt/rootfs.squashfs" ] || { umount "$mnt"; continue; }
