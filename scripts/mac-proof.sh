@@ -24,9 +24,12 @@ qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 1024 \
   ) </dev/null >"$log" 2>&1 &
 qpid=$!
 echo "qemu pid $qpid — log $log"
+# The serial log carries \r before each line (cocoa/serial mixing), so
+# strip it before the anchored match — the guest's liveproof.sh does the
+# same on its cleaned logs.
 for _ in $(seq 1 240); do
-  grep -q '^hemlin login:' "$log" 2>/dev/null && { echo "LOGIN PROMPT UP"; exit 0; }
-  kill -0 "$qpid" 2>/dev/null || { echo "QEMU DIED"; tail -5 "$log"; exit 1; }
+  tr -d '\r' <"$log" 2>/dev/null | grep -q '^hemlin login:' && { echo "LOGIN PROMPT UP"; exit 0; }
+  kill -0 "$qpid" 2>/dev/null || { wait "$qpid"; echo "QEMU DIED (exit $?)"; tail -5 "$log"; exit 1; }
   sleep 1
 done
 echo "TIMEOUT WAITING FOR PROMPT"; tail -5 "$log"; exit 1
