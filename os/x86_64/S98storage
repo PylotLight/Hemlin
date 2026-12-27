@@ -58,11 +58,30 @@ wait_part() { # wait_part <name>: BLKRRPART re-parsed the table; devtmpfs
     [ -b "$part" ]
 }
 
+disk_blank() { # disk_blank <name>: the whole device reads back zeros —
+               # the only proof that seeding a table or reformatting is
+               # safe. A missing partition node or a failed mount does
+               # not prove the volume is blank.
+    local rest
+    rest=$(dd if="/dev/$1" bs=65536 2>/dev/null | tr -d '\000' | wc -c | tr -d '[:space:]')
+    [ "$rest" = 0 ]
+}
+
 mkdir -p /run/data
 for serial in ferritin-data-a ferritin-data-b; do
     name=$(data_disk "$serial") || continue
+    # Read the whole disk back before touching it: only an all-zero
+    # volume may be seeded or reformatted. Anything else that does not
+    # present a mountable partition is left untouched and reported —
+    # the storage path fails safely on existing data (astra review).
+    blank=no
+    disk_blank "$name" && blank=yes
     part="/dev/${name}1"
     if [ ! -b "$part" ]; then
+        if [ "$blank" != yes ]; then
+            echo "S98storage: $serial carries data but no partition — leaving it" >&2
+            exit 1
+        fi
         seed_table "$name" "$(cat "/sys/block/$name/size")"
         wait_part "$name" || { echo "S98storage: no partition on $name" >&2; exit 1; }
     fi
@@ -76,6 +95,10 @@ for serial in ferritin-data-a ferritin-data-b; do
             state=written
         fi
     else
+        if [ "$blank" != yes ]; then
+            echo "S98storage: $serial does not mount and is not blank — not reformatting" >&2
+            exit 1
+        fi
         mkfs.ext2 "$part"
         mount -t ext2 "$part" /run/data
         printf 'ferritin-persist-ok\n' > /run/data/token
