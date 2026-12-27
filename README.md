@@ -224,6 +224,13 @@ VM disk, including all guest data and workloads. Back up first. Stop
 and delete close the dedicated k3s SSH tunnel. The named Docker context
 remains for reuse. Neither command changes the selected Docker context.
 
+Named guests share the same CLI: `bash scripts/vm.sh clone ferritin
+<name>` creates a guest under its own `~/.ferritin-lima-<name>`,
+`-p <name>` scopes any verb to it, and `list`/`profiles` show the
+registry with each guest's status and home. Every guest rides the one
+pinned template with its own drift refusal; the model, the evidence
+and the limits are [docs/instances.md](docs/instances.md).
+
 Use only for local
 testing, since the API lacks authentication. See [validation status](docs/ferritin-fleet.md#8-mac-prototype).
 

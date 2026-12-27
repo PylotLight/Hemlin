@@ -204,6 +204,17 @@ if want cli-lifecycle; then
   fi
 fi
 
+# Real lima + real CLI, named guests: clone, registry views, scoped verb,
+# delete (fast — no second boot; the Boot/Deploy state machine is covered
+# under the mock by cli-lifecycle, the live start by docs/instances.md).
+if want instances; then
+  if have limactl && [[ -f $HOME/.ferritin-lima-v2/ferritin/lima.yaml ]]; then
+    run instances bash tests/instances.sh
+  else
+    skip instances "need limactl + a ferritin guest to clone"
+  fi
+fi
+
 # Real Blood entry point + HTTP stack with synthetic disks.
 if want native-daemon; then
   if blood_ok && have cc; then
