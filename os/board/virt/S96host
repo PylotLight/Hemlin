@@ -75,3 +75,4 @@ fi
 if [ -x /usr/libexec/ferritin-workloads ] && ! grep -qw ferritin_selftest /proc/cmdline; then
     /usr/libexec/ferritin-workloads || { echo FERRITIN_WORKLOADS_FAILED; exit 1; }
 fi
+echo "S96host: workloads done pid=$$" >>/run/workloads.log
