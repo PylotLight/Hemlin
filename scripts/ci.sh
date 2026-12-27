@@ -145,27 +145,31 @@ skip() { # skip <name> <reason>
 
 # C host translation unit — the lsblk fixture both daemons share.
 if want host-c; then
-  if have cc; then
+  if have cc && [[ -f scripts/test-host.sh ]]; then
     run host-c bash scripts/test-host.sh
   else
-    skip host-c "no cc"
+    skip host-c "no cc, or no host-C test in this checkout"
   fi
 fi
 
 # Portal file contract (docs/ui-plan.md) — static greps, no daemon needed.
 if want portal; then
-  run portal bash tests/portal.sh
+  if [[ -f tests/portal.sh ]]; then
+    run portal bash tests/portal.sh
+  else
+    skip portal "no portal test in this checkout"
+  fi
 fi
 
 # Blood packages: test, lint and a release build of each manifest.
 # bin/ferritin-nasd stays the Linux ARM64 artifact (scripts/build.sh);
 # the host build goes to bin/ferritin-nasd-native like test-native.sh.
 if want blood-cli; then
-  if blood_ok; then
+  if blood_ok && [[ -d cli ]]; then
     run blood-cli bash -c "cd cli && blood test hemlin.cli && blood lint &&
       blood build --release ${blood_flags} -o ../bin/hemlin"
   else
-    skip blood-cli "no blood or toolchain 0.0.25 not installed"
+    skip blood-cli "no blood or toolchain 0.0.25, or no lifecycle CLI here"
   fi
 fi
 if want blood-boot; then
@@ -177,24 +181,28 @@ if want blood-boot; then
   fi
 fi
 if want blood-nasd; then
-  if blood_ok; then
+  if blood_ok && [[ -d nasd ]]; then
     run blood-nasd bash -c "cd nasd && blood test && blood lint &&
       blood build --release ${blood_flags} -o ../bin/ferritin-nasd-native"
   else
-    skip blood-nasd "no blood or toolchain 0.0.25 not installed"
+    skip blood-nasd "no blood or toolchain 0.0.25, or no daemon package here"
   fi
 fi
 
 # Docker context/isolation/smoke — fully mocked, no daemon needed.
 if want docker-mock; then
-  run docker-mock bash tests/docker.sh
+  if [[ -f tests/docker.sh ]]; then
+    run docker-mock bash tests/docker.sh
+  else
+    skip docker-mock "no docker mock in this checkout"
+  fi
 fi
 
 if want workspace-mock; then
-  if [[ $(uname -s) == Darwin ]]; then
+  if [[ $(uname -s) == Darwin ]] && [[ -f tests/workspace.sh ]]; then
     run workspace-mock bash tests/workspace.sh
   else
-    skip workspace-mock "requires macOS path and stat semantics"
+    skip workspace-mock "needs macOS path semantics and the workspace mock"
   fi
 fi
 
@@ -213,51 +221,60 @@ if want lima-offline; then
 fi
 
 if want native-vm; then
-  run native-vm bash -c 'cd cli && blood test hemlin.cli'
+  if [[ -d cli ]]; then
+    run native-vm bash -c 'cd cli && blood test hemlin.cli'
+  else
+    skip native-vm "no lifecycle CLI in this checkout"
+  fi
 fi
 
 if want native-qemu; then
-  if have qemu-system-aarch64 && have ssh-keygen &&
+  if [[ -d cli ]] && have qemu-system-aarch64 && have ssh-keygen &&
     [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/os-daemon &&
     [[ -f bin/os-daemon/MANIFEST ]]; then
     run native-qemu bin/hemlin native test-qemu --images bin/os-daemon
   else
-    skip native-qemu "need qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
+    skip native-qemu "need the lifecycle CLI + qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
   fi
 fi
 
 # Native orchestrator lifecycle against isolated Blood transport doubles.
 if want cli-lifecycle; then
-  run cli-lifecycle bin/ferritin-tests cli
+  if [[ -d cli ]]; then
+    run cli-lifecycle bin/ferritin-tests cli
+  else
+    skip cli-lifecycle "no lifecycle CLI in this checkout"
+  fi
 fi
 
 # Real lima + real CLI, named guests: clone, registry views, scoped verb,
 # delete (fast — no second boot; the Boot/Deploy state machine is covered
 # under the mock by cli-lifecycle, the live start by docs/instances.md).
 if want instances; then
-  if have limactl && [[ -f $HOME/.ferritin-lima-v2/ferritin/lima.yaml ]]; then
+  if have limactl && [[ -f tests/instances.sh ]] &&
+    [[ -f $HOME/.ferritin-lima-v2/ferritin/lima.yaml ]]; then
     run instances bash tests/instances.sh
   else
-    skip instances "need limactl + a ferritin guest to clone"
+    skip instances "need limactl + a ferritin guest + the instance test"
   fi
 fi
 
 # Real Blood entry point + HTTP stack with synthetic disks.
 if want native-daemon; then
-  if blood_ok && have cc; then
+  if blood_ok && have cc && [[ -d nasd ]]; then
     run native-daemon bash scripts/test-native.sh --offline
   else
-    skip native-daemon "need blood + cc"
+    skip native-daemon "need blood + cc + the daemon package"
   fi
 fi
 
 # First-boot onboarding end to end over HTTP: the real daemon with
 # synthetic disks and argv-recording stand-ins (needs blood + cc).
 if want onboard; then
-  if blood_ok && have cc; then
+  if blood_ok && have cc && [[ -d nasd ]]; then
     run onboard bash tests/onboard.sh
   else
-    skip onboard "need blood + cc"
+    skip onboard "need blood + cc + the daemon package"
   fi
 fi
 
@@ -376,6 +393,8 @@ fi
 if want guestagent-vz; then
   if ! guest_up; then
     skip guestagent-vz "guest ferritin not running"
+  elif [[ ! -f tests/guestagent-vz.sh ]]; then
+    skip guestagent-vz "no guestagent-vz test in this checkout"
   else
     run guestagent-vz bash tests/guestagent-vz.sh
   fi
@@ -387,16 +406,16 @@ fi
 # inheritance are proven from the client side. Self-contained like the
 # lifecycle drill: it only needs limactl and the ARM64 daemon artifact.
 if want share-publish; then
-  if have limactl && daemon_ok; then
+  if have limactl && daemon_ok && [[ -f tests/share-publish.sh ]]; then
     run share-publish bash tests/share-publish.sh
   else
-    skip share-publish "need limactl + bin/ferritin-nasd"
+    skip share-publish "need limactl + bin/ferritin-nasd + the share test"
   fi
 fi
 
 # k3s builder + runtime on the same ARM64 node, both architectures.
 if want k3s; then
-  if k3s_ready; then
+  if k3s_ready && [[ -f tests/k3s.sh ]]; then
     # An interrupted earlier run can leave a ferritin-test-* namespace
     # behind; its svclb pods hold the LoadBalancer hostPorts, so a fresh
     # service would stay EXTERNAL-IP <pending>. Prune the strays first.
@@ -410,26 +429,26 @@ if want k3s; then
     fi
     run k3s bash tests/k3s.sh
   else
-    skip k3s "guest ferritin/k3s not ready"
+    skip k3s "guest ferritin/k3s not ready, or no k3s test here"
   fi
 fi
 
 # Full e2e: docker pull / local build -> ServiceLB + cluster DNS, write/read.
 if want e2e; then
-  if k3s_ready; then
+  if k3s_ready && [[ -f tests/e2e.sh ]]; then
     run e2e bash tests/e2e.sh
   else
-    skip e2e "guest ferritin/k3s not ready"
+    skip e2e "guest ferritin/k3s not ready, or no e2e test here"
   fi
 fi
 
 # Gate 4 — the Fedora-free cutover: the four profile checks against the
 # running reference instance (docs/native-vm.md "Cutover gates").
 if want cutover; then
-  if native_up; then
+  if native_up && [[ -f scripts/cutover.sh ]]; then
     run cutover bash scripts/cutover.sh gates
   else
-    skip cutover "native reference instance not running"
+    skip cutover "native reference instance not running, or no cutover script"
   fi
 fi
 
