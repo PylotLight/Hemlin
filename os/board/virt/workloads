@@ -30,10 +30,23 @@ for attempt in $(seq 1 90); do
 done
 docker info >/dev/null
 echo FERRITIN_DOCKER_READY
-k3s server --docker --node-name=ferritin --flannel-iface=eth0 \
-    --disable=traefik --prefer-bundled-bin --kubelet-arg=cgroup-driver=cgroupfs \
-    --write-kubeconfig-mode=0600 >/run/k3s.log 2>&1 &
-echo $! >/run/k3s.pid
+# The warm second boot lost the API seconds after the Ready marker:
+# k3s exited silently and nothing noticed. Supervise it — log every
+# exit status into the k3s log and restart — and shut it down on TERM.
+(
+    trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
+    while :; do
+        k3s server --docker --node-name=ferritin --flannel-iface=eth0 \
+            --disable=traefik --prefer-bundled-bin --kubelet-arg=cgroup-driver=cgroupfs \
+            --write-kubeconfig-mode=0600 >>/run/k3s.log 2>&1 &
+        child=$!
+        echo "$child" >/run/k3s.pid
+        wait "$child"
+        echo "ferritin-workloads: k3s exited with status $?" >>/run/k3s.log
+        sleep 2
+    done
+) &
+echo $! >/run/k3s-supervisor.pid
 for attempt in $(seq 1 180); do
     kill -0 "$(cat /run/k3s.pid)" || { tail /run/k3s.log; exit 1; }
     if k3s kubectl --request-timeout=5s get node ferritin \
