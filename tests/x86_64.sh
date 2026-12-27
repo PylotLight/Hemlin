@@ -5,7 +5,7 @@
 # poweroff (docs/x86_64.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export LIMA_HOME="$HOME/.hemlin-lima-v2"
+export LIMA_HOME="$HOME/.hemlin-lima-hemlin"
 [[ $# == 0 ]] || { echo "usage: bash tests/x86_64.sh" >&2; exit 2; }
 cmp vm/lima.yaml "$LIMA_HOME/hemlin/lima.yaml"
 [[ $(limactl list --format '{{.Status}}' hemlin) == Running ]] || { echo "Hemlin is not running" >&2; exit 1; }
@@ -64,7 +64,7 @@ boot() {
     </dev/null 2>&1 | tr -d '\r' > "$log" || rc=$?
   t1=$(date +%s.%N)
   echo "BOOTTIME $log wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')s rc=$rc"
-  grep -E '^((Hemlin|Hemlin) OS|vd[^ ]* serial=|HEMLIN_)' "$log" || true
+  grep -E '^((Hemlin) OS|vd[^ ]* serial=|HEMLIN_)' "$log" || true
   if (( rc != want )); then
     echo "--- $log: QEMU exited $rc, wanted $want ---" >&2
     tail -30 "$log" >&2
@@ -91,7 +91,7 @@ data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
         -device virtio-blk-pci,drive=b,serial=hemlin-data-b)
 
 check_disks() {
-  grep -Fxq -e "Hemlin OS $expected" -e "Hemlin OS $expected" "$1"
+  grep -Fxq "Hemlin OS $expected" "$1"
   grep -Fxq 'vda serial=hemlin-efi sectors=32768 ro=1' "$1"
   grep -Fxq 'vdb serial=hemlin-data-a sectors=65536 ro=0' "$1"
 }
