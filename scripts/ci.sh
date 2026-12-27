@@ -103,9 +103,9 @@ checked_stage() {
   esac
   case $1 in
     boot-image|guestagent)
-      bin/ferritin boot --check-kernel bin/os || return 1 ;;
+      bin/hemlin boot --check-kernel bin/os || return 1 ;;
     boot-image-daemon|efi|slots|ferritin-in-ferritin)
-      bin/ferritin boot --check-kernel bin/os-daemon || return 1 ;;
+      bin/hemlin boot --check-kernel bin/os-daemon || return 1 ;;
   esac
   shift
   "$@"
@@ -158,7 +158,7 @@ fi
 if want blood-cli; then
   if blood_ok; then
     run blood-cli bash -c "cd cli && blood test && blood lint &&
-      blood build --release ${blood_flags} -o ../bin/ferritin"
+      blood build --release ${blood_flags} -o ../bin/hemlin"
   else
     skip blood-cli "no blood or toolchain 0.0.24 not installed"
   fi
@@ -197,7 +197,7 @@ if want native-qemu; then
   if have qemu-system-aarch64 && have ssh-keygen &&
     [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/os-daemon &&
     [[ -f bin/os-daemon/MANIFEST ]]; then
-    run native-qemu bin/ferritin native test-qemu --images bin/os-daemon
+    run native-qemu bin/hemlin native test-qemu --images bin/os-daemon
   else
     skip native-qemu "need qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
   fi
@@ -242,7 +242,7 @@ fi
 if want boot-seed; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]]; then
-    run boot-seed bin/ferritin boot --seed "$seed"
+    run boot-seed bin/hemlin boot --seed "$seed"
   else
     skip boot-seed "need qemu-system-aarch64 + debugfs + cpio + seed image"
   fi
@@ -251,7 +251,7 @@ fi
 if want boot-seed-daemon; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]] && daemon_ok; then
-    run boot-seed-daemon bin/ferritin boot --seed "$seed" \
+    run boot-seed-daemon bin/hemlin boot --seed "$seed" \
       --daemon bin/ferritin-nasd
   else
     skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/ferritin-nasd"
@@ -260,7 +260,7 @@ fi
 
 if want boot-image; then
   if have qemu-system-aarch64 && images_ok bin/os; then
-    run boot-image bin/ferritin boot --images bin/os
+    run boot-image bin/hemlin boot --images bin/os
   else
     skip boot-image "need qemu-system-aarch64 + bin/os images"
   fi
@@ -268,8 +268,8 @@ fi
 
 boot_daemon() {
   # Boot what ships before overlaying today's binary on a private copy.
-  bin/ferritin boot --images bin/os-daemon --require-blood || return 1
-  bin/ferritin boot --images bin/os-daemon --daemon bin/ferritin-nasd
+  bin/hemlin boot --images bin/os-daemon --require-blood || return 1
+  bin/hemlin boot --images bin/os-daemon --daemon bin/ferritin-nasd
 }
 
 if want boot-image-daemon; then
@@ -285,7 +285,7 @@ fi
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
     have ssh && [[ -f $firmware ]] && images_ok bin/os-daemon; then
-    run efi bin/ferritin efi --images bin/os-daemon --firmware "$firmware"
+    run efi bin/hemlin efi --images bin/os-daemon --firmware "$firmware"
   else
     skip efi "need qemu + EDK II firmware + mke2fs + bin/os-daemon images"
   fi

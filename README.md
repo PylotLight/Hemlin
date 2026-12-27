@@ -68,13 +68,16 @@ synthetic or virtual.
 ```sh
 bash scripts/test-host.sh
 mkdir -p bin
-(cd cli && blood test && blood lint && blood build --release -o ../bin/ferritin)
+(cd cli && blood test && blood lint && blood build --release -o ../bin/hemlin)
 (cd nasd && blood test && blood lint)
 bash scripts/test-native.sh --offline
 bash tests/docker.sh
 bash scripts/ci.sh --strict cli-lifecycle
 bash tests/onboard.sh
 ```
+
+Run `bin/hemlin --help` and `bin/hemlin --version` to check the local CLI.
+Use `bash scripts/vm.sh` for source-checkout Lima lifecycle and SSH.
 
 `tests/onboard.sh` runs the real daemon over HTTP with synthetic
 loop-file disks and argv-recording stand-ins: the full first-boot
@@ -84,7 +87,7 @@ argv arrays the allowlist executed.
 The Docker tests use mocks, including a conflicting context and a failed
 port forward. They never connect to a Docker engine.
 Omit `--offline` from the native shell test to also exercise localhost HTTP.
-To audit a saved API response, pipe it into `bin/ferritin audit`. A successful
+To audit a saved API response, pipe it into `bin/hemlin audit`. A successful
 audit means the report was produced. Every device is blocked for writes.
 The 0.0.24 upgrade note — pins, vendored toolchains, breaking changes and
 the test results — is [docs/blood-0.0.24-upgrade.md](docs/blood-0.0.24-upgrade.md).
@@ -118,8 +121,8 @@ bash scripts/vm.sh efi --images bin/os-daemon
 ```
 
 The wrapper builds the Blood CLI on demand. After the build, you can
-run the same commands directly with `bin/ferritin boot`, `bin/ferritin efi`,
-`bin/ferritin slots` and `bin/ferritin native` from the repository root.
+run the same commands directly with `bin/hemlin boot`, `bin/hemlin efi`,
+`bin/hemlin slots` and `bin/hemlin native` from the repository root.
 See [native VM](docs/native-vm.md) and [A/B updates](docs/updates.md).
 
 The boot test requires qemu-system-aarch64. It attaches only the generated

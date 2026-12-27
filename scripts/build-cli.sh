@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 for input in cli/*.blood cli/package.lock; do
-  if [[ ! -x bin/ferritin || $input -nt bin/ferritin ]]; then
+  if [[ ! -x bin/hemlin || $input -nt bin/hemlin ]]; then
     mkdir -p bin
-    (cd cli && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin) >&2
+    (cd cli && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/hemlin) >&2
     break
   fi
 done
