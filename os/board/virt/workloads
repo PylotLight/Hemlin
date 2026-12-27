@@ -7,6 +7,11 @@ mkdir -p /run/etc-upper /run/etc-work
 mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
 mount --make-rshared /
 mkdir -p /var/lib/kubelet /var/lib/rancher/k3s /etc/rancher/k3s
+# The node password must survive the temporary /etc overlay. Otherwise
+# the existing node secret can reject this same machine after a reboot.
+mkdir -p /var/lib/rancher/node /etc/rancher/node
+chmod 700 /var/lib/rancher/node
+mount -o bind /var/lib/rancher/node /etc/rancher/node
 if [ ! -s /var/lib/machine-id ]; then
     tr -d '-' </proc/sys/kernel/random/uuid >/var/lib/machine-id
 fi

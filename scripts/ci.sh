@@ -177,6 +177,24 @@ if want lima-offline; then
   run lima-offline bash tests/lima-offline.sh
 fi
 
+if want native-vm; then
+  if have uv; then
+    run native-vm "${py[@]}" tests/test_native.py
+  else
+    skip native-vm "need uv"
+  fi
+fi
+
+if want native-qemu; then
+  if have uv && have qemu-system-aarch64 && have ssh-keygen &&
+    [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/os-daemon &&
+    [[ -f bin/os-daemon/MANIFEST ]]; then
+    run native-qemu "${py[@]}" scripts/native.py test-qemu --images bin/os-daemon
+  else
+    skip native-qemu "need uv + qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
+  fi
+fi
+
 # Native orchestrator lifecycle against a mock limactl (needs blood + cc).
 if want cli-lifecycle; then
   if blood_ok && have cc; then
