@@ -8,8 +8,10 @@ the VM integration and compile the custom OS on Apple Silicon.
 There is no production installer or storage write API.
 
 Start with the [milestone status](docs/status.md), the
-[fleet architecture and evidence](docs/ferritin-fleet.md)
-and [bare-metal safety gates](docs/nas.md).
+[fleet architecture and evidence](docs/ferritin-fleet.md),
+the [bare-metal safety gates](docs/nas.md) and the
+[OS core map](docs/os-core.md) — three deployment targets (NAS,
+embedded, minimal base) on one tree class.
 
 Earlier design research
 [Ferritin report](docs/ferritin-report.md) ·
@@ -28,7 +30,8 @@ cli/                native Blood lifecycle and offline inventory audit
 nasd/main.blood     Blood entry point for the daemon and --inventory
 nasd/ferritin_host.c  C host half: HTTP, argv-allowlist verbs, jobs,
                     users/disks/shares writers and the state file
-os/                 Buildroot external tree for the ARM64 virt target
+os/                 Buildroot external trees: ARM64 virt + x86-64 NAS
+                    (docs/os-core.md maps the three targets)
 vm/                 Lima reference guest and systemd service
 scripts/            build, deployment and runtime adapters
 tests/onboard.sh    scripted first boot over HTTP with synthetic disks
@@ -45,9 +48,9 @@ and accepts no arbitrary VM names or command lines.
 
 ## Local validation
 
-Tested on Apple Silicon with Blood 0.0.23 and Clang. The package
-manifests pin `toolchain: "0.0.23"`, so run `blood toolchain install
-0.0.23` once per machine; every `blood` verb then dispatches to it.
+Tested on Apple Silicon with Blood 0.0.24 and Clang. The package
+manifests pin `toolchain: "0.0.24"`, so run `blood toolchain install
+0.0.24` once per machine. Each package then dispatches to that compiler.
 The first command only needs a C compiler. All disks here are
 synthetic or virtual.
 
@@ -72,8 +75,8 @@ port forward. They never connect to a Docker engine.
 Omit `--offline` from the native shell test to also exercise localhost HTTP.
 To audit a saved API response, pipe it into `bin/ferritin audit`. A successful
 audit means the report was produced. Every device is blocked for writes.
-The 0.0.23 upgrade note — pins, vendored toolchains, breaking changes and
-the full test matrix — is [docs/blood-0.0.23-upgrade.md](docs/blood-0.0.23-upgrade.md).
+The 0.0.24 upgrade note — pins, vendored toolchains, breaking changes and
+the test results — is [docs/blood-0.0.24-upgrade.md](docs/blood-0.0.24-upgrade.md).
 
 ## Build Ferritin OS
 
@@ -127,12 +130,17 @@ uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Perso
 
 The x86-64 experiment is independent of all of the above. It builds a second
 Buildroot tree in the same guest and boots it under QEMU TCG, with no host
-artifacts, no KVM and no shared folders. See [docs/x86_64.md](docs/x86_64.md).
+artifacts, no KVM and no shared folders. See [docs/x86_64.md](docs/x86_64.md)
+and the [OS core map](docs/os-core.md) — the same artifact is the minimal
+base the VM layer serves, and the tree carries the NAS storage path
+(partitioning, ext2, persistence token) itself.
 
 ```sh
 bash scripts/x86_64.sh deps  # once per guest
 bash scripts/x86_64.sh       # build and boot
 bash tests/x86_64.sh         # re-run the nested init check
+bash scripts/x86_64.sh iso   # artifacts + deploy manifest (the minimal base)
+bash scripts/minimal.sh vm   # boot the artifact on top of ferritin-vm
 ```
 
 The same ARM64 image also boots inside the Fedora guest, which qualifies it
@@ -148,7 +156,7 @@ bash tests/ferritin-in-ferritin.sh
 ## Optional Docker builder
 
 The alternate container build needs a Docker engine with project and
-compiler path mounts and the vendored Blood 0.0.23 toolchain under
+compiler path mounts and the vendored Blood 0.0.24 toolchain under
 `~/repos/Personal/bloodos/vendor`. Set BLOOD_DIR for another installation.
 The x86-64 directory has the suffix `-x86_64`. The initial builder image
 build requires network access unless cached. Compilation runs offline.
@@ -164,7 +172,7 @@ PLATFORM=linux/amd64 ./scripts/build.sh  # bin/ferritin-nasd-amd64
 ## Mac VM experiment
 
 On Apple Silicon, install Lima 2.3.2 or later, Docker CLI with Buildx,
-Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.23
+Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.24
 directory if needed. The wrapper builds the native Blood CLI on demand.
 No pre-existing Docker engine is required. First boot downloads the pinned
 Fedora Cloud 45 ARM64 disk and installs Moby and build tools in the guest.
