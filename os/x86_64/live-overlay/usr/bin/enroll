@@ -28,7 +28,12 @@ add_line() {
     esac
 }
 if [ "$#" -gt 0 ]; then
-    for line in "$@"; do add_line "$line"; done
+    case "$1" in
+        # A single key typed unquoted arrives shell-split into words;
+        # join it back into the one authorized_keys line.
+        ssh-*|ecdsa-*|sk-*) add_line "$*" ;;
+        *) for line in "$@"; do add_line "$line"; done ;;
+    esac
 else
     while IFS= read -r line; do add_line "$line"; done
 fi
