@@ -1,12 +1,20 @@
 # Ferritin
 
+> **Rebrand incoming — Hemlin.** The family is becoming **Hemlin**
+> (Hemlin OS / Hemlin VM, CLI + formula `hemlin`, repos
+> PylotLight/hemlin{,-os,-vm}) — [docs/hemlin-rename.md](docs/hemlin-rename.md)
+> is the naming authority; the source-level rename (N1) lands after the
+> cutover. Until then the tree says ferritin.
+
 **Ferritin OS** is a custom Linux appliance under development. Our
 [Buildroot tree](os/) selects the kernel, toolchain, filesystem and startup
 checks. The [Blood](https://github.com/anomalyco/blood) controller manages
 the Mac VM and audits storage. [Native ferritin-vm](docs/native-vm.md)
-boots ferritin-os directly on Apple Silicon. The existing Fedora guest
-still hosts workloads while the native runtime is being qualified.
-There is no production installer or storage write API.
+boots ferritin-os directly on Apple Silicon. The native runtime is
+**qualified** — the two-boot and persistent-instance gates are green
+(2026-12-27); the Fedora-free cutover is executing, and the Fedora guest
+still hosts workloads until it completes. There is no production
+installer or storage write API.
 
 Start with the [milestone status](docs/status.md), the
 [fleet architecture and evidence](docs/ferritin-fleet.md),

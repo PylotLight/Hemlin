@@ -5,12 +5,17 @@
 # busybox switch_root refuses to run as anything but PID 1 — so the
 # copytoram switch lives here, in the process the kernel started:
 # mount the pseudo filesystems, run rcS (S41live DHCP, S98storage,
-# S99live's ISO lookup + squashfs mount + LIVE_OK marker), hand the
-# pseudo filesystems to the new root (an overmount of / with live
-# submounts fails MS_MOVE with EPERM, and the new root needs /dev and
-# a writable /var, /tmp, /run on its read-only squashfs), and switch
-# root as PID 1. With no squashfs root found, stay here with a shell
-# on the console — a usable trial fallback, not a dead end.
+# S99live's ISO lookup + squashfs mount + LIVE_OK marker), and switch
+# root as PID 1.
+#
+# /newroot must carry NO submounts at the switch: MS_MOVE fails with
+# EPERM on a mount tree with children. Everything the new root needs
+# beyond the squashfs itself (devtmpfs, /proc, /sys, tmpfs /var /tmp
+# /run, a writable /etc overlay for dropbear's host keys) is mounted
+# from inside by S05live, once the switch has landed.
+#
+# With no squashfs root found, stay here with a shell on the console —
+# a usable trial fallback, not a dead end.
 mkdir -p /proc /sys /dev /newroot
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sys /sys 2>/dev/null
@@ -19,17 +24,6 @@ mount -t devtmpfs dev /dev 2>/dev/null || mdev -s 2>/dev/null
 /etc/init.d/rcS
 
 if grep -q squashfs /proc/mounts; then
-    echo "DBG mounts: $(cat /proc/mounts | tr '\n' ';')"
-    echo "DBG /newroot: $(ls /newroot 2>&1 | tr '\n' ' ')"
-    echo "DBG /newroot/etc: $(ls /newroot/etc 2>&1 | head -c 80)"
-    mkdir -p /newroot/var /newroot/tmp /newroot/run /newroot/etc/dropbear
-    mount -t tmpfs tmp /newroot/var
-    mount -t tmpfs tmp /newroot/tmp
-    mount -t tmpfs tmp /newroot/run
-    mount -t tmpfs tmp /newroot/etc/dropbear
-    mount --move /proc /newroot/proc 2>/dev/null || mount -t proc proc /newroot/proc
-    mount --move /sys /newroot/sys 2>/dev/null || mount -t sysfs sys /newroot/sys
-    mount --move /dev /newroot/dev 2>/dev/null || mount -t devtmpfs dev /newroot/dev
     exec switch_root /newroot /sbin/init
 fi
 
