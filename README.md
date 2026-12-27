@@ -3,8 +3,9 @@
 **Ferritin OS** is a custom Linux appliance under development. Our
 [Buildroot tree](os/) selects the kernel, toolchain, filesystem and startup
 checks. The [Blood](https://github.com/anomalyco/blood) controller manages
-the Mac VM and audits storage. A separate Fedora build guest lets us test
-the VM integration and compile the custom OS on Apple Silicon.
+the Mac VM and audits storage. [Native ferritin-vm](docs/native-vm.md)
+boots ferritin-os directly on Apple Silicon. The existing Fedora guest
+still hosts workloads while the native runtime is being qualified.
 There is no production installer or storage write API.
 
 Start with the [milestone status](docs/status.md), the
