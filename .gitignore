@@ -1,4 +1,7 @@
 bin/
+# The live overlay's usr/bin is source, not a build output dir.
+!os/x86_64/live-overlay/usr/bin/
+!os/x86_64/live-overlay/usr/bin/enroll
 *.o
 .blood/
 __pycache__/

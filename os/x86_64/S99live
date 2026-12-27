@@ -40,8 +40,19 @@ for d in /sys/block/*; do
     c="/dev/${d##*/}"
     case "$c" in /dev/loop*) continue ;; esac
     [ -b "$c" ] || continue
-    mount -r -t iso9660 "$c" "$mnt" 2>/dev/null || continue
+    # The squashfs rides the ISO9660 volume (ide-cd path) or the vfat
+    # ESP partition (single-stick path) — try both per device; a failed
+    # whole-device mount just falls through to the next shape.
+    fstype=""
+    if mount -r -t iso9660 "$c" "$mnt" 2>/dev/null; then
+        fstype=iso9660
+    elif mount -r -t vfat "$c" "$mnt" 2>/dev/null; then
+        fstype=vfat
+    else
+        continue
+    fi
     [ -e "$mnt/rootfs.squashfs" ] || { umount "$mnt"; continue; }
+    echo "S99live: rootfs.squashfs from $c ($fstype)"
     # BusyBox losetup: -f prints the free device, then associate.
     dev=$(losetup -f)
     [ -n "$dev" ] || { echo "S99live: no free loop device" >&2; exit 1; }
@@ -53,5 +64,5 @@ for d in /sys/block/*; do
     # switch_root refuses any pid but 1, and rcS is never pid 1.
     exit 0
 done
-echo "S99live: no ISO9660 volume with rootfs.squashfs" >&2
+echo "S99live: no ISO9660 or VFAT volume with rootfs.squashfs" >&2
 exit 1

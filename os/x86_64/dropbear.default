@@ -1,0 +1,4 @@
+# Key-only SSH for the live environment (docs/nas-hardware-install.md
+# §7): password logins disabled (-s); authorized keys are the shared
+# file enroll(1) appends to on the tmpfs /var/lib, per boot.
+DROPBEAR_ARGS="-s -D /var/lib/dropbear/keys"

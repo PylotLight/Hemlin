@@ -1,0 +1,37 @@
+#!/bin/sh
+# enroll — add an operator SSH public key to the live session
+# (docs/nas-hardware-install.md §7.1). Dropbear runs key-only with
+# DROPBEAR_ARGS="-s -D /var/lib/dropbear/keys" (etc/default/dropbear),
+# so the shared authorized_keys file there is the only credential.
+# /var/lib is tmpfs in the live root: keys last for this boot only and
+# never enter the published image.
+#
+# Usage: enroll [KEY ...]
+# With no arguments, read key lines from stdin (paste at the tty1
+# console, end with EOF). Blank lines are skipped; lines that do not
+# look like a public key are refused individually.
+set -eu
+dir=/var/lib/dropbear/keys
+file="$dir/authorized_keys"
+mkdir -p "$dir"
+chmod 700 "$dir"
+touch "$file"
+added=0
+add_line() {
+    case "$1" in
+        ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*|sk-ssh-ed25519@openssh.com\ *|sk-ecdsa-sha2-nistp256@openssh.com\ *)
+            printf '%s\n' "$1" >> "$file"
+            added=$((added + 1))
+            ;;
+        "") ;;
+        *) echo "enroll: skipped — not a public key line" >&2 ;;
+    esac
+}
+if [ "$#" -gt 0 ]; then
+    for line in "$@"; do add_line "$line"; done
+else
+    while IFS= read -r line; do add_line "$line"; done
+fi
+chmod 600 "$file"
+echo "enroll: $added key(s) in $file"
+[ "$added" -gt 0 ]

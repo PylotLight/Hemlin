@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # The live-environment artifacts (docs/nas-hardware-install.md §7):
 #
-#   ferritin-x86_64-live.iso  El Torito ISO9660 — the hardware artifact:
-#                             the kernel EFI stub with its embedded
-#                             initramfs at EFI/BOOT/BOOTX64.EFI, plus
-#                             rootfs.squashfs beside it for S99live's
-#                             copytoram switch_root.
-#   ferritin-x86_64-live.img FAT raw image with the same payload — the
-#                             guest OVMF has no ISO9660 driver (mkiso.sh
-#                             keeps the finding), so liveboot.sh boots
-#                             this and attaches the .iso as a data volume.
+#   ferritin-x86_64-live.iso  ONE hybrid ISO, EFI-only catalog:
+#                             an El Torito EFI (0xEF) entry fed by
+#                             esp-boot.img (32 MiB FAT32, kernel only,
+#                             in the ISO tree) for the optical path, and
+#                             MBR + esp-stick.img (48 MiB FAT32, kernel
+#                             AND rootfs.squashfs, appended as partition
+#                             2 type 0xEF at offset 16) for the USB-stick
+#                             path. rootfs.squashfs also stays on the
+#                             outer ISO9660 volume for the ide-cd path.
+#                             Budget ≈ 32 + 48 + 9.9 MiB ≤ 96 MiB.
+#                             (Two ESP images, not one shared: xorriso
+#                             resolves -e inside the tree but
+#                             -append_partition on the local filesystem,
+#                             so one ESP would be stored twice.)
+#   ferritin-x86_64-live.img FAT raw image with kernel + rootfs.squashfs
+#                             — the diagnostic companion: it boots alone
+#                             (S99live's vfat discovery stages from it)
+#                             and is what liveboot.sh boots with the
+#                             .iso attached as a data volume.
 #
 # Budgets: 96 MiB for the ISO, 128 MiB for the FAT image (FAT32 shape).
 # Run inside the x86-64 work directory — the `live` verb of
@@ -17,24 +27,43 @@
 set -euo pipefail
 test -s out-live/images/bzImage
 test -s out-live/images/rootfs.squashfs
+command -v xorriso >/dev/null 2>&1 || {
+  echo "xorriso missing — refusing to publish a stale or partial .iso (run scripts/x86_64.sh deps)" >&2
+  exit 1
+}
 root=$(mktemp -d "$PWD/isolive.XXXXXXXX")
-trap 'rm -rf -- "$root"' EXIT
+stick=$(mktemp "$PWD/esp-stick.XXXXXXXX.img")
+trap 'rm -rf -- "$root"; rm -f -- "$stick"' EXIT
 mkdir -p "$root/EFI/BOOT"
 cp out-live/images/bzImage "$root/EFI/BOOT/BOOTX64.EFI"
 cp out-live/images/rootfs.squashfs "$root/rootfs.squashfs"
 
-if command -v xorriso >/dev/null 2>&1; then
-  xorriso -as mkisofs -quiet -o out-live/images/ferritin-x86_64-live.iso \
-    -V FERRITINL -b EFI/BOOT/BOOTX64.EFI -no-emul-boot -c boot.cat "$root"
-else
-  echo "xorriso missing — skipping the live .iso (run scripts/x86_64.sh deps)" >&2
-fi
+# esp-boot.img: the El Torito EFI boot image (kernel only), in-tree.
+truncate -s 32M "$root/esp-boot.img"
+mkfs.fat -F 32 "$root/esp-boot.img"
+mmd -i "$root/esp-boot.img" ::/EFI ::/EFI/BOOT
+mcopy -i "$root/esp-boot.img" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+
+# esp-stick.img: the appended ESP partition (kernel + squashfs), a
+# local file outside the tree — S99live's vfat discovery stages the
+# live session from this same ESP it booted from.
+truncate -s 48M "$stick"
+mkfs.fat -F 32 "$stick"
+mmd -i "$stick" ::/EFI ::/EFI/BOOT
+mcopy -i "$stick" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$stick" "$root/rootfs.squashfs" ::/rootfs.squashfs
+
+xorriso -as mkisofs -quiet -o out-live/images/ferritin-x86_64-live.iso \
+  -V FERRITINL -c boot.cat -e esp-boot.img -no-emul-boot \
+  -append_partition 2 0xef "$stick" -partition_offset 16 "$root"
 
 truncate -s 128M out-live/images/ferritin-x86_64-live.img
 mkfs.fat -F 32 out-live/images/ferritin-x86_64-live.img
 mmd -i out-live/images/ferritin-x86_64-live.img ::/EFI ::/EFI/BOOT
 mcopy -i out-live/images/ferritin-x86_64-live.img "$root/EFI/BOOT/BOOTX64.EFI" \
   ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i out-live/images/ferritin-x86_64-live.img "$root/rootfs.squashfs" \
+  ::/rootfs.squashfs
 
 for image in out-live/images/ferritin-x86_64-live.iso out-live/images/ferritin-x86_64-live.img; do
   [[ -e $image ]] || continue

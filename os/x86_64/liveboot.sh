@@ -23,5 +23,5 @@ awk '
   staged && /^Starting dropbear sshd: OK$/ { ssh = 1 }
   ssh && /^FERRITIN_X86_64_LIVE_OK$/ { root = 1 }
   root && /^hemlin login:/ { ready = 1 }
-  END { exit !ready }
+  END { exit !(ready && ssh) }
 ' liveboot.log
