@@ -55,8 +55,10 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 scripts/lib-guest.sh |
 if [[ "${1:-all}" == iso || "${1:-all}" == live ]]; then
   mkdir -p bin
   if [[ "${1:-all}" == live ]]; then
-    ferritin_guest bash -ec 'cd "$HOME/ferritin-x86_64" && tar -cf - out-live/images/ferritin-x86_64-live.iso out-live/images/ferritin-x86_64-live.img' |
-      tar -xf - -C bin --strip-components=3 out-live/images/ferritin-x86_64-live.iso out-live/images/ferritin-x86_64-live.img
+    # Bare member names: macOS bsdtar extracts nothing through
+    # --strip-components, so the guest tars from the images dir.
+    ferritin_guest bash -ec 'cd "$HOME/ferritin-x86_64/out-live/images" && tar -cf - ferritin-x86_64-live.iso ferritin-x86_64-live.img' |
+      tar -xf - -C bin
   else
     ferritin_guest bash -ec 'cd "$HOME/ferritin-x86_64" && tar -cf - out/images/ferritin-x86_64.img out/images/ferritin-x86_64.iso' |
       tar -xf - -C bin --strip-components=2 out/images/ferritin-x86_64.img out/images/ferritin-x86_64.iso

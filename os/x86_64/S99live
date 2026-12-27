@@ -45,7 +45,9 @@ for d in /sys/block/*; do
     mount -t squashfs -o ro "$dev" /newroot
     echo FERRITIN_X86_64_LIVE_OK
     umount "$mnt" 2>/dev/null || true
-    exec switch_root /newroot /sbin/init
+    # The switch_root happens in /init (live-overlay/init): busybox
+    # switch_root refuses any pid but 1, and rcS is never pid 1.
+    exit 0
 done
 echo "S99live: no ISO9660 volume with rootfs.squashfs" >&2
 exit 1

@@ -9,3 +9,4 @@ CONFIG_MKFS_EXT2=y
 # the minimal artifact — the one-shot check never calls them.
 CONFIG_LOSETUP=y
 CONFIG_SWITCH_ROOT=y
+CONFIG_CTTYHACK=y
