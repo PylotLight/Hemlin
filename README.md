@@ -12,6 +12,12 @@ host bridges remain their foundations.
 
 ## What this repo owns
 
+The 0.3.0 candidate builds the ARM runtime with
+`bash scripts/build-runtime.sh` on an ARM64 Linux builder. Run
+`bash scripts/build-runtime.sh --check` to resolve the inputs offline.
+The [native restore fixture](docs/nas.md) exercises startup scripts.
+Release qualification requires both boots of the final built image.
+
 | Path | Role |
 |---|---|
 | `os/` | Buildroot external trees: ARM64 virt and x86_64 (minimal-base + live-environment profiles), kernel pins, init/identity. |
