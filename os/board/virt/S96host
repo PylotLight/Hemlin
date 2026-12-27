@@ -1,0 +1,73 @@
+#!/bin/sh
+# Long-running ferritin-os host. Only enabled by our direct boot loader.
+set -eu
+grep -qw ferritin_host /proc/cmdline || exit 0
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+if [ "$1" = stop ]; then
+    for service in k3s dockerd ferritin-nasd; do
+        if [ -s "/run/$service.pid" ]; then
+            start-stop-daemon -K -p "/run/$service.pid" -x "/usr/bin/$service" || :
+        fi
+    done
+    sync
+    exit 0
+fi
+[ "$1" = start ] || exit 0
+umask 077
+mkdir -p /run/state
+mount -t ext4 -o nodev,nosuid /dev/vdb /run/state
+cd /run/state
+grep -qx ferritin-host-v1 format
+grep -q '^ssh-ed25519 ' client.pub
+chmod 700 .
+mkdir -p lib /run/probe/.ssh
+chmod 755 lib
+mount -o bind lib /var/lib
+mkdir -p /var/lib/ferritin
+chown nobody:nobody /var/lib/ferritin
+cp client.pub /run/probe/.ssh/authorized_keys
+chown -R probe:probe /run/probe
+if [ ! -f hostkey ]; then
+    dropbearkey -t ed25519 -f hostkey >/dev/null
+fi
+ip link set lo up
+ip link set eth0 up
+udhcpc -i eth0 -n -t 8 -T 2 -p /run/udhcpc.pid
+ip=$(ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}')
+test -n "$ip"
+dropbear -E -s -w -k -r /run/state/hostkey -p "$ip:22"
+cd /
+start-stop-daemon -S -b -m -p /run/ferritin-nasd.pid -c nobody \
+    -x /usr/bin/ferritin-nasd
+for attempt in $(seq 1 20); do
+    if wget -qO- http://127.0.0.1:8199/api/health | grep -q '"name":"ferritin"'; then
+        break
+    fi
+    sleep 1
+done
+wget -qO- http://127.0.0.1:8199/api/health | grep -q '"name":"ferritin"'
+wget -qO- http://127.0.0.1:8199/ | grep -qi ferritin
+dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "FERRITIN_HOSTKEY", $1, $2}'
+echo "FERRITIN_HOST_READY $ip"
+if grep -qw ferritin_selftest /proc/cmdline; then
+    if [ -f /run/state/boot-proof ]; then
+        grep -qx ferritin-host-v1 /run/state/boot-proof
+        echo FERRITIN_STATE_VERIFIED
+    else
+        echo ferritin-host-v1 > /run/state/boot-proof
+        echo FERRITIN_STATE_WRITTEN
+    fi
+    sync
+fi
+# Only the host console accepts the shutdown command. No network shell as root.
+(
+    while read -r command; do
+        if [ "$command" = poweroff ]; then
+            poweroff
+            break
+        fi
+    done
+) </dev/hvc0 &
+if [ -x /usr/libexec/ferritin-workloads ] && ! grep -qw ferritin_selftest /proc/cmdline; then
+    /usr/libexec/ferritin-workloads || { echo FERRITIN_WORKLOADS_FAILED; exit 1; }
+fi

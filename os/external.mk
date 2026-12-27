@@ -23,6 +23,20 @@ endef
 endif
 TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_NASD
 
+# The runtime has its own build directory. Start Docker only after the
+# persistent disk, writable configuration and cgroup hierarchy are ready.
+ifneq ($(strip $(FERRITIN_K3S)),)
+define FERRITIN_INSTALL_RUNTIME
+	$(RM) $(TARGET_DIR)/etc/init.d/S60dockerd
+	$(INSTALL) -D -m 0755 "$(FERRITIN_K3S)" $(TARGET_DIR)/usr/bin/k3s
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S96host \
+		$(TARGET_DIR)/etc/init.d/S96host
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/workloads \
+		$(TARGET_DIR)/usr/libexec/ferritin-workloads
+endef
+TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_RUNTIME
+endif
+
 # The virtual appliance has no writable persistent seed store. Never use
 # an image-wide seed or attempt to write to the read-only root.
 define FERRITIN_INSTALL_SEEDRNG
