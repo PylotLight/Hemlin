@@ -1,4 +1,4 @@
-namespace ferritin.nasd
+namespace hemlin.nasd
 
 // Early boot has sysfs but no udev database or util-linux. Keep this
 // evidence separate from full inventory. It cannot establish disk ownership.

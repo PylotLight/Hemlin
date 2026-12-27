@@ -274,7 +274,7 @@ Reads:
 
 | Route | Returns |
 |---|---|
-| `GET /api/health` | name/version/ok |
+| `GET /api/health` | name/version/ok. New daemons report `hemlin`. Legacy guests report `ferritin`. |
 | `GET /api/inventory` | `lsblk -P` parsed to JSON (name/size/type/mountpoint/tran/model/parent/read_only) |
 | `GET /api/system` | meminfo, uptime, load, kernel, hostname |
 | `GET /api/jobs` | job ring |

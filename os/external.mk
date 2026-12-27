@@ -1,6 +1,7 @@
 # BusyBox init runs the check last. Do not need executable mode in the checkout.
 define FERRITIN_INSTALL_VIRT
 	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S99ferritin)
+	$(RM) $(TARGET_DIR)/usr/bin/ferritin-nasd $(TARGET_DIR)/usr/share/ferritin/web/index.html
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S98qualify \
 		$(TARGET_DIR)/etc/init.d/S98qualify
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S99hemlin \
@@ -12,13 +13,13 @@ TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_VIRT
 ifneq ($(strip $(FERRITIN_NASD)),)
 define FERRITIN_INSTALL_NASD
 	LC_ALL=C $(TARGET_READELF) -h "$(FERRITIN_NASD)" | grep -Eq 'Machine: +AArch64'
-	$(INSTALL) -D -m 0755 "$(FERRITIN_NASD)" $(TARGET_DIR)/usr/bin/ferritin-nasd
+	$(INSTALL) -D -m 0755 "$(FERRITIN_NASD)" $(TARGET_DIR)/usr/bin/hemlin-nasd
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_FERRITIN_PATH)/../web/index.html \
-		$(TARGET_DIR)/usr/share/ferritin/web/index.html
+		$(TARGET_DIR)/usr/share/hemlin/web/index.html
 endef
 else
 define FERRITIN_INSTALL_NASD
-	$(RM) $(TARGET_DIR)/usr/bin/ferritin-nasd $(TARGET_DIR)/usr/share/ferritin/web/index.html
+	$(RM) $(TARGET_DIR)/usr/bin/hemlin-nasd $(TARGET_DIR)/usr/share/hemlin/web/index.html
 endef
 endif
 TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_NASD

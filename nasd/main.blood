@@ -1,8 +1,8 @@
-/// Ferritin NAS daemon — Blood control plane (Blood 0.0.24).
+/// Hemlin NAS daemon — Blood control plane (Blood 0.0.24).
 /// Blood selects the execution mode. The host owns collection and HTTP.
-namespace ferritin.nasd
+namespace hemlin.nasd
 
-pub extern service FerritinHost {
+pub extern service HemlinHost {
     fn inventory() -> u8 = "frt_srv_inventory"
     fn start(port: i32) -> u64 = "frt_srv_start"
     fn tick(handle: u64) -> u32 = "frt_srv_tick"
@@ -10,21 +10,21 @@ pub extern service FerritinHost {
 }
 
 pub fn main() -> u8 {
-    provide { ferritin.nasd.FerritinHost, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
+    provide { hemlin.nasd.HemlinHost, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "--sysfs" { return sysfs_report() }
         if args.len() == 1 && args[0] == "--inventory" {
-            return FerritinHost.inventory()
+            return HemlinHost.inventory()
         }
         if args.len() != 0 { return 2u8 }
-        let handle = FerritinHost.start(8199)
+        let handle = HemlinHost.start(8199)
         if handle == 0u64 { return 1u8 }
         while true {
-            if FerritinHost.tick(handle) == 0u32 {
+            if HemlinHost.tick(handle) == 0u32 {
                 break
             }
         }
-        FerritinHost.stop(handle)
+        HemlinHost.stop(handle)
         0u8
     }
 }

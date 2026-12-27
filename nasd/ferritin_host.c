@@ -1,5 +1,5 @@
 /*
- * ferritin_host.c — unprivileged Ferritin NAS host layer.
+ * ferritin_host.c — unprivileged Hemlin NAS host layer.
  *
  * PoC shape: one process, two halves. This C file is the host service the
  * Blood control plane (nasd/main.blood) calls through frt_srv_*; it owns
@@ -763,7 +763,7 @@ static void job_reply(Resp *r, Job *j) {
 /* ------------------------------------------------------------------ */
 
 static void route_health(Resp *r) {
-    jb_add(&r->body, "{\"ok\":true,\"name\":\"ferritin\",\"version\":\"%s\"}",
+    jb_add(&r->body, "{\"ok\":true,\"name\":\"hemlin\",\"version\":\"%s\"}",
            FRT_VERSION);
 }
 
@@ -1892,12 +1892,10 @@ static bool STOPPED = false;
 static char *WEB_HTML = NULL;
 
 static char *web_load(void) {
-    const char *cands[3];
-    const char *env = getenv("FERRITIN_WEB");
-    cands[0] = env;
-    cands[1] = "web/index.html";
-    cands[2] = "/usr/share/ferritin/web/index.html";
-    for (int i = 0; i < 3; i++) {
+    const char *cands[] = {getenv("FERRITIN_WEB"), "web/index.html",
+                           "/usr/share/hemlin/web/index.html",
+                           "/usr/share/ferritin/web/index.html"};
+    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
         if (!cands[i]) continue;
         FILE *f = fopen(cands[i], "rb");
         if (!f) continue;

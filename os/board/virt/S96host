@@ -1,14 +1,17 @@
 #!/bin/sh
-# Long-running ferritin-os host. Only enabled by our direct boot loader.
+# Long-running Hemlin OS host. Only enabled by our direct boot loader.
 set -eu
 grep -qw ferritin_host /proc/cmdline || exit 0
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+nasd=hemlin-nasd
+# The CLI can inject this script into an earlier image.
+[ -x "/usr/bin/$nasd" ] || nasd=ferritin-nasd
 if [ "$1" = stop ]; then
     # The k3s supervisor owns the server: TERM it and it stops k3s.
     if [ -s /run/k3s-supervisor.pid ]; then
         start-stop-daemon -K -p /run/k3s-supervisor.pid || :
     fi
-    for service in dockerd ferritin-nasd; do
+    for service in dockerd "$nasd"; do
         if [ -s "/run/$service.pid" ]; then
             start-stop-daemon -K -p "/run/$service.pid" -x "/usr/bin/$service" || :
         fi
@@ -41,15 +44,15 @@ ip=$(ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}
 test -n "$ip"
 dropbear -E -s -w -k -r /run/state/hostkey -p "$ip:22"
 cd /
-start-stop-daemon -S -b -m -p /run/ferritin-nasd.pid -c nobody \
-    -x /usr/bin/ferritin-nasd
+start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
+    -x "/usr/bin/$nasd"
 for attempt in $(seq 1 20); do
-    if wget -qO- http://127.0.0.1:8199/api/health | grep -q '"name":"ferritin"'; then
+    if wget -qO- http://127.0.0.1:8199/api/health | grep -Eq '"name":"(hemlin|ferritin)"'; then
         break
     fi
     sleep 1
 done
-wget -qO- http://127.0.0.1:8199/api/health | grep -q '"name":"ferritin"'
+wget -qO- http://127.0.0.1:8199/api/health | grep -Eq '"name":"(hemlin|ferritin)"'
 wget -qO- http://127.0.0.1:8199/ | grep -Eq '<title>(Hemlin|Ferritin) — Blood NAS</title>'
 dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "FERRITIN_HOSTKEY", $1, $2}'
 echo "FERRITIN_HOST_READY $ip"

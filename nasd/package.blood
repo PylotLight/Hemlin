@@ -1,14 +1,14 @@
-/// Ferritin NAS daemon package (Blood 0.0.24).
+/// Hemlin NAS daemon package (Blood 0.0.24).
 /// Mirrors wallfish/native/server/package.blood: one C host translation
 /// unit behind the frt_srv_* FFI boundary. No TLS in the PoC — the host
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
-    name: "ferritin.nasd"
+    name: "hemlin.nasd"
     // Pin the whole checkout to Blood 0.0.24 (docs/blood-0.0.24-upgrade.md).
     // Dispatch needs `blood toolchain install 0.0.24` once per machine.
     toolchain: "0.0.24"
     caps: [.Env, .Fs, .Stdio]
-    entry: "ferritin.nasd.main"
+    entry: "hemlin.nasd.main"
     ffi: .Some { value: Ffi {
         symbols: ["frt_srv_*"]
         common: Link {
@@ -19,6 +19,6 @@ Package {
         }
     } }
     batches: [
-        Batch { name: "ferritin.nasd", marks: [.Leaf], include: ["main.blood", "sysfs.blood"] }
+        Batch { name: "hemlin.nasd", marks: [.Leaf], include: ["main.blood", "sysfs.blood"] }
     ]
 }

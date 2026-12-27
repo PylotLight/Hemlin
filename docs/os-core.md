@@ -27,6 +27,9 @@ both artifacts, `mkiso.sh` enforces the 16/8 MiB budgets, and
   overlay for `/etc/os-release`. The ARM64 and minimal x86-64 startup
   checks run as `S99hemlin`. The boot arguments, disk serials and
   readiness markers remain compatible with the earlier images.
+  The daemon and portal install to `/usr/bin/hemlin-nasd` and
+  `/usr/share/hemlin/web/index.html` in new images. The CLI reads image
+  identity before injecting payloads into an older image.
 - **`scripts/lib-guest.sh`** — the one guest transport for both build
   trees: `ferritin_guest_pin` (the lima.yaml drift guard), `ferritin_guest`,
   `ferritin_guest_send`/`ferritin_guest_fetch` (tar streaming),

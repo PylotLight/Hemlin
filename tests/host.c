@@ -614,6 +614,7 @@ int main(int argc, char **argv) {
     unlink(data0img);
 
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
+    check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"name\":\"hemlin\"");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/state.json.tmp", dir);

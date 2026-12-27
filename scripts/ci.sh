@@ -72,7 +72,7 @@ k3s_ready() {
 # The gate-4 reference instance serves when its supervisor is running.
 native_up() {
   curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:28199/api/health 2>/dev/null |
-    grep -F '"name":"ferritin"' >/dev/null
+    grep -E '"name":"(hemlin|ferritin)"' >/dev/null
 }
 
 seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}

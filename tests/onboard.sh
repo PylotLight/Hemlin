@@ -53,7 +53,7 @@ for attempt in {1..20}; do
   sleep 0.1
 done
 
-request -f "$url/api/health" | grep -F '"name":"ferritin"'
+request -f "$url/api/health" | grep -F '"name":"hemlin"'
 
 # step 1 — onboarding points at the first user
 request -f "$url/api/onboarding" | grep -F '"complete":false' | grep -F '"next":"user"'

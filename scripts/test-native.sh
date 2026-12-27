@@ -35,10 +35,10 @@ for attempt in {1..20}; do
   if request -f "$url/api/health" >/dev/null 2>&1; then break; fi
   sleep 0.1
 done
-request -f "$url/api/health" | grep -F '"name":"ferritin"'
+request -f "$url/api/health" | grep -F '"name":"hemlin"'
 kill -0 "$pid"
 request -f "$url/api/inventory" | grep -F '"parent":"vda","read_only":true'
-request -f "$url/" | grep -i '<title>.*ferritin'
+request -f "$url/" | grep -F '<title>Hemlin — Blood NAS</title>'
 request -f -d '{"verb":"lsblk"}' "$url/api/jobs" | grep -F '"state":"done"'
 request -f -d '{"verb":"zpool"}' "$url/api/jobs" | grep -F '"state":"error"'
 [[ $(request -o /dev/null -w '%{http_code}' -d '{"verb":"invalid"}' "$url/api/jobs") == 404 ]]
