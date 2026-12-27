@@ -62,7 +62,7 @@ mkdir -p bin
 (cd nasd && blood test && blood lint)
 bash scripts/test-native.sh --offline
 bash tests/docker.sh
-uv run --offline --no-cache --no-project tests/cli.py
+bash scripts/ci.sh --strict cli-lifecycle
 bash tests/onboard.sh
 ```
 
@@ -97,11 +97,16 @@ root filesystem and manifest land in `bin/os` for the base build and
 ```sh
 bash scripts/build-os.sh --check
 bash scripts/build-os.sh
-uv run --offline --no-cache --no-project tests/boot.py --images bin/os
+bash scripts/vm.sh boot --images bin/os
 bash scripts/build-os.sh --with-daemon
-uv run --offline --no-cache --no-project tests/boot.py --images bin/os-daemon --require-blood
-uv run --offline --no-cache --no-project tests/efi.py --images bin/os-daemon
+bash scripts/vm.sh boot --images bin/os-daemon --require-blood
+bash scripts/vm.sh efi --images bin/os-daemon
 ```
+
+The wrapper builds the Blood CLI on demand. After the build, you can
+run the same commands directly with `bin/ferritin boot`, `bin/ferritin efi`,
+`bin/ferritin slots` and `bin/ferritin native` from the repository root.
+See [native VM](docs/native-vm.md) and [A/B updates](docs/updates.md).
 
 The boot test requires qemu-system-aarch64. It attaches only the generated
 filesystem and disables networking. The startup script must confirm the
@@ -126,9 +131,9 @@ fresh initramfs. It needs debugfs from e2fsprogs and cpio. This verifies
 the early boot code separately from the source build.
 
 ```sh
-uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz"
+bash scripts/vm.sh boot --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz"
 # After the portable ARM64 daemon has been built:
-uv run --offline --no-cache --no-project tests/boot.py --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz" --daemon bin/ferritin-nasd
+bash scripts/vm.sh boot --seed "$HOME/repos/Personal/bloodos/sdcard.img.gz" --daemon bin/ferritin-nasd
 ```
 
 The x86-64 experiment is independent of all of the above. It builds a second

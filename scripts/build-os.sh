@@ -45,7 +45,7 @@ ferritin_guest bash -ec '
   sudo -n dnf -y install make cmake gcc-c++ rsync unzip wget which patch diffutils \
       perl perl-Data-Dumper perl-FindBin perl-File-Compare perl-File-Copy \
       perl-Thread-Queue bc bison flex xz bzip2 gzip cpio file git openssl-devel \
-      ncurses-devel python3 findutils gawk sed
+      ncurses-devel findutils gawk sed
   mkdir -p "$HOME/ferritin-build/buildroot"
 '
 mapfile -t inputs < <(input_paths)

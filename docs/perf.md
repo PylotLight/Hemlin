@@ -59,7 +59,7 @@ when a crash needs its blame map back.
 
 ### The shrink is free
 
-`scripts/perf-bench.sh` (300 sequential `/api/health` requests, 3 rounds,
+`bash scripts/vm.sh perf BINARY [BINARY ...]` (300 sequential `/api/health` requests, 3 rounds,
 mac arm64):
 
 | Binary | ms/request (3 rounds) | daemon CPU ms/request |
@@ -76,7 +76,7 @@ The host CI stages ran green with the new flags (8/8: host-c, portal,
 blood-cli, blood-nasd, docker-mock, cli-lifecycle, native-daemon,
 onboard), and the boot stages keep testing the real target binary
 (`bin/ferritin-nasd` is rebuilt by `scripts/build.sh` and injected into
-the boot tests by `tests/boot.py --daemon`).
+the boot tests by `bin/ferritin boot --daemon`).
 
 ## 2. Small ISO
 
@@ -131,7 +131,7 @@ the artifact exists — the artifact is tested, not just built.
 Serial-timed boots, kernel-clock to init marker. The kernel configs now
 carry `CONFIG_PRINTK_TIME=y` (both `os/board/virt/linux.fragment` and
 `os/x86_64/linux.config`), so the serial log timestamps every kernel
-line; `tests/boot.py`/`tests/efi.py` print `FERRITIN_BOOTTIMING`/
+line; `bin/ferritin boot`/`bin/ferritin efi` print `FERRITIN_BOOTTIMING`/
 `FERRITIN_EFITIMING` (wall = QEMU spawn → marker; kernel_at_marker = the
 newest kernel timestamp above the marker — the init marker follows it
 within ~0.1–0.3 s), and `tests/x86_64.sh` prints `BOOTTIME`/`KERNELTIME`
@@ -222,8 +222,8 @@ arm64, Linux x86-64, guest deploy) with the runtime bench and the host
 stage matrix green; the small bootable artifacts (16 MiB FAT16 raw image
 tested under OVMF, 3.9 MiB El Torito ISO documented) wired into
 `scripts/x86_64.sh iso` and `tests/x86_64.sh`; the boot-volume shrink
-64 → 16 MiB; `CONFIG_PRINTK_TIME` + the timing output in boot.py/efi.py/
-x86_64.sh; the idle-RSS and polling measurements above; the full
+64 → 16 MiB; `CONFIG_PRINTK_TIME` + timing from the Blood boot and EFI
+commands and `tests/x86_64.sh`; the idle-RSS and polling measurements above; the full
 17-stage CI re-run green.
 
 **Deferred, with reasons**:

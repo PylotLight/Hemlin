@@ -48,7 +48,7 @@ tree (`~/repos/Personal/bloodos/buildroot`) and the running guest.
 |---|---|---|---|---|
 | Bare-metal NAS — ferritin-os x86-64 (`os/x86_64`, `nas`) | 6.18.70 (pinned; image not yet flashed to hardware) | 6.18.71 LTS · 7.3.11 LTS · 7.4 mainline | **7.3.11** | Bumped + rebuilt + nested UEFI double-boot retest green (`Ferritin OS 7.3.11 x86_64 UEFI64`) — this shift |
 | Embedded ARM — ferritin-os virt (`os/`, `sbc`) | 6.18.70 (image class; the Radxa ZERO 3W field evidence runs 6.18.70 via the bloodos image — same series) | same | **7.3.11** | Image bumped + fully requalified; the board takes the jump through the bloodos tree's A/B updater at the next soak (board busy) |
-| Mac VM guest — ferritin-os image under ferritin-vm (lima/VZ) | 6.18.70 (`bin/os`) | same | **7.3.11** | Rebuilt + `tests/boot.py` + `tests/efi.py` + nested requalification (this shift) |
+| Mac VM guest — ferritin-os image under ferritin-vm (lima/VZ) | 6.18.70 (`bin/os`) | same | **7.3.11** | Rebuilt + `bin/ferritin boot` + `bin/ferritin efi` + nested requalification (this shift) |
 | Mac VM guest — Fedora 45 reference (`dev`) | 7.2.11-300.fc45.aarch64 (`limactl shell ferritin uname -r`) | 7.3.11 LTS · 7.4 | 7.2.11 — Fedora decides, we follow | None (read-only check done) |
 | k3s nodes in the ferritin guest (`cluster`) | guest kernel (containers share it) | — | follows the guest image | None |
 | Colima guest (untouched reference) | 6.8.0-117-generic (`colima ssh -- uname -r`) | — | — | None — do not break it |
@@ -223,8 +223,8 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
   point, 2026-12-23) across both defconfigs, both `linux.hash` files
   (sha256 from kernel.org; the old 6.18.70 pin verified against the same
   file), `os/x86_64/build.sh` headers path, README. Rebuilt via
-  `scripts/build-os.sh`; `tests/boot.py --images bin/os` green
-  (FERRITIN_BOOT_OK). Its efi.py/--daemon runs need the daemon+web
+  `scripts/build-os.sh`; `bin/ferritin boot --images bin/os` green
+  (FERRITIN_BOOT_OK). Its EFI and daemon overlay runs need the daemon+web
   payload, so those ran against the final image below.
 - **dl cache warmed** (gitignored, sha256-verified): `linux-6.18.71.tar.xz`
   and `linux-7.3.11.tar.xz` in `~/repos/Personal/bloodos/buildroot/dl/linux`.
@@ -232,11 +232,11 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
   `scripts/build-os.sh --with-daemon` rebuilt clean: zero warnings,
   Buildroot's config fixups absorbed the 6.18→7.3 drift.
 - **Full requalification on 7.3.11 — all green**:
-  - `tests/boot.py --images bin/os` — FERRITIN_ABI_OK,
+  - `bin/ferritin boot --images bin/os` — FERRITIN_ABI_OK,
     FERRITIN_INVENTORY_OK, FERRITIN_BLOOD_OK, FERRITIN_BOOT_OK.
-  - `tests/boot.py --daemon bin/ferritin-nasd --require-blood` — the
+  - `bin/ferritin boot --images bin/os --daemon bin/ferritin-nasd --require-blood` — the
     current daemon overlay boots and passes ABI + inventory on 7.3.11.
-  - `tests/efi.py` — two EFI boots: host key, dropbear SSH, read-only
+  - `bin/ferritin efi` — two EFI boots: host key, dropbear SSH, read-only
     root, state-disk write+sync, host identity + data persisted across
     boots.
   - `tests/ferritin-in-ferritin.sh` — the image boots inside the Fedora

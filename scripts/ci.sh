@@ -2,7 +2,7 @@
 # The full ferritin matrix, offline-first.
 #
 # Every stage degrades to SKIPPED with a reason when a dependency is
-# missing — qemu, debugfs, uv, blood, the live guest, a build artifact —
+# missing — qemu, debugfs, blood, the live guest, a build artifact —
 # and --strict makes skips fatal too. Each stage is
 # timed (the perf item reuses the numbers) and the summary matrix prints
 # at the end. Stage logs land in a temp directory printed on exit.
@@ -31,8 +31,6 @@ export FERRITIN_CI_STRICT=$strict
 only=""
 [[ $# == 0 ]] || only=" $* "
 want() { [[ -z $only || $only == *" $1 "* ]]; }
-
-py=(uv run --offline --no-cache --no-project)
 
 # Perf pass (docs/perf.md): size-first codegen for every Blood build, so CI
 # artifacts match scripts/build.sh. Override for experiments.
@@ -90,10 +88,18 @@ record() { # record <result> <name> <seconds> <detail>
 
 checked_stage() {
   case $1 in
+    cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-qemu|ferritin-in-ferritin)
+      bash scripts/build-cli.sh || return 1 ;;
+  esac
+  case $1 in
+    cli-lifecycle|slots)
+      (cd tests && blood lint && blood build --release ${blood_flags} -o ../bin/ferritin-tests) || return 1 ;;
+  esac
+  case $1 in
     boot-image|guestagent)
-      "${py[@]}" tests/boot.py --check-kernel bin/os || return 1 ;;
+      bin/ferritin boot --check-kernel bin/os || return 1 ;;
     boot-image-daemon|efi|slots|ferritin-in-ferritin)
-      "${py[@]}" tests/boot.py --check-kernel bin/os-daemon || return 1 ;;
+      bin/ferritin boot --check-kernel bin/os-daemon || return 1 ;;
   esac
   shift
   "$@"
@@ -103,8 +109,8 @@ run() { # run <name> <command...>
   local name=$1 t0=$SECONDS rc=0
   shift
   case $name in
-    cli-lifecycle|boot-*|efi|slots|guestagent|ferritin-in-ferritin)
-      if ! have uv; then skip "$name" "need uv"; return; fi ;;
+    cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|ferritin-in-ferritin)
+      if ! blood_ok; then skip "$name" "need Blood 0.0.24"; return; fi ;;
   esac
   printf '==> %-26s ' "$name"
   if checked_stage "$name" "$@" >"$logdir/$name.log" 2>&1; then
@@ -178,30 +184,22 @@ if want lima-offline; then
 fi
 
 if want native-vm; then
-  if have uv; then
-    run native-vm "${py[@]}" tests/test_native.py
-  else
-    skip native-vm "need uv"
-  fi
+  run native-vm bash -c 'cd cli && blood test'
 fi
 
 if want native-qemu; then
-  if have uv && have qemu-system-aarch64 && have ssh-keygen &&
+  if have qemu-system-aarch64 && have ssh-keygen &&
     [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/os-daemon &&
     [[ -f bin/os-daemon/MANIFEST ]]; then
-    run native-qemu "${py[@]}" scripts/native.py test-qemu --images bin/os-daemon
+    run native-qemu bin/ferritin native test-qemu --images bin/os-daemon
   else
-    skip native-qemu "need uv + qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
+    skip native-qemu "need qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
   fi
 fi
 
-# Native orchestrator lifecycle against a mock limactl (needs blood + cc).
+# Native orchestrator lifecycle against isolated Blood transport doubles.
 if want cli-lifecycle; then
-  if blood_ok && have cc; then
-    run cli-lifecycle "${py[@]}" tests/cli.py
-  else
-    skip cli-lifecycle "need blood + cc"
-  fi
+  run cli-lifecycle bin/ferritin-tests cli
 fi
 
 # Real lima + real CLI, named guests: clone, registry views, scoped verb,
@@ -238,7 +236,7 @@ fi
 if want boot-seed; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]]; then
-    run boot-seed "${py[@]}" tests/boot.py --seed "$seed"
+    run boot-seed bin/ferritin boot --seed "$seed"
   else
     skip boot-seed "need qemu-system-aarch64 + debugfs + cpio + seed image"
   fi
@@ -247,7 +245,7 @@ fi
 if want boot-seed-daemon; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]] && daemon_ok; then
-    run boot-seed-daemon "${py[@]}" tests/boot.py --seed "$seed" \
+    run boot-seed-daemon bin/ferritin boot --seed "$seed" \
       --daemon bin/ferritin-nasd
   else
     skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/ferritin-nasd"
@@ -256,7 +254,7 @@ fi
 
 if want boot-image; then
   if have qemu-system-aarch64 && images_ok bin/os; then
-    run boot-image "${py[@]}" tests/boot.py --images bin/os
+    run boot-image bin/ferritin boot --images bin/os
   else
     skip boot-image "need qemu-system-aarch64 + bin/os images"
   fi
@@ -264,8 +262,8 @@ fi
 
 boot_daemon() {
   # Boot what ships before overlaying today's binary on a private copy.
-  "${py[@]}" tests/boot.py --images bin/os-daemon --require-blood || return 1
-  "${py[@]}" tests/boot.py --images bin/os-daemon --daemon bin/ferritin-nasd
+  bin/ferritin boot --images bin/os-daemon --require-blood || return 1
+  bin/ferritin boot --images bin/os-daemon --daemon bin/ferritin-nasd
 }
 
 if want boot-image-daemon; then
@@ -281,7 +279,7 @@ fi
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
     have ssh && [[ -f $firmware ]] && images_ok bin/os-daemon; then
-    run efi "${py[@]}" tests/efi.py --images bin/os-daemon --firmware "$firmware"
+    run efi bin/ferritin efi --images bin/os-daemon --firmware "$firmware"
   else
     skip efi "need qemu + EDK II firmware + mke2fs + bin/os-daemon images"
   fi
@@ -289,7 +287,7 @@ fi
 
 if want slots; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon; then
-    run slots "${py[@]}" tests/slots.py
+    run slots bin/ferritin-tests slots
   else
     skip slots "need qemu + debugfs + bin/os-daemon images"
   fi
@@ -347,9 +345,6 @@ fi
 if want guestagent-vz; then
   if ! guest_up; then
     skip guestagent-vz "guest ferritin not running"
-  elif ! LIMA_HOME="$HOME/.ferritin-lima-v2" limactl shell --workdir=/ ferritin \
-    python3 -c 'import h2' 2>/dev/null; then
-    skip guestagent-vz "python3-h2 missing in the guest"
   else
     run guestagent-vz bash tests/guestagent-vz.sh
   fi
