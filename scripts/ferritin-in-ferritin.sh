@@ -6,7 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LIMA_HOME="$HOME/.ferritin-lima-v2"
 instance() { limactl shell --workdir=/ ferritin "$@"; }
-images=${IMAGES:-bin/os}
+images=${IMAGES:-bin/os-daemon}
+# EDK II files live beside the base image. An explicit IMAGES directory
+# still supplies the complete bundle, including firmware.
+firmware=${IMAGES:-bin/os}
 mode=base
 case "${1:-}" in
   "") ;;
@@ -17,14 +20,22 @@ esac
 [[ $# == 0 || $# == 1 ]] || { echo "usage: bash scripts/ferritin-in-ferritin.sh [--check|--efi]" >&2; exit 2; }
 
 names=(Image rootfs.ext2)
-if [[ $mode == efi ]]; then names+=(QEMU_EFI.fd QEMU_VARS.fd); fi
+roms=(QEMU_EFI.fd QEMU_VARS.fd)
 missing=()
 for name in "${names[@]}"; do
   [[ -f $images/$name && -s $images/$name && ! -L $images/$name ]] || missing+=("$name")
 done
 if [[ ${#missing[@]} != 0 ]]; then
-  echo "Missing ${missing[*]} in $images. Run bash scripts/build-os.sh first." >&2
+  echo "Missing ${missing[*]} in $images. Run bash scripts/build-os.sh --with-daemon first." >&2
   exit 1
+fi
+archive=(-C "$images" "${names[@]}")
+if [[ $mode == efi ]]; then
+  for name in "${roms[@]}"; do
+    [[ -f $firmware/$name && -s $firmware/$name && ! -L $firmware/$name ]] ||
+      { echo "Missing $name in $firmware" >&2; exit 1; }
+  done
+  archive+=(-C "$(cd "$firmware" && pwd)" "${roms[@]}")
 fi
 command -v limactl >/dev/null || { echo "Need limactl on the Mac." >&2; exit 1; }
 cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
@@ -48,6 +59,9 @@ fi
 
 # Stream the selected artifacts once, then verify them inside the guest.
 sums=$(cd "$images" && shasum -a 256 "${names[@]}")
+if [[ $mode == efi ]]; then
+  sums+=$'\n'$(cd "$firmware" && shasum -a 256 "${roms[@]}")
+fi
 guest=$(cat <<'CHECK'
 set -euo pipefail
 # Runs inside the Fedora guest. MODE and EXPECTED arrive from the Mac checkout.
@@ -182,5 +196,5 @@ fi
 echo FERRITIN_NESTED_COMPLETE
 CHECK
 )
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$images" "${names[@]}" |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${archive[@]}" |
   instance env MODE="$mode" EXPECTED="$sums" bash -c "$guest"

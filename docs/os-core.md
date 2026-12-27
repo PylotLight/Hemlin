@@ -12,7 +12,7 @@ and what stays parked. Feeds [status.md](status.md) and
 | Target | What it is | Artifact | Build | Boot gate | Deploy |
 |---|---|---|---|---|---|
 | **NAS** | the bare-metal x86-64 image: musl-static initramfs, BusyBox PID 1, the S98storage data path (MBR + ext2 + persistence token, seeded or reformatted only when the whole disk reads back zeros) | `bin/ferritin-x86_64.img` (16 MiB FAT16) + `bin/ferritin-x86_64.iso` (El Torito) + `bin/ferritin-x86_64.MANIFEST` | `bash scripts/x86_64.sh deps && bash scripts/x86_64.sh iso` | `bash tests/x86_64.sh` — OVMF boots whole/short/persist/iso; `FERRITIN_X86_64_UEFI_OK` + `FS_OK` + `PERSIST_OK` | write the `.img`/`.iso` to the target disk; the [recovery gates](nas.md) govern real hardware (parked) |
-| **EMBEDDED** | the ARM64 virt image: glibc, Dropbear, util-linux, read-only ext4 root; `--with-daemon` bakes the Blood daemon + portal into a separate variant | base: `bin/os/{Image,rootfs.ext2}` + `MANIFEST` · daemon: `bin/os-daemon/…` + `MANIFEST` | `bash scripts/build-os.sh` (base) / `--with-daemon` (daemon variant) | `tests/boot.py --images bin/os --require-blood` (base) · `tests/boot.py --images bin/os-daemon --require-blood` (daemon variant) · `tests/efi.py` · `tests/ferritin-in-ferritin.sh` | flash/attach for the board (Radxa soak parked); it is also the ferritin-vm production guest class (VZ is ARM64) |
+| **EMBEDDED** | the ARM64 virt image: glibc, Dropbear, util-linux, read-only ext4 root; `--with-daemon` bakes the Blood daemon + portal into a separate variant | base: `bin/os/{Image,rootfs.ext2}` + `MANIFEST` · daemon: `bin/os-daemon/…` + `MANIFEST` | `bash scripts/build-os.sh` (base) / `--with-daemon` (daemon variant) | `tests/boot.py --images bin/os` (base) · `tests/boot.py --images bin/os-daemon --require-blood` (daemon variant) · `tests/efi.py` · `tests/ferritin-in-ferritin.sh` | flash/attach for the board (Radxa soak parked); it is also the ferritin-vm production guest class (VZ is ARM64) |
 | **MINIMAL BASE** | the small boot image — the same 16 MiB artifact, now proven servable **on top of ferritin-vm**: a disposable VM-layer instance boots it through the host's own UEFI firmware and it self-checks off | `bin/ferritin-x86_64.img` (the NAS boot volume — the same artifact, not a fork) | same as NAS | `bash scripts/minimal.sh vm` — bare-mode check (`FERRITIN_X86_64_MINIMAL_OK`), CI stage `minimal-vm` | the base every ferritin-vm guest class starts from; `scripts/minimal.sh check` verifies budget + manifest sha |
 
 One artifact, two roles: the x86-64 image **is** both the NAS boot medium
@@ -43,10 +43,9 @@ both artifacts, `mkiso.sh` enforces the 16/8 MiB budgets, and
 - **One CI matrix** — `scripts/ci.sh` runs every gate above as a stage
   (boot-image, efi, x86-64, minimal-vm, ferritin-in-ferritin, …); a
   missing dependency skips with a reason, `--strict` makes skips fatal.
-  The daemon variant's boot gate (`tests/boot.py --images
-  bin/os-daemon --require-blood`) is verified by hand today; pointing
-  the `boot-image-daemon` stage at the baked artifact instead of the
-  overlay is the obvious next CI step.
+  The `boot-image` stage boots the base. The `boot-image-daemon` stage
+  requires Blood markers from the baked image, then repeats the boot
+  with the current daemon overlaid on a private copy.
 
 ## Deploy readiness
 

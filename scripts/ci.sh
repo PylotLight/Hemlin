@@ -74,7 +74,7 @@ k3s_ready() {
 seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}
 firmware=${FERRITIN_FIRMWARE:-/opt/homebrew/share/qemu/edk2-aarch64-code.fd}
 agent_archive=${FERRITIN_GUESTAGENT:-/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz}
-images_ok() { [[ -f bin/os/Image && -f bin/os/rootfs.ext2 ]]; }
+images_ok() { [[ -f $1/Image && -f $1/rootfs.ext2 ]]; }
 daemon_ok() { [[ -f bin/ferritin-nasd ]]; }
 
 # ------------------------------------------------------------ stage runner --
@@ -90,8 +90,10 @@ record() { # record <result> <name> <seconds> <detail>
 
 checked_stage() {
   case $1 in
-    boot-image|boot-image-daemon|efi|slots|guestagent|ferritin-in-ferritin)
+    boot-image|guestagent)
       "${py[@]}" tests/boot.py --check-kernel bin/os || return 1 ;;
+    boot-image-daemon|efi|slots|ferritin-in-ferritin)
+      "${py[@]}" tests/boot.py --check-kernel bin/os-daemon || return 1 ;;
   esac
   shift
   "$@"
@@ -224,43 +226,48 @@ if want boot-seed-daemon; then
 fi
 
 if want boot-image; then
-  if have qemu-system-aarch64 && images_ok; then
-    run boot-image "${py[@]}" tests/boot.py --images bin/os --require-blood
+  if have qemu-system-aarch64 && images_ok bin/os; then
+    run boot-image "${py[@]}" tests/boot.py --images bin/os
   else
     skip boot-image "need qemu-system-aarch64 + bin/os images"
   fi
 fi
 
+boot_daemon() {
+  # Boot what ships before overlaying today's binary on a private copy.
+  "${py[@]}" tests/boot.py --images bin/os-daemon --require-blood || return 1
+  "${py[@]}" tests/boot.py --images bin/os-daemon --daemon bin/ferritin-nasd
+}
+
 if want boot-image-daemon; then
-  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok &&
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon &&
     daemon_ok; then
-    run boot-image-daemon "${py[@]}" tests/boot.py --images bin/os \
-      --daemon bin/ferritin-nasd
+    run boot-image-daemon boot_daemon
   else
-    skip boot-image-daemon "need qemu + debugfs + bin/os + bin/ferritin-nasd"
+    skip boot-image-daemon "need qemu + debugfs + bin/os-daemon + bin/ferritin-nasd"
   fi
 fi
 
 # EFI stub boot, read-only root, virtio net, persisted state over SSH.
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
-    have ssh && [[ -f $firmware ]] && images_ok; then
-    run efi "${py[@]}" tests/efi.py --images bin/os --firmware "$firmware"
+    have ssh && [[ -f $firmware ]] && images_ok bin/os-daemon; then
+    run efi "${py[@]}" tests/efi.py --images bin/os-daemon --firmware "$firmware"
   else
-    skip efi "need qemu + EDK II firmware + mke2fs + bin/os images"
+    skip efi "need qemu + EDK II firmware + mke2fs + bin/os-daemon images"
   fi
 fi
 
 if want slots; then
-  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon; then
     run slots "${py[@]}" tests/slots.py
   else
-    skip slots "need qemu + debugfs + bin/os images"
+    skip slots "need qemu + debugfs + bin/os-daemon images"
   fi
 fi
 
 if want guestagent; then
-  if have bun && have qemu-system-aarch64 && [[ -n $(debugfs_path) && -f $agent_archive ]] && images_ok; then
+  if have bun && have qemu-system-aarch64 && [[ -n $(debugfs_path) && -f $agent_archive ]] && images_ok bin/os; then
     run guestagent bun run tests/guestagent.ts "$agent_archive"
   else
     skip guestagent "need bun + qemu + debugfs + bin/os images + Lima guest agent archive"
@@ -299,10 +306,10 @@ fi
 
 # The ARM64 ferritin-os image booting inside the Fedora guest.
 if want ferritin-in-ferritin; then
-  if guest_up && images_ok; then
+  if guest_up && images_ok bin/os-daemon; then
     run ferritin-in-ferritin bash tests/ferritin-in-ferritin.sh
   else
-    skip ferritin-in-ferritin "need running guest + bin/os images"
+    skip ferritin-in-ferritin "need running guest + bin/os-daemon images"
   fi
 fi
 

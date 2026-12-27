@@ -89,14 +89,17 @@ With the dedicated Fedora build guest running, set BUILDROOT to your clean
 Buildroot 2026.11 source directory (default ~/repos/Personal/bloodos/buildroot).
 The script installs build tools inside that VM, streams the source and
 selected cached downloads over SSH, and retains incremental output inside
-the VM. The first build may fetch missing upstream packages. Only the kernel
-and filesystem are returned to bin/os on the Mac.
+the VM. The first build may fetch missing upstream packages. The kernel,
+root filesystem and manifest land in `bin/os` for the base build and
+`bin/os-daemon` for the daemon build.
 
 ```sh
 bash scripts/build-os.sh --check
+bash scripts/build-os.sh
+uv run --offline --no-cache --no-project tests/boot.py --images bin/os
 bash scripts/build-os.sh --with-daemon
-uv run --offline --no-cache --no-project tests/boot.py --images bin/os --require-blood
-uv run --offline --no-cache --no-project tests/efi.py --images bin/os
+uv run --offline --no-cache --no-project tests/boot.py --images bin/os-daemon --require-blood
+uv run --offline --no-cache --no-project tests/efi.py --images bin/os-daemon
 ```
 
 The boot test requires qemu-system-aarch64. It attaches only the generated
@@ -104,7 +107,6 @@ filesystem and disables networking. The startup script must confirm the
 hostname, a read-only root, sysfs block visibility and successful lsblk.
 The `--with-daemon` option needs a fresh ARM64 binary from the guest.
 It adds the portal and binary and runs the Blood sysfs collector at boot.
-Omit both `--with-daemon` and `--require-blood` to qualify just the base filesystem and kernel.
 
 The separate EFI test requires the daemon, QEMU's EDK II firmware, OpenSSH
 and mke2fs from e2fsprogs. It supplies the kernel to firmware with `-kernel`.
