@@ -30,7 +30,11 @@ if grep -q squashfs /proc/mounts; then
     # under a shared mount: bare / AND private propagation before the
     # switch. S01live re-mounts the pseudo filesystems inside the new
     # root.
-    mount --make-rprivate / 2>/dev/null || mount -o rprivate / 2>/dev/null || true
+    priv=""
+    for p in "--make-rprivate /" "-o rprivate /" "-o remount,rprivate /"; do
+        mount $p 2>/dev/null && { priv="$p"; break; }
+    done
+    echo "live /init: propagation: ${priv:-none}"
     umount /dev 2>/dev/null || umount -l /dev 2>/dev/null
     umount /sys 2>/dev/null || umount -l /sys 2>/dev/null
     umount /proc 2>/dev/null || umount -l /proc 2>/dev/null

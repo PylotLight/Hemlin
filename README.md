@@ -207,7 +207,7 @@ bash scripts/vm.sh check
 bash scripts/vm.sh start
 bash scripts/vm.sh status
 bash scripts/vm.sh doctor
-docker --context ferritin info
+docker --context hemlin info        # use ferritin for the legacy guest
 bash scripts/vm.sh smoke
 bash scripts/vm.sh onboard
 bash scripts/vm.sh benchmark
@@ -220,12 +220,17 @@ admin user, a 256 MiB loop-file data disk and a share on it — with real
 loop devices and the real mount table. It is idempotent: steps already
 done are skipped.
 
-Start provisions a dedicated VM under ~/.ferritin-lima-v2, compiles the
-daemon in the guest and checks the portal at http://127.0.0.1:18199.
+Start provisions a dedicated VM under `~/.hemlin-lima-hemlin` on a fresh
+host. If the legacy `~/.ferritin-lima-v2` home exists, the default remains
+its `ferritin` guest. The command compiles the daemon in the guest and
+checks the portal at http://127.0.0.1:18199.
 New deployments install `hemlin-nasd.service`. Existing Fedora guests
 retain their installed daemon unit name and its drop-ins on redeploy.
-The ferritin Docker context is created only for this VM's Unix socket.
-Commands leave the active context alone. No host directories are mounted.
+The guest's Docker context (`hemlin` on a fresh install and `ferritin`
+for the legacy guest) points to that guest's own socket. An explicit
+native cutover uses `hemlin-native` for a fresh socket and reuses
+`ferritin-native` where it already points to the same socket.
+Lifecycle commands leave the active context alone. No host directories are mounted.
 Keep the socket private because it grants root-equivalent guest access.
 Smoke builds a disposable BusyBox image, checks its HTTP response on
 127.0.0.1:18080 and removes test resources. Benchmark measures five Docker
@@ -248,9 +253,11 @@ VM disk, including all guest data and workloads. Back up first. Stop
 and delete close the dedicated k3s SSH tunnel. The named Docker context
 remains for reuse. Neither command changes the selected Docker context.
 
-Named guests share the same CLI: `bash scripts/vm.sh clone ferritin
-<name>` creates a guest under its own `~/.ferritin-lima-<name>`,
-`-p <name>` scopes any verb to it, and `list`/`profiles` show the
+Named guests share the same CLI. `bash scripts/vm.sh clone hemlin <name>`
+creates a guest under its own `~/.hemlin-lima-<name>`. Use `ferritin`
+as the clone source on a legacy install. Existing named guest homes are
+reused. Select a guest with `HEMLIN_INSTANCE` or `-p <name>`.
+`list` and `profiles` show the
 registry with each guest's status and home. Every guest rides the one
 pinned template with its own drift refusal; the model, the evidence
 and the limits are [docs/instances.md](docs/instances.md).
