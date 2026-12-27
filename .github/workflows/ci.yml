@@ -5,10 +5,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   matrix:
-    name: Hemlin OS matrix (macos-latest)
-    runs-on: macos-latest
+    name: Hemlin OS matrix (self-hosted hemlin-ci)
+    runs-on: [self-hosted, hemlin-ci]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
