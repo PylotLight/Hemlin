@@ -71,6 +71,7 @@ priv fn slots(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails
     expect(state.active == .Some("A") && state.pending is .None && !state.slots.contains("B"), "corruption fallback")?
 }
 
+@tag("slots")
 test "A/B promotion, rollback and corruption fallback" {
     provide { std.sys.Host } {
         let dir = scratch()?
