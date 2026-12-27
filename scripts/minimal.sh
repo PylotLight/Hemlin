@@ -101,7 +101,7 @@ EOF
     # The guest powered itself off; stop makes the background start return.
     LIMA_HOME="$home" limactl stop -f ferritin-minimal >/dev/null 2>&1 || true
     wait "$start" 2>/dev/null || true
-    grep -E '^(Ferritin OS|bare |FERRITIN_)' "$log"
+    grep -E '^(Hemlin OS|Ferritin OS|bare |FERRITIN_)' "$log"
     echo "ferritin-minimal: the VM layer booted the artifact and it self-checked off"
     ;;
   *)

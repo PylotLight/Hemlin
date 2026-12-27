@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot the Ferritin OS image inside the running Fedora guest: ferritin in ferritin.
+# Boot the Hemlin OS image inside the running Fedora guest: hemlin in hemlin.
 # Nothing is mounted. The images are streamed over SSH, booted under QEMU TCG
 # and qualified from their serial console. The host VM keeps its k3s cluster.
 set -euo pipefail
@@ -40,7 +40,7 @@ fi
 command -v limactl >/dev/null || { echo "Need limactl on the Mac." >&2; exit 1; }
 cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
 status=$(limactl list --format '{{.Status}}' ferritin)
-[[ $status == Running ]] || { echo "Ferritin guest is $status. Run bash scripts/vm.sh start." >&2; exit 1; }
+[[ $status == Running ]] || { echo "Hemlin guest is $status. Run bash scripts/vm.sh start." >&2; exit 1; }
 
 if [[ $mode == check ]]; then
   # Send the guest script over stdin: the argv form loses inner quotes

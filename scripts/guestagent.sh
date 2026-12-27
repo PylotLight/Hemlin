@@ -16,7 +16,7 @@ pin=30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c
 archive=$(hemlin_env GUESTAGENT /opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz)
 [[ -f $archive ]] || { echo "Missing agent archive: $archive" >&2; exit 1; }
 cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
-[[ $(limactl list --format '{{.Status}}' ferritin) == Running ]] || { echo "Ferritin is not running" >&2; exit 1; }
+[[ $(limactl list --format '{{.Status}}' ferritin) == Running ]] || { echo "Hemlin is not running" >&2; exit 1; }
 gunzip -t "$archive"
 gunzip -c "$archive" | limactl shell --workdir=/ ferritin sudo -n \
   env FRT_PIN="$pin" bash -ec '
