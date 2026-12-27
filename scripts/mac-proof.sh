@@ -6,15 +6,20 @@
 # happens at the console window; this script only launches and waits.
 set -euo pipefail
 path=${1:?idecd|usbstick}
+case "$path" in idecd|usbstick) ;; *) echo "expected idecd or usbstick" >&2; exit 2 ;; esac
 cd "$(dirname "$0")/.."
 stem=bin/hemlin-os-$(cat VERSION)-x86_64-live
 fw="$(brew --prefix qemu)/share/qemu/edk2-x86_64-code.fd"
 test -s "$fw"
 test -s "$stem.iso"
+grep -Fxq profile=live "$stem.MANIFEST"
+hash=$(shasum -a 256 "$stem.iso")
+grep -Fx "sha256 ${stem##*/}.iso ${hash%% *}" "$stem.MANIFEST"
 log="/tmp/mac-$path.log"
 : > "$log"
 qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 1024 \
-  -nodefaults -no-reboot -monitor none -serial stdio -display cocoa \
+  -nodefaults -no-reboot -monitor none -serial stdio -name HemVM \
+  -display cocoa,zoom-to-fit=on,full-screen=on \
   -drive "if=pflash,format=raw,readonly=on,file=$fw" \
   -device VGA -device qemu-xhci -device usb-kbd \
   -nic user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:22220-:22 \

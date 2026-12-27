@@ -31,11 +31,12 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest
     df -h .
     if [[ $1 == live ]]; then
       # The live-environment ISO for the hardware trial
-      # (docs/nas-hardware-install.md §7): build it, boot it under OVMF
-      # with the ISO attached as a data volume, then fetch to bin/.
+      # (docs/nas-hardware-install.md §7). The paired boot alone can
+      # succeed without a usable optical catalog. Gate each medium too.
       bash os/x86_64/build-live.sh
       bash os/x86_64/mkisolive.sh
       bash os/x86_64/liveboot.sh
+      bash os/x86_64/liveproof.sh
     elif [[ $1 == iso ]]; then
       # The small bootable ISO for the bare-metal target (docs/perf.md):
       # build it, boot it under OVMF, then fetch it to bin/ on the Mac.
