@@ -1,0 +1,180 @@
+#!/bin/sh
+# Disposable H1.4 rehearsal only. No raw device argument or hardware mode.
+set -eu
+set -o pipefail
+die() { echo "hemlin-install: $*" >&2; exit 1; }
+verb=${1-}
+serial=${2-}
+case "$verb:$#" in
+    plan:4|stage:4|trial:2|verify:2|rollback:2) ;;
+    *) die 'plan|stage SERIAL PAYLOAD MANIFEST_SHA256 or trial|verify|rollback SERIAL' ;;
+esac
+[ "$serial" = hemlin-h14 ] || die unverified_ownership
+grep -qx Hemlin-H14-QEMU /sys/class/dmi/id/product_name || die unverified_ownership
+disk=
+for path in /sys/block/vd*; do
+    [ -r "$path/serial" ] && [ "$(cat "$path/serial")" = "$serial" ] || continue
+    [ -z "$disk" ] || die ambiguous_serial
+    [ "$(cat "$path/ro")" = 0 ] || die read_only
+    [ "$(cat "$path/size")" = 2097152 ] || die wrong_size
+    [ "$(cat "$path/queue/logical_block_size")" = 512 ] || die wrong_sector_size
+    disk=/dev/${path##*/}
+    sys=$path
+done
+[ -n "$disk" ] && [ -b "$disk" ] || die missing_target
+id=75cb3390-28a5-4d4b-98dc-3897d2ad100
+esp=/run/h14-esp
+state=/run/h14-state
+loader='\EFI\hemlin\B-7.3.11.efi'
+digest() { sha256sum "$1" | awk '{print $1}'; }
+check_layout() {
+    for n in 1 2 3 4; do
+        [ "$(blkid -p -s PART_ENTRY_UUID -o value "$disk$n")" = "$id$n" ] || die wrong_partition
+    done
+    [ "$(blockdev --getsize64 "${disk}1")" = 536870912 ] || die wrong_esp
+}
+blank() {
+    set -- "$sys"/holders/* "$sys"/*/partition
+    for entry do [ ! -e "$entry" ] || die has_dependents; done
+    if grep -q "^$disk " /proc/mounts; then die mounted_or_active; fi
+    # Reading signatures or the first sector cannot establish ownership.
+    rest=$(dd if="$disk" bs=1048576 2>/dev/null | tr -d '\000' | wc -c) || die read_failure
+    [ "$rest" -eq 0 ] || die unverified_ownership
+}
+root_digest() { head -c "$bytes" "$1" | sha256sum | awk '{print $1}'; }
+case "$verb" in
+    plan|stage)
+        cd "$3"
+        [ "$(digest MANIFEST)" = "$4" ] || die wrong_manifest
+        for f in rootfs.squashfs A.efi B.efi; do [ -s "$f" ] || die missing_payload; done
+        sha256sum rootfs.squashfs A.efi B.efi | cmp - MANIFEST || die wrong_payload
+        bytes=$(wc -c < rootfs.squashfs)
+        [ "$bytes" -le 134217728 ] || die root_too_large
+        blank
+        echo "serial=$serial device=$disk sectors=2097152 manifest=$4"
+        echo "GPT ESP=512MiB A=128MiB B=128MiB state=remaining recovery=EFI/BOOT/BOOTX64.EFI(A)"
+        [ "$verb" = stage ] || exit 0
+        sfdisk --wipe never "$disk" <<EOF
+label: gpt
+label-id: ${id}0
+start=2048, size=1048576, type=U, uuid=${id}1
+size=262144, type=L, uuid=${id}2
+size=262144, type=L, uuid=${id}3
+type=L, uuid=${id}4
+EOF
+        blockdev --rereadpt "$disk"
+        check_layout
+        mkfs.fat -F 32 "${disk}1"
+        mke2fs -t ext4 -O has_journal "${disk}4"
+        for n in 2 3; do
+            dd if=rootfs.squashfs of="$disk$n" bs=1048576 conv=fsync
+            [ "$(root_digest "$disk$n")" = "$(digest rootfs.squashfs)" ] || die bad_root
+        done
+        mkdir -p "$esp" "$state"
+        mount -t vfat "${disk}1" "$esp"
+        trap 'umount "$esp"' EXIT
+        mount -t ext4 "${disk}4" "$state"
+        trap 'umount "$esp"; umount "$state"' EXIT
+        mkdir -p "$esp/EFI/BOOT" "$esp/EFI/hemlin"
+        for slot in A B; do
+            dest=$esp/EFI/hemlin/$slot-7.3.11.efi
+            cp "$slot.efi" "$dest.tmp"
+            sync
+            cmp "$slot.efi" "$dest.tmp"
+            mv "$dest.tmp" "$dest"
+        done
+        cp A.efi "$esp/EFI/BOOT/BOOTX64.EFI"
+        sync
+        cmp A.efi "$esp/EFI/BOOT/BOOTX64.EFI"
+        umount "$esp"
+        trap 'umount "$state"' EXIT
+        cp MANIFEST "$state/MANIFEST"
+        echo "$bytes" > "$state/root-bytes"
+        echo "$4" > "$state/build"
+        cat /proc/sys/kernel/random/uuid > "$state/trial"
+        sync
+        umount "$state"
+        trap - EXIT
+        echo HEMLIN_STAGED
+        exit 0 ;;
+esac
+
+check_layout
+mkdir -p "$state"
+mount -t ext4 -o nodev,nosuid,noexec "${disk}4" "$state"
+trap 'umount "$state"' EXIT
+cd /
+build=$(cat "$state/build")
+[ "$(digest "$state/MANIFEST")" = "$build" ] || die invalid_state
+trial=$(cat "$state/trial")
+[ -n "$trial" ] || die missing_trial
+efivars=/sys/firmware/efi/efivars
+grep -q " $efivars efivarfs " /proc/mounts || mount -t efivarfs efivarfs "$efivars"
+read_vars() {
+    vars=$(efibootmgr -v)
+    order=$(echo "$vars" | sed -n 's/^BootOrder: //p')
+    next=$(echo "$vars" | sed -n 's/^BootNext: //p')
+    current=$(echo "$vars" | sed -n 's/^BootCurrent: //p')
+    [ -n "$order" ] || die missing_order
+}
+entry() {
+    echo "$vars" | grep -iF "HD(1,GPT,${id}1," | grep -iF "File($loader)" |
+        sed -n 's/^Boot\([[:xdigit:]]\{4\}\)\*.*Hemlin B 7\.3\.11.*/\1/p'
+}
+read_vars
+case "$verb" in
+    trial)
+        [ -z "$next" ] && [ ! -e "$state/order" ] || die pending_trial
+        [ -z "$(entry || true)" ] || die existing_candidate
+        mkdir -p "$esp"
+        bytes=$(cat "$state/root-bytes")
+        [ "$bytes" -gt 0 ] && [ "$bytes" -le 134217728 ] || die invalid_size
+        root_sha=$(awk '$2=="rootfs.squashfs"{print $1}' "$state/MANIFEST")
+        for n in 2 3; do
+            [ "$(root_digest "$disk$n")" = "$root_sha" ] || die bad_root
+        done
+        mount -r -t vfat "${disk}1" "$esp"
+        trap 'umount "$esp"; umount "$state"' EXIT
+        recovery=$(awk '$2=="A.efi"{print $1}' "$state/MANIFEST")
+        [ "$(digest "$esp/EFI/BOOT/BOOTX64.EFI")" = "$recovery" ] || die bad_recovery
+        expected=$(awk '$2=="B.efi"{print $1}' "$state/MANIFEST")
+        [ "$(digest "$esp/EFI/hemlin/B-7.3.11.efi")" = "$expected" ] || die bad_candidate
+        umount "$esp"
+        trap 'umount "$state"' EXIT
+        echo "$order" > "$state/order"
+        echo "$vars" > "$state/before"
+        sync
+        efibootmgr --create-only --disk "$disk" --part 1 --loader "$loader" --label 'Hemlin B 7.3.11'
+        read_vars
+        new=$(entry) || die missing_candidate
+        echo "$new" | grep -Eq '^[0-9A-Fa-f]{4}$' && [ "${#new}" = 4 ] || die ambiguous_candidate
+        if grep -q "^Boot$new" "$state/before"; then die reused_entry; fi
+        [ "$order" = "$(cat "$state/order")" ] && [ -z "$next" ] || die firmware_changed
+        echo "$new" > "$state/candidate"
+        sync
+        efibootmgr --bootnext "$new"
+        read_vars
+        [ "$next" = "$new" ] && [ "$order" = "$(cat "$state/order")" ] || die bad_bootnext
+        echo "HEMLIN_TRIAL $trial $new" ;;
+    verify|rollback)
+        new=$(cat "$state/candidate")
+        [ "${#new}" = 4 ] && [ "$(entry)" = "$new" ] || die changed_candidate
+        [ "$order" = "$(cat "$state/order")" ] || die changed_order
+        case ",$order," in *",$new,"*) die candidate_in_order ;; esac
+        if [ "$verb" = rollback ]; then
+            [ -z "$next" ] || [ "$next" = "$new" ] || die unrelated_bootnext
+            if [ -n "$next" ]; then efibootmgr -N; fi
+            read_vars
+            [ -z "$next" ] && [ "$order" = "$(cat "$state/order")" ] || die cancel_failed
+            echo "HEMLIN_ROLLBACK retained default $order"
+            exit 0
+        fi
+        [ -z "$next" ] && [ "$current" = "$new" ] || die wrong_boot
+        [ "$(cat /run/hemlin-slot)" = "B ${id}3 $(awk 'NR==1{print $1}' "$state/MANIFEST")" ] || die wrong_root
+        grep -q "^${disk}3 / squashfs ro," /proc/mounts || die wrong_mount
+        pidof dropbear >/dev/null || die ssh_down
+        ip -4 addr show scope global | grep -q 'inet ' || die network_down
+        echo "$trial $build $new" > "$state/verified"
+        sync
+        echo "HEMLIN_VERIFIED $trial $build $new" ;;
+esac

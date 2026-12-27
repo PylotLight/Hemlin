@@ -23,6 +23,15 @@ define HEMLIN_X86_LIVE_INSTALL
 		$(TARGET_DIR)/usr/bin/enroll
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_X86_LIVE_INSTALL
+ifeq ($(BR2_PACKAGE_EFIBOOTMGR),y)
+define HEMLIN_X86_INSTALLER
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/hemlin-install \
+		$(TARGET_DIR)/usr/bin/hemlin-install
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/installed-root \
+		$(TARGET_DIR)/usr/libexec/hemlin-installed-root
+endef
+TARGET_FINALIZE_HOOKS += HEMLIN_X86_INSTALLER
+endif
 else
 # One-shot initramfs: no network stack or background services.
 define HEMLIN_X86_INSTALL_CHECK

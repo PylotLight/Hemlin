@@ -1,0 +1,24 @@
+#!/bin/sh
+# Installed kernel only. Its initramfs contains a slot-specific identity.
+set -eu
+set -o pipefail
+read -r slot uuid bytes expected < /hemlin-slot
+case "$slot:$uuid" in
+    A:75cb3390-28a5-4d4b-98dc-3897d2ad1002|B:75cb3390-28a5-4d4b-98dc-3897d2ad1003) ;;
+    *) exit 1 ;;
+esac
+root=
+for part in /sys/class/block/*/partition; do
+    [ -f "$part" ] || continue
+    path=${part%/*}
+    dev=/dev/${path##*/}
+    value=$(blkid -p -s PART_ENTRY_UUID -o value "$dev" 2>/dev/null) || continue
+    [ "$value" = "$uuid" ] || continue
+    [ -z "$root" ] || exit 1
+    root=$dev
+done
+[ -b "$root" ]
+actual=$(head -c "$bytes" "$root" | sha256sum | awk '{print $1}')
+[ "$actual" = "$expected" ]
+mount -t squashfs -o ro "$root" /newroot
+echo "HEMLIN_INSTALLED_ROOT $slot $uuid $actual"

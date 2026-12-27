@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+mkdir tools
+export PATH="/tmp/tools:$PATH"
+cat > tools/mkfs.fat <<'SH'
+#!/bin/sh
+set -eu
+[ "$*" = "-F 32 /dev/vdb1" ]
+dd if=/dev/vdd of=/dev/vdb1 bs=1048576 count=8 conv=fsync
+SH
+cat > tools/efibootmgr <<'SH'
+#!/bin/sh
+set -eu
+case "$1" in
+  -v)
+    echo 'BootOrder: 0001,0002'
+    echo 'BootCurrent: 0001'
+    if [ -e /tmp/next ]; then echo "BootNext: $(cat /tmp/next)"; fi
+    if [ -e /tmp/candidate ]; then
+        printf '%s\n' 'Boot0007* Hemlin B 7.3.11 HD(1,GPT,75cb3390-28a5-4d4b-98dc-3897d2ad1001,0x800,0x100000)/File(\EFI\hemlin\B-7.3.11.efi)'
+    fi ;;
+  --create-only)
+    [ "$3" = /dev/vdb ] && [ "$5" = 1 ] && [ "$7" = '\EFI\hemlin\B-7.3.11.efi' ] || exit 1
+    touch /tmp/candidate ;;
+  --bootnext) [ "$2" = 0007 ]; echo 0007 > /tmp/next ;;
+  -N) rm /tmp/next ;;
+  *) exit 1 ;;
+esac
+SH
+chmod 755 tools/*
+echo test-root > rootfs.squashfs
+echo fixture-A > A.efi
+echo fixture-B > B.efi
+sha256sum rootfs.squashfs A.efi B.efi > MANIFEST
+sha=$(sha256sum MANIFEST | awk '{print $1}')
+reject() { if sh hemlin-install "$@"; then exit 1; fi; }
+reject stage hemlin-live /tmp "$sha"
+reject stage hemlin-h14 /tmp wrong
+sh hemlin-install plan hemlin-h14 /tmp "$sha"
+sh -x hemlin-install stage hemlin-h14 /tmp "$sha"
+reject stage hemlin-h14 /tmp "$sha"
+sh -x hemlin-install trial hemlin-h14
+reject trial hemlin-h14
+reject verify hemlin-h14
+echo 0002 > /tmp/next
+reject rollback hemlin-h14
+test "$(cat /tmp/next)" = 0002
+echo 0007 > /tmp/next
+sh hemlin-install rollback hemlin-h14
+test ! -e /tmp/next
+echo HEMLIN_H14_SMOKE_OK

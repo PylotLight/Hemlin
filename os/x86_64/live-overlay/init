@@ -5,11 +5,21 @@ mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
 
-if /etc/init.d/S99live start &&
-   grep -q '^[^ ]* /newroot squashfs ' /proc/mounts; then
+if [ -e /hemlin-slot ]; then
+    /usr/libexec/hemlin-installed-root || {
+        echo "Hemlin: installed root identity or digest failed" >&2
+        reboot -f
+        exit 1
+    }
+else
+    /etc/init.d/S99live start
+fi
+
+if grep -q '^[^ ]* /newroot squashfs ' /proc/mounts; then
     prepare_root() {
         # Keep Buildroot's /var symlinks, including /var/run -> /run.
         mount -t tmpfs -o mode=0755 tmpfs /newroot/run &&
+        { [ ! -e /hemlin-slot ] || awk '{print $1, $2, $4}' /hemlin-slot > /newroot/run/hemlin-slot; } &&
         mount -t tmpfs -o mode=0755 tmpfs /newroot/var/lib &&
         mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp &&
         mount --make-rprivate / &&
