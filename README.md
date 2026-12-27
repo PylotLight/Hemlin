@@ -61,9 +61,9 @@ and accepts no arbitrary VM names or command lines.
 
 ## Local validation
 
-Tested on Apple Silicon with Blood 0.0.24 and Clang. The package
-manifests pin `toolchain: "0.0.24"`, so run `blood toolchain install
-0.0.24` once per machine. Each package then dispatches to that compiler.
+Tested on Apple Silicon with Blood 0.0.25 and Clang. The package
+manifests pin `toolchain: "0.0.25"`, so run `blood toolchain install
+0.0.25` once per machine. Each package then dispatches to that compiler.
 The first command only needs a C compiler. All disks here are
 synthetic or virtual.
 
@@ -91,8 +91,9 @@ port forward. They never connect to a Docker engine.
 Omit `--offline` from the native shell test to also exercise localhost HTTP.
 To audit a saved API response, pipe it into `bin/hemlin audit`. A successful
 audit means the report was produced. Every device is blocked for writes.
-The 0.0.24 upgrade note — pins, vendored toolchains, breaking changes and
-the test results — is [docs/blood-0.0.24-upgrade.md](docs/blood-0.0.24-upgrade.md).
+The Blood upgrade note — the 0.0.25 pin bump, the 0.0.24 migration
+matrix, vendored toolchains and the test results — is
+[docs/blood-0.0.25-upgrade.md](docs/blood-0.0.25-upgrade.md).
 
 ## Build Hemlin OS
 
@@ -186,7 +187,7 @@ bash tests/ferritin-in-ferritin.sh
 ## Optional Docker builder
 
 The alternate container build needs a Docker engine with project and
-compiler path mounts and the vendored Blood 0.0.24 toolchain under
+compiler path mounts and the vendored Blood 0.0.25 toolchain under
 `~/repos/Personal/bloodos/vendor`. Set BLOOD_DIR for another installation.
 The x86-64 directory has the suffix `-x86_64`. The initial builder image
 build requires network access unless cached. Compilation runs offline.
@@ -202,7 +203,7 @@ PLATFORM=linux/amd64 ./scripts/build.sh  # bin/ferritin-nasd-amd64
 ## Mac VM experiment
 
 On Apple Silicon, install Lima 2.3.2 or later, Docker CLI with Buildx,
-Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.24
+Blood and Clang. Point BLOOD_DIR at the vendored ARM64 Blood 0.0.25
 directory if needed. The wrapper builds the native Blood CLI on demand.
 No pre-existing Docker engine is required. First boot downloads the pinned
 Fedora Cloud 45 ARM64 disk and installs Moby and build tools in the guest.
