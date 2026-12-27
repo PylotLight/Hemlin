@@ -1,7 +1,4 @@
-# Storage-path applets for S98storage (docs/x86_64.md): blockdev --rereadpt
-# makes the kernel rescan the partition table written in the same boot, and
-# mkfs.ext2 formats the partition. Buildroot's curated busybox.config leaves
-# both off; this fragment is the x86-64 tree's only local deviation.
+# Only the minimal CI profile installs S98storage and seeds fixture disks.
 ifeq ($(BR2_HEMLIN_X86_LIVE),y)
 # Live environment: keep storage probes read-only and let the live
 # DHCP hook bring up Ethernet. PID 1 sets up writable state before

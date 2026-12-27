@@ -3,13 +3,14 @@
 # on every writable data volume, driven by the disk's own state so each
 # boot is idempotent and two boots prove persistence (docs/x86_64.md):
 #
-#   blank volume     -> MBR + one ext2 partition, token written (FS_OK)
+#   blank fixture    -> MBR + one journalled ext4 partition, token written
 #   formatted volume -> mount and verify the token              (PERSIST_OK)
 #
 # The boot volume is read-only in the fixture boots, and the hemlin-vm
 # bare boot has no data volumes at all; both skip this check untouched.
 [ "$1" = start ] || exit 0
 set -eu
+set -o pipefail
 
 data_disk() { # data_disk <serial>: print the writable device's name
     local disk
@@ -63,51 +64,51 @@ disk_blank() { # disk_blank <name>: the whole device reads back zeros —
                # safe. A missing partition node or a failed mount does
                # not prove the volume is blank.
     local rest
-    rest=$(dd if="/dev/$1" bs=65536 2>/dev/null | tr -d '\000' | wc -c | tr -d '[:space:]')
+    rest=$(dd if="/dev/$1" bs=65536 2>/dev/null | tr -d '\000' | wc -c | tr -d '[:space:]') || return 1
     [ "$rest" = 0 ]
 }
 
 mkdir -p /run/data
 for serial in hemlin-data-a hemlin-data-b; do
     name=$(data_disk "$serial") || continue
+    sectors=$(cat "/sys/block/$name/size")
+    case "$serial:$sectors" in
+        hemlin-data-a:65536|hemlin-data-b:98304) ;;
+        *) echo "S98storage: unexpected fixture size for $serial" >&2; exit 1 ;;
+    esac
     # Read the whole disk back before touching it: only an all-zero
     # volume may be seeded or reformatted. Anything else that does not
     # present a mountable partition is left untouched and reported —
     # the storage path fails safely on existing data (astra review).
-    blank=no
-    disk_blank "$name" && blank=yes
     part="/dev/${name}1"
     if [ ! -b "$part" ]; then
-        if [ "$blank" != yes ]; then
+        if ! disk_blank "$name"; then
             echo "S98storage: $serial carries data but no partition — leaving it" >&2
             exit 1
         fi
-        seed_table "$name" "$(cat "/sys/block/$name/size")"
+        seed_table "$name" "$sectors"
         wait_part "$name" || { echo "S98storage: no partition on $name" >&2; exit 1; }
-    fi
-    if mount -t ext2 "$part" /run/data 2>/dev/null; then
-        if [ -f /run/data/token ]; then
-            grep -qx hemlin-persist-ok /run/data/token
-            state=verified
-        else
-            printf 'hemlin-persist-ok\n' > /run/data/token
-            sync
-            state=written
-        fi
-    else
-        if [ "$blank" != yes ]; then
-            echo "S98storage: $serial does not mount and is not blank — not reformatting" >&2
-            exit 1
-        fi
-        mkfs.ext2 "$part"
-        mount -t ext2 "$part" /run/data
-        printf 'hemlin-persist-ok\n' > /run/data/token
-        sync
+        mke2fs -t ext4 -O has_journal "$part"
         state=written
+    else
+        state=verified
+    fi
+    # The ext4 driver also accepts journal-less ext2. Never upgrade or
+    # reformat an existing partition implicitly.
+    if ! tune2fs -l "$part" | grep '^Filesystem features:' | grep -w has_journal >/dev/null; then
+        echo "S98storage: $serial requires a journal, leaving it untouched" >&2
+        exit 1
+    fi
+    mount -t ext4 -o nodev,nosuid "$part" /run/data
+    if [ "$state" = written ]; then
+        printf 'hemlin-persist-ok\n' > /run/data/token
+    elif ! grep -qx hemlin-persist-ok /run/data/token; then
+        umount /run/data
+        exit 1
     fi
     umount /run/data
     sync
-    echo "${name}1 serial=$serial sectors=$(cat "/sys/block/$name/${name}1/size") fs=ext2 token=$state"
+    echo "${name}1 serial=$serial sectors=$(cat "/sys/block/$name/${name}1/size") fs=ext4 token=$state"
     if [ "$state" = written ]; then
         echo HEMLIN_X86_64_FS_OK
     else

@@ -102,9 +102,9 @@ check_complete() {
 }
 BOOT_VOLUME="$work/efi.raw" boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}"
 check_complete whole.log
-# S98storage on the blank volumes: one ext2 partition each, token written.
-grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext2 token=written' whole.log
-grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext2 token=written' whole.log
+# S98storage on the blank volumes: one ext4 partition each, token written.
+grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext4 token=written' whole.log
+grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext4 token=written' whole.log
 grep -Fxq HEMLIN_X86_64_FS_OK whole.log
 echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
@@ -123,8 +123,8 @@ fi
 # check fails, and this boot proves the writes survive poweroff.
 BOOT_VOLUME="$work/efi.raw" boot persist.log 180 0 "${data_a[@]}" "${data_b[@]}"
 check_complete persist.log
-grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext2 token=verified' persist.log
-grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext2 token=verified' persist.log
+grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext4 token=verified' persist.log
+grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext4 token=verified' persist.log
 grep -Fxq HEMLIN_X86_64_PERSIST_OK persist.log
 echo "KERNELTIME persist kernel_at_marker=$(kernel_at_marker persist.log)s"
 

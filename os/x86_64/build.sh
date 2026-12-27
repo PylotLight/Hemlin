@@ -15,4 +15,7 @@ fi
 bash os/x86_64/toolchain.sh
 make "${opts[@]}"
 grep -Fx CONFIG_EFIVAR_FS=y out/build/linux-7.3.11/.config
+grep -Fx CONFIG_EXT4_FS=y out/build/linux-7.3.11/.config
+test -x out/target/sbin/mke2fs
+test -x out/target/sbin/tune2fs
 file out/images/bzImage out/target/bin/busybox
