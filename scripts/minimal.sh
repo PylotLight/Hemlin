@@ -79,21 +79,17 @@ EOF
     LIMA_HOME="$home" limactl start --name=ferritin-minimal "$home/minimal.yaml" \
       --timeout=90s >"$home/start.log" 2>&1 &
     start=$!
+    # start gives up on SSH (or on the VM's own poweroff) while the guest
+    # may still be writing the marker — its exit is expected, not a
+    # signal. Poll the serial log for the full budget instead. The
+    # serial console lands \r\n on the line (ONLCR), so strip the CR
+    # before the exact-line match — the tests/x86_64.sh convention.
     ok=0
     deadline=$((SECONDS + 90))
     while (( SECONDS < deadline )); do
-      grep -qx FERRITIN_X86_64_MINIMAL_OK "$log" 2>/dev/null && { ok=1; break; }
-      kill -0 "$start" 2>/dev/null || break
+      { tr -d '\r' < "$log"; } 2>/dev/null | grep -qx FERRITIN_X86_64_MINIMAL_OK && { ok=1; break; }
       sleep 1
     done
-    # start gives up on SSH (or on the VM's own poweroff) while the guest
-    # may still be writing the marker — give the log a grace window.
-    if (( ! ok )); then
-      for _ in $(seq 10); do
-        grep -qx FERRITIN_X86_64_MINIMAL_OK "$log" 2>/dev/null && { ok=1; break; }
-        sleep 1
-      done
-    fi
     if (( ! ok )); then
       echo "The VM layer did not boot the artifact:" >&2
       echo "--- serial.log ---" >&2
