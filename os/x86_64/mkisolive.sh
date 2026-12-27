@@ -3,9 +3,9 @@
 #
 #   ferritin-x86_64-live.iso  ONE hybrid ISO, EFI-only catalog:
 #                             an El Torito EFI (0xEF) entry fed by
-#                             esp-boot.img (32 MiB FAT32, kernel only,
+#                             esp-boot.img (32 MiB FAT16, kernel only,
 #                             in the ISO tree) for the optical path, and
-#                             MBR + esp-stick.img (32 MiB FAT32, kernel
+#                             MBR + esp-stick.img (32 MiB FAT16, kernel
 #                             AND rootfs.squashfs, appended as partition
 #                             2 type 0xEF at offset 16) for the USB-stick
 #                             path. rootfs.squashfs also stays on the
@@ -41,8 +41,11 @@ cp out-live/images/bzImage "$root/EFI/BOOT/BOOTX64.EFI"
 cp out-live/images/rootfs.squashfs "$root/rootfs.squashfs"
 
 # esp-boot.img: the El Torito EFI boot image (kernel only), in-tree.
+# FAT16, not FAT32: a 32 MiB FAT32 volume is below FAT32's minimum
+# cluster count and firmware FAT drivers reject it (the El Torito
+# load then fails "Not Found" — proven by guest/Mac boot screens).
 truncate -s 32M "$root/esp-boot.img"
-mkfs.fat -F 32 "$root/esp-boot.img"
+mkfs.fat -F 16 "$root/esp-boot.img"
 mmd -i "$root/esp-boot.img" ::/EFI ::/EFI/BOOT
 mcopy -i "$root/esp-boot.img" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 
@@ -50,7 +53,7 @@ mcopy -i "$root/esp-boot.img" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.E
 # local file outside the tree — S99live's vfat discovery stages the
 # live session from this same ESP it booted from.
 truncate -s 32M "$stick"
-mkfs.fat -F 32 "$stick"
+mkfs.fat -F 16 "$stick"
 mmd -i "$stick" ::/EFI ::/EFI/BOOT
 mcopy -i "$stick" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$stick" "$root/rootfs.squashfs" ::/rootfs.squashfs
