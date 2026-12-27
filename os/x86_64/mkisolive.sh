@@ -5,12 +5,14 @@
 #                             an El Torito EFI (0xEF) entry fed by
 #                             esp-boot.img (32 MiB FAT32, kernel only,
 #                             in the ISO tree) for the optical path, and
-#                             MBR + esp-stick.img (48 MiB FAT32, kernel
+#                             MBR + esp-stick.img (32 MiB FAT32, kernel
 #                             AND rootfs.squashfs, appended as partition
 #                             2 type 0xEF at offset 16) for the USB-stick
 #                             path. rootfs.squashfs also stays on the
 #                             outer ISO9660 volume for the ide-cd path.
-#                             Budget ≈ 32 + 48 + 9.9 MiB ≤ 96 MiB.
+#                             Budget ≈ 93 MiB ≤ 96 MiB (the tree's
+#                             BOOTX64.EFI copy counts too; the loop below
+#                             enforces the cap).
 #                             (Two ESP images, not one shared: xorriso
 #                             resolves -e inside the tree but
 #                             -append_partition on the local filesystem,
@@ -47,7 +49,7 @@ mcopy -i "$root/esp-boot.img" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.E
 # esp-stick.img: the appended ESP partition (kernel + squashfs), a
 # local file outside the tree — S99live's vfat discovery stages the
 # live session from this same ESP it booted from.
-truncate -s 48M "$stick"
+truncate -s 32M "$stick"
 mkfs.fat -F 32 "$stick"
 mmd -i "$stick" ::/EFI ::/EFI/BOOT
 mcopy -i "$stick" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
