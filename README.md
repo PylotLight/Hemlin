@@ -219,6 +219,8 @@ done are skipped.
 
 Start provisions a dedicated VM under ~/.ferritin-lima-v2, compiles the
 daemon in the guest and checks the portal at http://127.0.0.1:18199.
+New deployments install `hemlin-nasd.service`. Existing Fedora guests
+retain their installed daemon unit name and its drop-ins on redeploy.
 The ferritin Docker context is created only for this VM's Unix socket.
 Commands leave the active context alone. No host directories are mounted.
 Keep the socket private because it grants root-equivalent guest access.
