@@ -50,7 +50,7 @@ for attempt in $(seq 1 20); do
     sleep 1
 done
 wget -qO- http://127.0.0.1:8199/api/health | grep -q '"name":"ferritin"'
-wget -qO- http://127.0.0.1:8199/ | grep -qi ferritin
+wget -qO- http://127.0.0.1:8199/ | grep -Eq '<title>(Hemlin|Ferritin) — Blood NAS</title>'
 dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "FERRITIN_HOSTKEY", $1, $2}'
 echo "FERRITIN_HOST_READY $ip"
 if grep -qw ferritin_selftest /proc/cmdline; then

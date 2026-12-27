@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ferritin — Blood NAS</title>
+<title>Hemlin — Blood NAS</title>
 <style>
 /* ------------------------------------------------------------------ */
 /* Design tokens — fishkit_ui FishPalette (dark) + glass geometry,     */
@@ -49,7 +49,7 @@ body {
   color: var(--text);
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
-  /* the backdrop the glass sits on: deep neutral + faint ferritin/rust glows */
+  /* The glass backdrop has deep neutrals and a faint rust glow. */
   background:
     radial-gradient(1100px 700px at 88% -12%, rgba(126, 232, 218, 0.07), transparent 60%),
     radial-gradient(900px 650px at -8% 112%, rgba(212, 85, 63, 0.07), transparent 55%),
@@ -315,7 +315,7 @@ footer .warn { color: var(--warn); }
 
 <header class="topbar">
   <div class="brand">
-    <h1><b>Ferritin</b> · Blood NAS</h1>
+    <h1><b>Hemlin</b> · Blood NAS</h1>
     <span class="tag">storage iron, kept in reserve</span>
   </div>
   <span class="spacer"></span>
@@ -348,7 +348,7 @@ footer .warn { color: var(--warn); }
     <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l5 5-5 5M11.5 17.5H20"/></svg></span>
     <span class="lbl">Jobs</span>
   </button>
-  <div class="foot">ferritin<br>nasd · hostd</div>
+  <div class="foot">Hemlin<br>nasd · hostd</div>
 </nav>
 
 <main class="stage">
@@ -460,7 +460,7 @@ footer .warn { color: var(--warn); }
 </main>
 
 <footer>
-  ferritin · nasd (Blood) + hostd (C) · writes are jobs against atomic state.json ·
+  Hemlin · nasd (Blood) + hostd (C) · writes are jobs against atomic state.json ·
   design system: fishkit_ui tokens (<a href="#" style="color:inherit">docs/ui-plan.md</a>) ·
   polls every 3s · <span class="warn">no TLS yet</span>
 </footer>

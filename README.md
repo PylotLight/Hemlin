@@ -1,16 +1,12 @@
-# Ferritin
+# Hemlin
 
-> **Rebrand incoming — Hemlin.** The family is becoming **Hemlin**
-> (Hemlin OS / Hemlin VM, CLI + formula `hemlin`, repos
-> PylotLight/hemlin{,-os,-vm}) — [docs/hemlin-rename.md](docs/hemlin-rename.md)
-> is the naming authority; the source-level rename (N1) lands after the
-> cutover. Until then the tree says ferritin.
+**Hemlin — a lightweight Linux appliance and native macOS container VM, built with Blood.**
 
-**Ferritin OS** is a custom Linux appliance under development. Our
+**Hemlin OS** is a custom Linux appliance under development. The
 [Buildroot tree](os/) selects the kernel, toolchain, filesystem and startup
 checks. The [Blood](https://github.com/anomalyco/blood) controller manages
-the Mac VM and audits storage. [Native ferritin-vm](docs/native-vm.md)
-boots ferritin-os directly on Apple Silicon. The native runtime is
+the Mac VM and audits storage. [Hemlin VM](docs/native-vm.md)
+boots Hemlin OS directly on Apple Silicon. The native runtime is
 **qualified** — the two-boot and persistent-instance gates passed on
 2026-12-27, and the reference clients switched to the native instance.
 The legacy guest remains the provider for AMD64 execution, host-directory
@@ -18,6 +14,9 @@ mounts, privileged NAS operations and NFS/SMB. The full strict release
 matrix and physical NAS trial are open. The live USB artifact needs a
 fresh boot showing squashfs mounted as `/` before the hardware trial.
 [Cutover evidence and scope](docs/native-vm.md#cutover--gate-4-2026-12-27)
+
+The source rename and compatibility contracts are tracked in the
+[naming design](docs/hemlin-rename.md) and [work queue](docs/next-queue.md).
 
 Start with the [milestone status](docs/status.md), the
 [fleet architecture and evidence](docs/ferritin-fleet.md),
@@ -90,7 +89,7 @@ audit means the report was produced. Every device is blocked for writes.
 The 0.0.24 upgrade note — pins, vendored toolchains, breaking changes and
 the test results — is [docs/blood-0.0.24-upgrade.md](docs/blood-0.0.24-upgrade.md).
 
-## Build Ferritin OS
+## Build Hemlin OS
 
 The ARM64 target uses Buildroot 2026.11, Linux 7.3.11, Arm GNU 15.2.rel1,
 glibc, BusyBox init and a 128 MiB read-only ext4 root. It supports direct
