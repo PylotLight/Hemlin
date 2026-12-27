@@ -12,7 +12,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["frt_srv_*"]
         common: Link {
-            c_sources: ["ferritin_host.c"]
+            c_sources: ["hemlin_host.c"]
             include_dirs: ["."]
             c_flags: ["-std=c11", "-Os"]
             libs: ["pthread"]

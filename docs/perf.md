@@ -34,7 +34,7 @@ The perf pass found the growth was mostly **codegen, not code**: Blood's
 | `--release --opt s --lto full` | 204,263 | — |
 | **`--release --opt z --lto full`** | **188,039** | **304,502** |
 
-The C half separately: `ferritin_host.c` alone compiles to 59,568 B at
+The C half separately: `hemlin_host.c` alone compiles to 59,568 B at
 `-O2` and 52,216 B at `-Os` (−12%); in the linked binary that is
 `__text` 219,576 → 215,288 B. `-Os` stays (Mach-O page padding hides the
 delta in file size; the text sections do not lie).

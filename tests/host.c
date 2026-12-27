@@ -1,4 +1,4 @@
-#include "../nasd/ferritin_host.c"
+#include "../nasd/hemlin_host.c"
 #include <assert.h>
 
 /* The test binary also stands in for lsblk and the Phase-2 write verbs on

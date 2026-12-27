@@ -41,7 +41,7 @@ Earlier design research
 web/index.html      portal UI (static, served by the daemon)
 cli/                native Blood lifecycle and offline inventory audit
 nasd/main.blood     Blood entry point for the daemon and --inventory
-nasd/ferritin_host.c  C host half: HTTP, argv-allowlist verbs, jobs,
+nasd/hemlin_host.c  C host half: HTTP, argv-allowlist verbs, jobs,
                     users/disks/shares writers and the state file
 os/                 Buildroot external trees: ARM64 virt + x86-64 NAS
                     (docs/os-core.md maps the three targets)
@@ -240,7 +240,7 @@ Smoke builds a disposable BusyBox image, checks its HTTP response on
 socket requests. To test persistence without interrupting the shared VM,
 run `bash tests/lifecycle.sh --disposable`. This boots a temporary VM and
 removes it after checking service restart, a persistent file and a guest
-bind mount. Use `--restart` only on an idle Ferritin VM. Stop preserves the
+bind mount. Use `--restart` only on an idle Hemlin VM. Stop preserves the
 virtual disk. Check and start refuse broken instances or a stored
 configuration that differs from the template. Inspect drift before
 deciding whether to recreate a VM. The wrapper serializes lifecycle

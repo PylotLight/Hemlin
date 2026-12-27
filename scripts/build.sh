@@ -26,7 +26,7 @@ IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
 [[ -x "$BLOOD_DIR/blood" && -f "$BLOOD_DIR/std-store/sysroot.k2" && -d "$BLOOD_DIR/share" ]] ||
   { echo "Incomplete Blood toolchain: $BLOOD_DIR" >&2; exit 1; }
 file -L "$BLOOD_DIR/blood" | grep -E "ELF.*$machine" || { echo "Expected $PLATFORM compiler" >&2; exit 1; }
-for source in nasd/main.blood nasd/sysfs.blood nasd/package.blood nasd/package.lock nasd/ferritin_host.c; do
+for source in nasd/main.blood nasd/sysfs.blood nasd/package.blood nasd/package.lock nasd/hemlin_host.c; do
   [[ -s "$REPO/$source" ]] || { echo "Missing source: $source" >&2; exit 1; }
 done
 case "${1:-}" in

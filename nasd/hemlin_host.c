@@ -1,5 +1,5 @@
 /*
- * ferritin_host.c — unprivileged Hemlin NAS host layer.
+ * hemlin_host.c — unprivileged Hemlin NAS host layer.
  *
  * PoC shape: one process, two halves. This C file is the host service the
  * Blood control plane (nasd/main.blood) calls through frt_srv_*; it owns
