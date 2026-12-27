@@ -30,6 +30,24 @@ if grep -q '^[^ ]* / squashfs ' /proc/mounts; then
 fi
 grep -q '^[^ ]* /newroot squashfs ' /proc/mounts && exit 0
 
+# USB enumeration races the initramfs: the stick may not be a block
+# device yet when we run (proven on the usb-storage boot: sda attached
+# ~1 s after S99live's first pass). Wait briefly for any non-loop
+# block device to appear before declaring nothing bootable.
+tries=0
+while :; do
+    found=""
+    for d in /sys/block/*; do
+        [ -e "$d/dev" ] || continue
+        case "${d##*/}" in loop*) continue ;; esac
+        if [ -b "/dev/${d##*/}" ]; then found=1; break; fi
+    done
+    [ -n "$found" ] && break
+    tries=$((tries + 1))
+    [ "$tries" -ge 100 ] && break
+    sleep 0.1
+done
+
 mnt=$(mktemp -d /mnt-live.XXXXXX)
 mkdir -p /newroot
 # Every real block device, whatever the controller calls it: sd*/vd*/sr*/
