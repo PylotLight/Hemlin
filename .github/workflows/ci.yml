@@ -34,6 +34,9 @@ jobs:
             ${{ runner.os }}-blood-
 
       - name: Install dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
         run: |
           brew install anomalyco/tap/blood qemu e2fsprogs
           # All manifests pin toolchain 0.0.25; the brew launcher stays
