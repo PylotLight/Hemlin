@@ -6,11 +6,11 @@
 #
 # The Fedora builder requires a network on first use. The Blood toolchain
 # is mounted from bloodos/vendor and compilation runs offline.
-#   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.23
+#   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.24
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="${PLATFORM:-linux/arm64}"
-vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.23"
+vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.24"
 case "$PLATFORM" in
   linux/arm64) machine=aarch64; artifact=ferritin-nasd ;;
   linux/amd64) machine=x86-64; vendor="$vendor-x86_64"; artifact=ferritin-nasd-amd64 ;;
@@ -25,7 +25,7 @@ IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
 [[ -x "$BLOOD_DIR/blood" && -f "$BLOOD_DIR/std-store/sysroot.k2" && -d "$BLOOD_DIR/share" ]] ||
   { echo "Incomplete Blood toolchain: $BLOOD_DIR" >&2; exit 1; }
 file -L "$BLOOD_DIR/blood" | grep -E "ELF.*$machine" || { echo "Expected $PLATFORM compiler" >&2; exit 1; }
-for source in nasd/main.blood nasd/sysfs.blood nasd/package.blood nasd/ferritin_host.c; do
+for source in nasd/main.blood nasd/sysfs.blood nasd/package.blood nasd/package.lock nasd/ferritin_host.c; do
   [[ -s "$REPO/$source" ]] || { echo "Missing source: $source" >&2; exit 1; }
 done
 case "${1:-}" in
@@ -44,7 +44,7 @@ mkdir -p "$REPO/bin"
 docker run --rm --network none --platform "$PLATFORM" -e BLOOD_CPU=generic \
   -e BLOOD_BUILD_FLAGS="$BLOOD_BUILD_FLAGS" \
   -v "$REPO:/src:ro" -v "$REPO/bin:/out" -v "$BLOOD_DIR:/blood:ro" "$IMG" \
-  bash -ec 'mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/*.c /tmp/nasd/
+  bash -ec 'mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/package.lock /src/nasd/*.c /tmp/nasd/
     cd /tmp/nasd && /blood/blood build --release $BLOOD_BUILD_FLAGS -o "/out/$1"' bash "$artifact"
 file "$REPO/bin/$artifact" | grep -E "ELF.*$machine"
 

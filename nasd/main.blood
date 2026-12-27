@@ -1,4 +1,4 @@
-/// Ferritin NAS daemon — Blood control plane (Blood 0.0.23).
+/// Ferritin NAS daemon — Blood control plane (Blood 0.0.24).
 /// Blood selects the execution mode. The host owns collection and HTTP.
 namespace ferritin.nasd
 
