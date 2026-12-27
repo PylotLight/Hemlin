@@ -9,10 +9,12 @@
 # root as PID 1.
 #
 # /newroot must carry NO submounts at the switch: MS_MOVE fails with
-# EPERM on a mount tree with children. Everything the new root needs
-# beyond the squashfs itself (devtmpfs, /proc, /sys, tmpfs /var /tmp
-# /run, a writable /etc overlay for dropbear's host keys) is mounted
-# from inside by S05live, once the switch has landed.
+# EPERM on a mount tree with children — and with submounts on the
+# target too, so /init unmounts the pseudo filesystems before the
+# switch. Everything the new root needs beyond the squashfs itself
+# (devtmpfs, /proc, /sys, tmpfs /var /var/run /tmp, a tmpfs over
+# /etc/dropbear for dropbear's host keys) is mounted from inside by
+# S01live, once the switch has landed.
 #
 # With no squashfs root found, stay here with a shell on the console —
 # a usable trial fallback, not a dead end.
@@ -24,6 +26,11 @@ mount -t devtmpfs dev /dev 2>/dev/null || mdev -s 2>/dev/null
 /etc/init.d/rcS
 
 if grep -q squashfs /proc/mounts; then
+    # MS_MOVE refuses a target with submounts: hand / back to bare and
+    # let S01live re-mount the pseudo filesystems inside the new root.
+    umount /dev 2>/dev/null || umount -l /dev 2>/dev/null
+    umount /sys 2>/dev/null || umount -l /sys 2>/dev/null
+    umount /proc 2>/dev/null || umount -l /proc 2>/dev/null
     exec switch_root /newroot /sbin/init
 fi
 

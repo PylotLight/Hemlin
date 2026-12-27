@@ -12,8 +12,8 @@ define FERRITIN_X86_LIVE_INSTALL
 		$(TARGET_DIR)/etc/init.d/S98storage
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S41live \
 		$(TARGET_DIR)/etc/init.d/S41live
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S05live \
-		$(TARGET_DIR)/etc/init.d/S05live
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S01live \
+		$(TARGET_DIR)/etc/init.d/S01live
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S99live \
 		$(TARGET_DIR)/etc/init.d/S99live
 endef
