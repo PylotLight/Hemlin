@@ -19,6 +19,9 @@ mount -t devtmpfs dev /dev 2>/dev/null || mdev -s 2>/dev/null
 /etc/init.d/rcS
 
 if grep -q squashfs /proc/mounts; then
+    echo "DBG mounts: $(cat /proc/mounts | tr '\n' ';')"
+    echo "DBG /newroot: $(ls /newroot 2>&1 | tr '\n' ' ')"
+    echo "DBG /newroot/etc: $(ls /newroot/etc 2>&1 | head -c 80)"
     mkdir -p /newroot/var /newroot/tmp /newroot/run /newroot/etc/dropbear
     mount -t tmpfs tmp /newroot/var
     mount -t tmpfs tmp /newroot/tmp

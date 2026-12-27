@@ -6,6 +6,7 @@
 # started before switch_root dies with it, which is fine — the re-run in
 # the new root is the one that survives.
 [ "$1" = start ] || exit 0
+echo "DBG2 root: $(ls / 2>&1 | tr '\n' ' ')"
 for n in /sys/class/net/*; do
     [ -e "$n" ] || continue
     i="${n##*/}"
