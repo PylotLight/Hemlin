@@ -1,0 +1,180 @@
+namespace hemlin.boot
+
+// The OS boot-qualification verbs: image boots, seed boots and the EFI
+// two-boot gate, all against qemu TCG on the Mac. The lifecycle CLI
+// (cli/) re-exports boot_cmd through its dependency; the OS repo's own
+// entry point (main.blood) builds the same code as bin/hemlin-boot.
+
+priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pin = ""
+    for line in load("os/configs/ferritin_virt_defconfig")?.lines() {
+        if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") {
+            pin = line.split("=")[1].trim_matches("\"")
+        }
+    }
+    require(!pin.is_empty(), "Missing kernel pin")?
+    let image = std.sys.Fs.read("$images/Image")?
+    let prefix = std.bytes.of_str("Linux version ")
+    let offset = 0u64
+    let found = false
+    while offset < image.len() {
+        let at = std.bytes.find(image, offset, image.len(), prefix)
+        if at == image.len() { break }
+        offset = at + prefix.len()
+        let end = offset
+        while end < image.len() && image[end] > 32u8 { end += 1u64 }
+        if end > offset && end < image.len() && image[end] == 32u8 {
+            let version = std.text.from_utf8_lossy(image[offset..end])
+            require(version == pin, "Expected Linux $pin in $images/Image, found $version")?
+            found = true
+        }
+    }
+    require(found, "Missing Linux $pin in $images/Image")?
+    say("Verified $images/Image Linux $pin")?
+}
+
+test "serial markers require complete ordered lines" {
+    assert !ready("FERRITIN_BOOT_OK", BOOT_OK, false, false)?
+    assert ready("FERRITIN_BLOOD_OK\nFERRITIN_INITRAMFS_OK\n", SEED_OK, true, false)?
+    assert ready("FERRITIN_DOCKER_READY\nFERRITIN_K3S_READY\nFERRITIN_ABI_OK\nFERRITIN_INVENTORY_OK\nFERRITIN_BLOOD_OK\nFERRITIN_BOOT_OK\n", BOOT_OK, true, true)?
+}
+
+priv fn image_boot(images: str, daemon: str, blood: bool) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let work = scratch()?
+    defer clean(work)
+    let root = "$images/rootfs.ext2"
+    require(!root.contains(",") && std.sys.Fs.stat(root)?.kind == .File, "Invalid Buildroot image")?
+    if !daemon.is_empty() {
+        arm_daemon(daemon)?
+        std.sys.Fs.copy_file(root, "$work/rootfs.ext2")?
+        let product = image_product(work)?
+        inject(work, daemon, "/usr/bin/${product}-nasd", "0100755")?
+        root = "$work/rootfs.ext2"
+    }
+    let guest = spawn("", ["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
+        "-accel", "tcg", "-m", "512", "-nic", "none", "-nographic", "-monitor", "none",
+        "-no-reboot", "-device", "virtio-rng-pci", "-kernel", "$images/Image",
+        "-drive", "if=none,file=$root,format=raw,id=system,readonly=on",
+        "-device", "virtio-blk-pci,drive=system",
+        "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1"], true)?
+    defer std.sys.IoChild.abort(move guest)
+    let _ = console(mut guest, BOOT_OK, blood || !daemon.is_empty(), false, "BOOTTIMING")?
+}
+
+priv fn seed_boot(archive: str, daemon: str, blood: bool) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    require(std.sys.Fs.stat(archive)?.kind == .File, "Expected a regular seed archive")?
+    let work = scratch()?
+    defer clean(work)
+    let decompress = command_at("", ["gzip", "-dc", "--", archive.clone()])
+    decompress.stdout = .File { path: "$work/disk" }
+    checked(decompress)?
+    capture(["dd", "if=$work/disk", "of=$work/partition", "bs=1048576", "skip=16"])?
+    std.sys.Fs.remove("$work/disk")?
+    let root = "$work/root"
+    let names: Vec<str> = ["bin", "dev", "lib", "proc", "sys"]
+    for name in names { std.sys.Fs.make_dir_all("$root/$name")? }
+    std.sys.Fs.symlink("lib", "$root/lib64")?
+    names.push("lib64")
+    let files: Vec<str> = ["boot/Image", "bin/busybox", "lib/libc.so.6", "lib/libm.so.6",
+                           "lib/ld-linux-aarch64.so.1", "lib/libresolv.so.2"]
+    for name in files {
+        let dest = if name == "boot/Image" { "Image" } else { "root/$name" }
+        checked(command_at(work, [e2tool("debugfs"), "-R", "dump /$name $dest", "partition"]))?
+        capture(["chmod", "755", "$work/$dest"])?
+        if name != "boot/Image" { names.push(name.clone()) }
+    }
+    capture(["install", "-m", "755", "tests/seed-init", "$root/init"])?
+    names.push("init")
+    if !daemon.is_empty() {
+        arm_daemon(daemon)?
+        capture(["install", "-m", "755", daemon.clone(), "$root/bin/hemlin-nasd"])?
+        names.push("bin/hemlin-nasd")
+    }
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdout = .File { path: "$work/initrd" }
+    opts.stderr = .Inherit
+    let pack = std.sys.spawn_io(command_at(root, ["cpio", "-o", "-H", "newc"]), opts)?
+    defer std.sys.IoChild.abort(move pack)
+    pack.write_all(std.bytes.of_str(std.text.concat(std.text.join(names, "\n"), "\n")))?
+    pack.close_stdin()
+    require(pack.wait_within(20000000000u64)? == .Some(.Code { code: 0 }), "cpio failed")?
+    capture(["dd", "if=/dev/zero", "of=$work/scratch", "bs=1048576", "count=0", "seek=32"])?
+    let guest = spawn(work, ["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
+        "-accel", "tcg", "-m", "512", "-nic", "none", "-nographic", "-monitor", "none",
+        "-no-reboot", "-device", "virtio-rng-pci", "-kernel", "Image", "-initrd", "initrd",
+        "-drive", "file=scratch,if=virtio,format=raw,readonly=on",
+        "-append", "console=ttyAMA0 rdinit=/init panic=1 quiet"], true)?
+    defer std.sys.IoChild.abort(move guest)
+    let _ = console(mut guest, SEED_OK, blood || !daemon.is_empty(), false, "BOOTTIMING")?
+}
+
+pub fn boot_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let images = ""
+    let archive = ""
+    let daemon = ""
+    let firmware = "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
+    let blood = false
+    if args.len() == 3 && args[1] == "--check-kernel" && args[0] == "boot" {
+        check_kernel(args[2])?
+        return
+    }
+    let i = 1u64
+    while i < args.len() {
+        let opt = args[i]
+        i += 1
+        if opt == "--require-blood" { blood = true; continue }
+        require(i < args.len(), "Missing value for $opt")?
+        if opt == "--images" { images = args[i].clone() }
+        else if opt == "--seed" { archive = args[i].clone() }
+        else if opt == "--daemon" { daemon = args[i].clone() }
+        else if opt == "--firmware" && args[0] == "efi" { firmware = args[i].clone() }
+        else { fail invalid("Unexpected option $opt") }
+        i += 1
+    }
+    if args[0] == "efi" {
+        require(daemon.is_empty() && archive.is_empty(), "efi accepts --images and --firmware")?
+        if images.is_empty() { images = "bin/os-daemon" }
+        efi_boot(images, firmware)?
+        return
+    }
+    require(images.is_empty() != archive.is_empty(), "boot requires --images DIR or --seed ARCHIVE")?
+    if archive.is_empty() { image_boot(images, daemon, blood)? }
+    else { seed_boot(archive, daemon, blood)? }
+}
+
+priv fn efi_boot(images: str, firmware: str) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let paths: Vec<str> = ["$images/Image", "$images/rootfs.ext2", firmware.clone()]
+    for p in paths { require(!p.contains(",") && std.sys.Fs.stat(p)?.kind == .File, "Invalid EFI input $p")? }
+    let work = scratch()?
+    defer clean(work)
+    new_client(work)?
+    capture([e2tool("mke2fs"), "-q", "-t", "ext4", "-F", "$work/state", "32M"])?
+    let token = file_hash("$work/client.pub")?
+    for i in 0..2 {
+        // QEMU binds its own listener. Only connect to the host key received on console.
+        let port = 49152u64 + (std.sys.Clock.now() % 16384u64)
+        let guest = spawn("", ["qemu-system-aarch64", "-machine", "virt", "-cpu", "max", "-accel", "tcg",
+            "-m", "768", "-nographic", "-monitor", "none", "-no-reboot",
+            "-bios", firmware.clone(), "-kernel", "$images/Image",
+            "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1 ferritin_qualify",
+            "-drive", "if=none,id=os,file=$images/rootfs.ext2,format=raw,readonly=on",
+            "-device", "virtio-blk-pci,drive=os", "-drive", "if=none,id=data,file=$work/state,format=raw",
+            "-device", "virtio-blk-pci,drive=data,serial=ferritin-test-state", "-device", "virtio-rng-pci",
+            "-nic", "user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22",
+            "-fw_cfg", "name=opt/ferritin/key,file=$work/client.pub"], true)?
+        defer std.sys.IoChild.abort(move guest)
+        let log = console(mut guest, BOOT_OK, true, false, "EFITIMING")?
+        require(log.lines().contains("FERRITIN_EFI_SSH_OK"), "EFI SSH startup failed")?
+        enroll(work, log)?
+        let ssh = ssh_args(work)
+        ssh.push("-p")
+        ssh.push("$port")
+        ssh.push("probe@127.0.0.1")
+        let action = if i == 0 { "test ! -e token && echo $token > token && sync" } else { "grep -qx $token token" }
+        ssh.push("id -u | grep -qx 1050 && cd /run/state/data && $action")
+        let cmd = command_at("", ssh)
+        std.sys.timeout(mut cmd, 25000000000u64)
+        checked(cmd)?
+        say(if i == 0 { "SSH write and sync passed" } else { "SSH host identity and data persisted" })?
+    }
+}

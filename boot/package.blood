@@ -1,0 +1,12 @@
+Package {
+    name: "hemlin.boot"
+    entry: "hemlin.boot.main"
+    // The toolchain pin lives in workspace.blood (root-only for members).
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock]
+    batches: [
+        Batch { name: "hemlin.boot", marks: [.Leaf], include: [
+            "boot/contract.blood", "boot/boot.blood", "boot/slots.blood", "boot/main.blood"
+        ] },
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["boot/slots_tests.blood"] }
+    ]
+}

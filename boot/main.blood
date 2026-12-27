@@ -1,0 +1,33 @@
+namespace hemlin.boot
+
+// The boot-qualification entry point: the same verbs the lifecycle CLI
+// re-exports (bin/hemlin boot|efi|slots), built standalone as
+// bin/hemlin-boot for the OS repo's image and boot stages.
+const BOOT_CLI_VERSION: str = "0.2.0"
+const BOOT_CLI_USAGE: str = "usage: hemlin-boot boot --images DIR | --seed ARCHIVE [--daemon BIN] [--require-blood]\n       hemlin-boot efi --images DIR [--firmware FD]\n       hemlin-boot slots ROOT stage|boot|rollback|status [--images DIR]\n       hemlin-boot boot --check-kernel DIR\n       hemlin-boot --help | --version"
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1 && (args[0] == "--help" || args[0] == "--version") {
+            let output = if args[0] == "--help" { "$BOOT_CLI_USAGE\n" } else { "hemlin-boot $BOOT_CLI_VERSION\n" }
+            try {
+                std.sys.Stdio.write_out(std.bytes.of_str(output))?
+                return 0u8
+            } catch { std.sys.IoError { .. } => return 1u8 }
+        }
+        if args.is_empty() {
+            std.sys.Stdio.eprintln(BOOT_CLI_USAGE)
+            return 2u8
+        }
+        let verb = args[0]
+        try {
+            if verb == "boot" || verb == "efi" { boot_cmd(args)? }
+            else if verb == "slots" { slots_cmd(args)? }
+            else { std.sys.Stdio.eprintln(BOOT_CLI_USAGE); return 2u8 }
+            0u8
+        } catch {
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("I/O error at $path"); 1u8 },
+        }
+    }
+}

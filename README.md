@@ -39,7 +39,10 @@ Earlier design research
 
 ```
 web/index.html      portal UI (static, served by the daemon)
-cli/                native Blood lifecycle and offline inventory audit
+cli/                native Blood lifecycle CLI and offline inventory audit
+boot/               the OS boot-qualification package: the image contract
+                    and boot|efi|slots (bin/hemlin-boot; the CLI re-exports
+                    them through a path dependency — docs/repo-split.md)
 nasd/main.blood     Blood entry point for the daemon and --inventory
 nasd/hemlin_host.c  C host half: HTTP, argv-allowlist verbs, jobs,
                     users/disks/shares writers and the state file
@@ -61,16 +64,18 @@ and accepts no arbitrary VM names or command lines.
 
 ## Local validation
 
-Tested on Apple Silicon with Blood 0.0.25 and Clang. The package
-manifests pin `toolchain: "0.0.25"`, so run `blood toolchain install
-0.0.25` once per machine. Each package then dispatches to that compiler.
+Tested on Apple Silicon with Blood 0.0.25 and Clang. The workspace pin
+(`workspace.blood`) pins `toolchain: "0.0.25"`, so run `blood toolchain
+install 0.0.25` once per machine. Each package then dispatches to that
+compiler.
 The first command only needs a C compiler. All disks here are
 synthetic or virtual.
 
 ```sh
 bash scripts/test-host.sh
 mkdir -p bin
-(cd cli && blood test && blood lint && blood build --release -o ../bin/hemlin)
+(cd cli && blood test hemlin.cli && blood lint && blood build --release -o ../bin/hemlin)
+(cd boot && blood build --release -o ../bin/hemlin-boot)
 (cd nasd && blood test && blood lint)
 bash scripts/test-native.sh --offline
 bash tests/docker.sh
@@ -124,8 +129,10 @@ bash scripts/vm.sh efi --images bin/os-daemon
 ```
 
 The wrapper builds the Blood CLI on demand. After the build, you can
-run the same commands directly with `bin/hemlin boot`, `bin/hemlin efi`,
-`bin/hemlin slots` and `bin/hemlin native` from the repository root.
+run the same commands directly with `bin/hemlin-boot boot`,
+`bin/hemlin-boot efi` and `bin/hemlin-boot slots` — the boot-qualification
+tool — and `bin/hemlin native` from the repository root. The lifecycle CLI
+re-exports the boot verbs through its dependency on the boot package.
 See [native VM](docs/native-vm.md) and [A/B updates](docs/updates.md).
 
 The boot test requires qemu-system-aarch64. It attaches only the generated

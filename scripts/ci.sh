@@ -95,18 +95,22 @@ record() { # record <result> <name> <seconds> <detail>
 
 checked_stage() {
   case $1 in
-    cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-qemu|ferritin-in-ferritin)
+    cli-lifecycle|guestagent|guestagent-vz|lima-offline|native-qemu|ferritin-in-ferritin)
       bash scripts/build-cli.sh || return 1 ;;
   esac
   case $1 in
-    cli-lifecycle|slots)
+    boot-*|efi|slots)
+      bash scripts/build-boot.sh || return 1 ;;
+  esac
+  case $1 in
+    cli-lifecycle)
       (cd tests && blood lint && blood build --release ${blood_flags} -o ../bin/ferritin-tests) || return 1 ;;
   esac
   case $1 in
     boot-image|guestagent)
-      bin/hemlin boot --check-kernel bin/os || return 1 ;;
+      bin/hemlin-boot boot --check-kernel bin/os || return 1 ;;
     boot-image-daemon|efi|slots|ferritin-in-ferritin)
-      bin/hemlin boot --check-kernel bin/os-daemon || return 1 ;;
+      bin/hemlin-boot boot --check-kernel bin/os-daemon || return 1 ;;
   esac
   shift
   "$@"
@@ -116,7 +120,7 @@ run() { # run <name> <command...>
   local name=$1 t0=$SECONDS rc=0
   shift
   case $name in
-    cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|ferritin-in-ferritin)
+    blood-boot|cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|ferritin-in-ferritin)
       if ! blood_ok; then skip "$name" "need Blood 0.0.25"; return; fi ;;
   esac
   printf '==> %-26s ' "$name"
@@ -158,10 +162,18 @@ fi
 # the host build goes to bin/ferritin-nasd-native like test-native.sh.
 if want blood-cli; then
   if blood_ok; then
-    run blood-cli bash -c "cd cli && blood test && blood lint &&
+    run blood-cli bash -c "cd cli && blood test hemlin.cli && blood lint &&
       blood build --release ${blood_flags} -o ../bin/hemlin"
   else
     skip blood-cli "no blood or toolchain 0.0.25 not installed"
+  fi
+fi
+if want blood-boot; then
+  if blood_ok; then
+    run blood-boot bash -c "cd boot && blood build --release ${blood_flags} -o ../bin/hemlin-boot &&
+      blood test hemlin.boot && blood lint"
+  else
+    skip blood-boot "no blood or toolchain 0.0.25 not installed"
   fi
 fi
 if want blood-nasd; then
@@ -188,14 +200,20 @@ fi
 
 if want lima-offline; then
   if [[ $(uname -s) == Darwin ]]; then
-    run lima-offline bash -c 'bash tests/lima-offline.sh && bash tests/x86_64-artifacts.sh'
+    # Each split checkout runs the half it owns (docs/repo-split.md):
+    # hemlin-vm keeps the lima transport, hemlin-os the x86-64
+    # artifact publication.
+    run lima-offline bash -c 'rc=0
+      if [[ -f tests/lima-offline.sh ]]; then bash tests/lima-offline.sh || rc=$?; fi
+      if [[ -f tests/x86_64-artifacts.sh ]]; then bash tests/x86_64-artifacts.sh || rc=$?; fi
+      exit $rc'
   else
     run lima-offline bash tests/lima-offline.sh
   fi
 fi
 
 if want native-vm; then
-  run native-vm bash -c 'cd cli && blood test'
+  run native-vm bash -c 'cd cli && blood test hemlin.cli'
 fi
 
 if want native-qemu; then
@@ -247,7 +265,7 @@ fi
 if want boot-seed; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]]; then
-    run boot-seed bin/hemlin boot --seed "$seed"
+    run boot-seed bin/hemlin-boot boot --seed "$seed"
   else
     skip boot-seed "need qemu-system-aarch64 + debugfs + cpio + seed image"
   fi
@@ -256,7 +274,7 @@ fi
 if want boot-seed-daemon; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]] && daemon_ok; then
-    run boot-seed-daemon bin/hemlin boot --seed "$seed" \
+    run boot-seed-daemon bin/hemlin-boot boot --seed "$seed" \
       --daemon bin/ferritin-nasd
   else
     skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/ferritin-nasd"
@@ -265,7 +283,7 @@ fi
 
 if want boot-image; then
   if have qemu-system-aarch64 && images_ok bin/os; then
-    run boot-image bin/hemlin boot --images bin/os
+    run boot-image bin/hemlin-boot boot --images bin/os
   else
     skip boot-image "need qemu-system-aarch64 + bin/os images"
   fi
@@ -273,8 +291,8 @@ fi
 
 boot_daemon() {
   # Boot what ships before overlaying today's binary on a private copy.
-  bin/hemlin boot --images bin/os-daemon --require-blood || return 1
-  bin/hemlin boot --images bin/os-daemon --daemon bin/ferritin-nasd
+  bin/hemlin-boot boot --images bin/os-daemon --require-blood || return 1
+  bin/hemlin-boot boot --images bin/os-daemon --daemon bin/ferritin-nasd
 }
 
 if want boot-image-daemon; then
@@ -290,7 +308,7 @@ fi
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
     have ssh && [[ -f $firmware ]] && images_ok bin/os-daemon; then
-    run efi bin/hemlin efi --images bin/os-daemon --firmware "$firmware"
+    run efi bin/hemlin-boot efi --images bin/os-daemon --firmware "$firmware"
   else
     skip efi "need qemu + EDK II firmware + mke2fs + bin/os-daemon images"
   fi
@@ -298,7 +316,9 @@ fi
 
 if want slots; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon; then
-    run slots bin/ferritin-tests slots
+    # The slots suite lives in the boot package's test batch (it drives
+    # bin/hemlin-boot against the daemon images).
+    run slots bash -c "cd boot && blood test hemlin.boot"
   else
     skip slots "need qemu + debugfs + bin/os-daemon images"
   fi

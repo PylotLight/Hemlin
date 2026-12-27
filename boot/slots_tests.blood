@@ -1,0 +1,80 @@
+namespace hemlin.boot
+
+// The slots integration suite: the A/B promotion, rollback and corruption
+// fallback against the real boot tool. It runs from the package directory
+// (blood test), so the tool and the daemon images are its ../bin siblings.
+
+@derive(std.Json)
+struct State {
+    active: Option<str>, pending: Option<str>, tries: u64,
+    slots: Map<str, Map<str, str>>,
+}
+
+priv fn expect(value: bool, message: str) fails { std.sys.IoError } {
+    if !value { fail std.sys.io(.Invalid, message) }
+}
+
+priv fn execute(args: Vec<str>, env: Vec<str>, code: u8) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(args[0])
+    for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+    if !env.is_empty() { cmd.env = .Some(env.clone()) }
+    std.sys.timeout(mut cmd, 240000000000u64)
+    let out = std.sys.Process.run_status(cmd)?
+    let line = std.text.join(args, " ")
+    let errors = out.stderr
+    let report = out.stdout
+    expect(!out.timed_out && out.status == .Code { code: code }, "$line expected exit $code\n$errors\n$report")?
+    out
+}
+
+priv fn slot(dir: str, op: str, error: str) -> State needs { std.sys.Process } fails { std.sys.IoError } {
+    let images = if op == "candidate" { "$dir/candidate" } else { "../bin/os-daemon" }
+    let action = if op == "candidate" { "stage" } else { op.clone() }
+    let args: Vec<str> = ["../bin/hemlin-boot", "slots", dir.clone(), action, "--images", images]
+    let out = execute(args, [], if error.is_empty() { 0 } else { 1 })?
+    if !error.is_empty() {
+        expect(out.stderr.contains(error), out.stderr)?
+        return slot(dir, "status", "")?
+    }
+    let lines = out.stdout.trim().split("\n")
+    try { std.json.decode<State>(lines[lines.len()-1])? } catch {
+        std.json.Bad { .. } => fail std.sys.io(.Invalid, "Bad slots response for $op"),
+    }
+}
+
+priv fn slots(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    expect(slot(dir, "stage", "")?.pending == .Some("A"), "first trial")?
+    expect(slot(dir, "boot", "")?.active == .Some("A"), "confirm A")?
+    expect(slot(dir, "stage", "")?.active == .Some("A"), "second trial")?
+    expect(slot(dir, "boot", "")?.active == .Some("B"), "confirm B")?
+    expect(slot(dir, "rollback", "")?.pending == .Some("A"), "rollback trial")?
+    expect(slot(dir, "boot", "")?.active == .Some("A"), "confirm rollback")?
+    let candidate = "$dir/candidate"
+    std.sys.Fs.create_dir(candidate)?
+    for file in ["Image", "rootfs.ext2"] { std.sys.Fs.copy_file("../bin/os-daemon/$file", "$candidate/$file")? }
+    let debugfs = std.sys.which("debugfs", .BinaryOnly) ?? "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
+    execute([debugfs.clone(), "-w", "-R", "rm /usr/bin/hemlin-nasd", "$candidate/rootfs.ext2"], [], 0)?
+    execute([debugfs, "-w", "-R", "rm /usr/bin/ferritin-nasd", "$candidate/rootfs.ext2"], [], 0)?
+    let staged = slot(dir, "candidate", "")?
+    expect(staged.slots.get_cloned("A") != staged.slots.get_cloned("B"), "candidate unchanged")?
+    for remaining in [1u64, 0u64] {
+        let state = slot(dir, "boot", "Missing or out of order: FERRITIN_ABI_OK")?
+        expect(state.active == .Some("A") && state.pending == .Some("B") && state.tries == remaining, "readiness attempts")?
+    }
+    expect(slot(dir, "boot", "")?.active == .Some("A"), "readiness fallback")?
+    slot(dir, "stage", "")?
+    std.sys.Fs.write("$dir/B/Image", b"damaged")?
+    for remaining in [1u64, 0u64] {
+        expect(slot(dir, "boot", "integrity check failed")?.tries == remaining, "integrity attempts")?
+    }
+    let state = slot(dir, "boot", "")?
+    expect(state.active == .Some("A") && state.pending is .None && !state.slots.contains("B"), "corruption fallback")?
+}
+
+test "A/B promotion, rollback and corruption fallback" {
+    provide { std.sys.Host } {
+        let dir = scratch()?
+        defer clean(dir)
+        slots(dir)?
+    }
+}

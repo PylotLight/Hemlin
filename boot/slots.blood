@@ -1,0 +1,121 @@
+namespace hemlin.boot
+
+// A/B slot promotion for the image: stage a candidate into the inactive
+// slot, boot it, and keep it only when it qualifies. Rollback re-enters
+// the previous slot. Slot names and hash keys retain the on-disk
+// slots.json format.
+@derive(std.Json)
+struct Slots {
+    active: Option<str>, pending: Option<str>,
+    slots: Map<str, Map<str, str>>, tries: u64,
+}
+
+priv fn read_slots(path: str) -> Slots needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? {
+        return Slots { active: .None, pending: .None, slots: Map.new(), tries: 0 }
+    }
+    let text = load(path)?
+    let state = try { std.json.decode<Slots>(text)? } catch {
+        std.json.Bad { .. } => fail invalid("Invalid slots.json"),
+    }
+    for key in [state.active.clone(), state.pending.clone()] {
+        match key {
+            .Some(name) => require((name == "A" || name == "B") && state.slots.contains(name), "Unknown slot")?,
+            .None => {},
+        }
+    }
+    require(state.tries <= 2 && (state.pending is .None || state.pending != state.active), "Invalid trial")?
+    state
+}
+
+priv fn commit_slots(path: str, state: Slots) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_durable(path, std.bytes.of_str(std.json.encode(state)), .Stable)?
+}
+
+priv fn hashes(dir: str) -> Map<str, str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let result: Map<str, str> = Map.new()
+    result.insert("Image", file_hash("$dir/Image")?)
+    result.insert("rootfs.ext2", file_hash("$dir/rootfs.ext2")?)
+    result
+}
+
+priv fn stage_images(source: str, dest: str, expected: Map<str, str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let temp = capture(["mktemp", "-d", "$dest/.stage.XXXXXXXX"])?.trim()
+    defer clean(temp)
+    for name in ["Image", "rootfs.ext2"] {
+        let copy = "$temp/$name"
+        std.sys.Fs.copy_file("$source/$name", copy)?
+        let fd = std.sys.Fs.open(copy, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.sync(fd, .Stable)?
+        std.sys.Fs.rename(copy, "$dest/$name")?
+    }
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dest))?
+    require(hashes(dest)? == expected, "Slot readback failed")?
+}
+
+pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    require(args.len() == 3 || (args.len() == 5 && args[3] == "--images"),
+            "slots ROOT stage|boot|rollback|status [--images DIR]")?
+    let root = args[1]
+    let op = args[2]
+    let source = if args.len() == 5 { args[4].clone() } else { "bin/os-daemon" }
+    require(!root.is_empty() && !root.starts_with("-"), "Invalid slot root")?
+    std.sys.Fs.make_dir_all(root)?
+    let lock = std.sys.Fs.lock_path("$root/.lock")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let path = "$root/slots.json"
+    let state = read_slots(path)?
+    let other = if state.active == .Some("A") { "B" } else { "A" }
+    if op == "stage" || op == "rollback" {
+        require(state.pending is .None, "Finish the pending trial first")?
+        if op == "stage" {
+            let expected = hashes(source)?
+            let dest = "$root/$other"
+            capture(["/bin/test", "!", "-L", dest.clone()])?
+            std.sys.Fs.make_dir_all(dest)?
+            require(std.sys.Fs.stat(dest)?.kind == .Dir, "Invalid inactive slot")?
+            if state.active is .Some {
+                let active = if other == "A" { "B" } else { "A" }
+                let a = std.sys.Fs.stat("$root/$active")?
+                let b = std.sys.Fs.stat(dest)?
+                require(a.dev != b.dev || a.inode != b.inode, "Inactive slot aliases active slot")?
+            }
+            // Drop rollback eligibility before replacing either component.
+            let _ = state.slots.remove(other)
+            commit_slots(path, state)?
+            stage_images(source, dest, expected)?
+            state.slots.insert(other.clone(), expected)
+        } else {
+            require(state.active is .Some && state.slots.contains(other), "No previous environment")?
+        }
+        state.pending = .Some(other)
+        state.tries = 2
+    } else if op == "boot" {
+        if state.pending is .Some && state.tries == 0 {
+            let _ = state.slots.remove(other)
+            state.pending = .None
+            commit_slots(path, state)?
+        }
+        let slot = match state.pending {
+            .Some(name) => name.clone(),
+            .None => match state.active {
+                .Some(active) => active.clone(),
+                .None => fail invalid("No confirmed environment. Stage an image first"),
+            },
+        }
+        if state.pending is .Some {
+            state.tries -= 1
+            commit_slots(path, state)?
+        }
+        let dir = "$root/$slot"
+        require(state.slots.get_cloned(slot) == .Some(hashes(dir)?), "Slot integrity check failed")?
+        image_boot(dir, "", true)?
+        require(state.slots.get_cloned(slot) == .Some(hashes(dir)?), "Slot changed during qualification")?
+        state.active = .Some(slot)
+        state.pending = .None
+        state.tries = 0
+    } else { require(op == "status", "Unknown slots action")? }
+    if op != "status" { commit_slots(path, state)? }
+    say(std.json.encode(state))?
+}

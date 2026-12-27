@@ -1,0 +1,245 @@
+namespace hemlin.boot
+
+// The image contract and the shared process/fs helpers, owned by the OS
+// boot-qualification package (docs/repo-split.md). The lifecycle CLI in
+// cli/ consumes this package as a path dependency; its host.blood aliases
+// keep the short names the boot-era call sites use. One source for the
+// image contract: the VM side consumes the OS manifest and artifacts
+// through these helpers, never a second implementation.
+
+const BOOT_OK: str = "FERRITIN_BOOT_OK"
+priv const SEED_OK: str = "FERRITIN_INITRAMFS_OK"
+
+// Keep commands as argv all the way to exec, including paths with spaces.
+pub fn command_at(dir: str, argv: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    if dir != "" { std.sys.in_dir(mut cmd, dir) }
+    std.sys.timeout(mut cmd, 180000000000u64)
+    cmd
+}
+
+pub fn invalid(message: str) -> std.sys.IoError {
+    std.sys.io(.Invalid, message)
+}
+
+pub fn require(value: bool, message: str) fails { std.sys.IoError } {
+    if !value { fail invalid(message) }
+}
+
+fn ok(out: std.sys.Output) -> bool {
+    !out.timed_out && out.status == std.sys.Exit.Code { code: 0 }
+}
+
+pub fn checked(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let result = std.sys.Process.run_status(cmd)?
+    if !ok(result) {
+        let program = cmd.program
+        let error = result.stderr.trim()
+        fail invalid("$program failed $error")
+    }
+    result.stdout
+}
+
+pub fn capture(argv: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    checked(command_at("", argv))?
+}
+
+pub fn say(message: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$message\n"))?
+}
+
+pub fn load(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail invalid("Invalid UTF-8 in $path"),
+        _ => ?,
+    }
+}
+
+pub fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+pub fn scratch() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    capture(["mktemp", "-d", "/tmp/ferritin.XXXXXXXX"])?.trim().clone()
+}
+
+pub fn clean(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.remove_tree(dir)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Could not clean $dir ($kind)") }
+}
+
+pub fn e2tool(tool: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    std.sys.which(tool, .BinaryOnly) ?? "/opt/homebrew/opt/e2fsprogs/sbin/$tool"
+}
+
+pub fn file_hash(path: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let stat = std.sys.Fs.stat(path)?
+    require(stat.kind == .File && stat.len > 0, "Expected nonempty file $path")?
+    capture(["shasum", "-a", "256", "--", path.clone()])?.split_whitespace()[0].clone()
+}
+
+pub fn digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+pub fn letter(c: u8) -> bool { c >= 97u8 && c <= 122u8 }
+
+// The serial-console contract: ordered readiness markers decide when a
+// boot is qualified, and the wall/kernel clocks are reported per boot.
+pub fn ready(log: str, marker: str, blood: bool, runtime: bool) -> bool fails { std.sys.IoError } {
+    let required: Vec<str> = []
+    if runtime {
+        required.push("FERRITIN_DOCKER_READY")
+        required.push("FERRITIN_K3S_READY")
+    }
+    if blood {
+        if marker == BOOT_OK {
+            required.push("FERRITIN_ABI_OK")
+            required.push("FERRITIN_INVENTORY_OK")
+        }
+        required.push("FERRITIN_BLOOD_OK")
+    }
+    let next = 0u64
+    let lines = log.split("\n")
+    for i in 0..(lines.len() - 1u64) {
+        let line = lines[i]
+        if line == "FERRITIN_WORKLOADS_FAILED" { fail invalid("Workload startup failed") }
+        if line == marker {
+            if next < required.len() {
+                let missing = required[next]
+                fail invalid("Missing or out of order: $missing")
+            }
+            require(!log.contains("seedrng: can't"), "Failed to initialise volatile seed directory")?
+            return true
+        }
+        if next < required.len() && line == required[next] { next += 1u64 }
+    }
+    false
+}
+
+pub fn seconds(ns: u64) -> str {
+    let whole = ns / 1000000000u64
+    let fraction = (ns / 10000000u64) % 100u64
+    if fraction < 10 { "$whole.0$fraction" } else { "$whole.$fraction" }
+}
+
+priv fn console(mut child: std.sys.IoChild, marker: str, blood: bool, runtime: bool, timing: str) -> str needs { std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let watch = std.sys.Signals.open([.Int, .Term])?
+    defer close_watch(move watch)
+    watch_console(watch, mut child, marker, blood, runtime, timing)?
+}
+
+pub fn close_watch(move watch: std.sys.SignalWatcher) needs { std.sys.Signals, std.sys.Stdio } {
+    try { std.sys.Signals.close(move watch)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Closing signal watcher failed ($kind)") }
+}
+
+pub fn watch_console(watch: std.sys.SignalWatcher, mut child: std.sys.IoChild, marker: str, blood: bool, runtime: bool, timing: str) -> str needs { std.sys.Signals, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let limit = if runtime { 1200000000000u64 } else { 90000000000u64 }
+    let log = ""
+    while !ready(log, marker, blood, runtime)? {
+        let elapsed = std.sys.Clock.now() - start
+        require(elapsed < limit, "Timeout waiting for $marker")?
+        let chunk = std.bytes.Bytes.new()
+        require(std.sys.Signals.try_recv(watch)? is .None, "Boot interrupted")?
+        let n = try { child.read_stdout_within(mut chunk, 300000000u64)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => continue,
+            _ => ?,
+        }
+        require(n > 0, "Guest exited before $marker")?
+        let block = std.bytes.Bytes.into_str_lossy(move chunk).replace("\r", "")
+        std.sys.Stdio.write_out(std.bytes.of_str(block))?
+        log = std.text.concat(log, block)
+        require(log.len() < 4194304, "Excessive serial output")?
+    }
+    let wall = seconds(std.sys.Clock.now() - start)
+    let kernel = "n/a"
+    for line in log.lines() {
+        if line == marker { break }
+        if line.starts_with("[") && line.contains("]") {
+            let stamp = line.split("]")[0].trim_matches("[").trim()
+            if stamp.contains(".") && digit(stamp.byte(0)) { kernel = std.text.concat(stamp, "s") }
+        }
+    }
+    say("FERRITIN_$timing wall=${wall}s kernel_at_marker=$kernel")?
+    log
+}
+
+pub fn spawn(dir: str, argv: Vec<str>, serial: bool) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = command_at(dir, argv)
+    cmd.timeout_ns = 0
+    let opts = std.sys.SpawnOptions.piped()
+    opts.own_group = true
+    opts.stderr = .Inherit
+    if !serial { opts.stdout = .Inherit; opts.stdin = .Null }
+    std.sys.spawn_io(cmd, opts)?
+}
+
+// The embedded init script and loader paths belong to the image being booted.
+pub fn image_product(work: str) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if debug(work, "stat /etc/init.d/S99hemlin", false)?.contains("Type: regular") { "hemlin" } else { "ferritin" }
+}
+
+pub fn debug(work: str, instruction: str, write: bool) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args: Vec<str> = [e2tool("debugfs")]
+    if write { args.push("-w") }
+    args.push("-R")
+    args.push(instruction.clone())
+    args.push("rootfs.ext2")
+    checked(command_at(work, args))?
+}
+
+// debugfs may report success even when it refused a write. Check the bytes.
+pub fn inject(work: str, source: str, path: str, mode: str) needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if debug(work, "stat $path", false)?.contains("Type: regular") {
+        debug(work, "rm $path", true)?
+    }
+    std.sys.Fs.copy_file(source, "$work/payload")?
+    debug(work, "write payload $path", true)?
+    debug(work, "set_inode_field $path mode $mode", true)?
+    if std.sys.Fs.exists("$work/installed")? { std.sys.Fs.remove("$work/installed")? }
+    debug(work, "dump $path installed", false)?
+    let _ = capture(["cmp", source.clone(), "$work/installed"])?
+}
+
+pub fn arm_daemon(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    require(std.sys.Fs.stat(path)?.kind == .File, "Expected regular daemon file")?
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let h = std.sys.Fs.read_exact_at(fd, 0, 20)?
+    require(h[0] == 127 && h[1] == 69 && h[2] == 76 && h[3] == 70 && h[4] == 2 &&
+        h[5] == 1 && h[18] == 183 && h[19] == 0, "Expected an aarch64 ELF daemon")?
+}
+
+// Key-only SSH with a pinned host identity: the guest key is enrolled once
+// and a changed key fails the boot instead of being accepted.
+pub fn enroll(work: str, log: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let key = ""
+    for line in log.lines() {
+        if line.starts_with("FERRITIN_HOSTKEY ssh-ed25519 ") {
+            let fields = line.split_whitespace()
+            require(fields.len() == 3 && key.is_empty(), "Invalid SSH host key marker")?
+            let value = fields[2]
+            for i in 0..value.len() {
+                let c = value.byte(i)
+                require(letter(c) || (c >= 65 && c <= 90) || digit(c) || c == 43 || c == 47 || c == 61,
+                        "Invalid SSH host key encoding")?
+            }
+            key = "ferritin-native ssh-ed25519 $value\n"
+        }
+    }
+    require(!key.is_empty(), "Missing SSH host key")?
+    let hosts = "$work/hosts"
+    if std.sys.Fs.exists(hosts)? {
+        require(load(hosts)? == key, "Guest host key changed")?
+    } else { save(hosts, key)? }
+}
+
+pub fn ssh_args(work: str) -> Vec<str> {
+    ["ssh", "-F", "/dev/null", "-i", "$work/client", "-o", "HostKeyAlias=ferritin-native",
+     "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=\"$work/hosts\"",
+     "-o", "GlobalKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+     "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
+     "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes"]
+}
+
+pub fn new_client(work: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let _ = capture(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "$work/client"])?
+}
