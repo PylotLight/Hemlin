@@ -1,0 +1,38 @@
+#!/bin/sh
+# S99live — the live-environment boot step (docs/nas-hardware-install.md §7).
+#
+# Same contract as S99ferritin (identity checks, disk report) but WITHOUT
+# the poweroff: a live session stays up for console/ssh. Then copytoram:
+# find the ISO9660 volume carrying rootfs.squashfs, loop-mount it, and
+# switch_root into it. Idempotent — once the squashfs root is mounted the
+# guard exits, so the re-run of rcS inside the new root is a no-op.
+[ "$1" = start ] || exit 0
+set -eu
+test "$(uname -m)" = x86_64
+echo "Ferritin OS live $(uname -mr) pid1=$(cat /proc/1/comm)"
+
+# Read-only disk report on whatever hardware this is.
+for d in /sys/block/sd* /sys/block/vd* /sys/block/nvme*n1 /sys/block/sr*; do
+    [ -e "$d/size" ] || continue
+    echo "disk ${d##*/} sectors=$(cat "$d/size") ro=$(cat "$d/ro")"
+done
+
+# Already inside the squashfs root (rcS re-runs after switch_root).
+grep -q " /newroot\| / squashfs\|squashfs " /proc/mounts && exit 0
+grep -q squashfs /proc/mounts && exit 0
+
+mnt=$(mktemp -d /mnt-live.XXXXXX)
+mkdir -p /newroot
+for c in /dev/sr0 /dev/sr1 /dev/sda /dev/sdb /dev/sdc /dev/sdd \
+         /dev/sda1 /dev/sdb1 /dev/sdc1 /dev/sdd1; do
+    [ -b "$c" ] || continue
+    mount -r -t iso9660 "$c" "$mnt" 2>/dev/null || continue
+    [ -e "$mnt/rootfs.squashfs" ] || { umount "$mnt"; continue; }
+    dev=$(losetup -f --show "$mnt/rootfs.squashfs")
+    mount -t squashfs -o ro "$dev" /newroot
+    echo FERRITIN_X86_64_LIVE_OK
+    umount "$mnt" 2>/dev/null || true
+    exec switch_root /newroot /sbin/init
+done
+echo "S99live: no ISO9660 volume with rootfs.squashfs" >&2
+exit 1

@@ -4,3 +4,8 @@
 # both off; this fragment is the x86-64 tree's only local deviation.
 CONFIG_BLOCKDEV=y
 CONFIG_MKFS_EXT2=y
+# Live-environment applets (S99live): losetup for the squashfs loop mount,
+# switch_root to leave the initramfs for the squashfs root. Harmless for
+# the minimal artifact — the one-shot check never calls them.
+CONFIG_LOSETUP=y
+CONFIG_SWITCH_ROOT=y
