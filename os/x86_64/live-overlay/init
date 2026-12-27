@@ -1,45 +1,33 @@
 #!/bin/sh
-# The live initramfs's /init (docs/nas-hardware-install.md §7).
-#
-# Buildroot's injected /init runs rcS and then drops to a getty, but
-# busybox switch_root refuses to run as anything but PID 1 — so the
-# copytoram switch lives here, in the process the kernel started:
-# mount the pseudo filesystems, run rcS (S41live DHCP, S98storage,
-# S99live's ISO lookup + squashfs mount + LIVE_OK marker), and switch
-# root as PID 1.
-#
-# /newroot must carry NO submounts at the switch: MS_MOVE fails with
-# EPERM on a mount tree with children — and with submounts on the
-# target too, so /init unmounts the pseudo filesystems before the
-# switch. Everything the new root needs beyond the squashfs itself
-# (devtmpfs, /proc, /sys, tmpfs /var /var/run /tmp, a tmpfs over
-# /etc/dropbear for dropbear's host keys) is mounted from inside by
-# S01live, once the switch has landed.
-#
-# With no squashfs root found, stay here with a shell on the console —
-# a usable trial fallback, not a dead end.
+# Stage the live root in PID 1. Services start only after switch_root.
 mkdir -p /proc /sys /dev /newroot
-mount -t proc proc /proc 2>/dev/null
-mount -t sysfs sys /sys 2>/dev/null
-mount -t devtmpfs dev /dev 2>/dev/null || mdev -s 2>/dev/null
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
 
-/etc/init.d/rcS
+if /etc/init.d/S99live start &&
+   grep -q '^[^ ]* /newroot squashfs ' /proc/mounts; then
+    prepare_root() {
+        # Keep Buildroot's /var symlinks, including /var/run -> /run.
+        mount -t tmpfs -o mode=0755 tmpfs /newroot/run &&
+        mount -t tmpfs -o mode=0755 tmpfs /newroot/var/lib &&
+        mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp &&
+        mount --make-rprivate / &&
+        mount --move /sys /newroot/sys &&
+        mount --move /proc /newroot/proc &&
+        mount --move /dev /newroot/dev
+    }
 
-if grep -q squashfs /proc/mounts; then
-    # MS_MOVE refuses a target with submounts and a mount tree residing
-    # under a shared mount: bare / AND private propagation before the
-    # switch. S01live re-mounts the pseudo filesystems inside the new
-    # root.
-    priv=""
-    for p in "--make-rprivate /" "-o rprivate /" "-o remount,rprivate /"; do
-        mount $p 2>/dev/null && { priv="$p"; break; }
+    if prepare_root; then
+        exec switch_root /newroot /sbin/init
+    fi
+    # Restore mounts already moved if the handoff failed partway.
+    for fs in proc sys; do
+        mount --move "/newroot/$fs" "/$fs" 2>/dev/null || true
     done
-    echo "live /init: propagation: ${priv:-none}"
-    umount /dev 2>/dev/null || umount -l /dev 2>/dev/null
-    umount /sys 2>/dev/null || umount -l /sys 2>/dev/null
-    umount /proc 2>/dev/null || umount -l /proc 2>/dev/null
-    exec switch_root /newroot /sbin/init
+    echo "Hemlin live: could not prepare squashfs root" >&2
+else
+    echo "Hemlin live: no squashfs root found" >&2
 fi
 
-echo "ferritin live: no squashfs root found — staying in the initramfs"
 exec cttyhack /bin/sh
