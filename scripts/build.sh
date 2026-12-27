@@ -6,12 +6,12 @@
 #
 # The Fedora builder requires a network on first use. The Blood toolchain
 # is mounted from bloodos/vendor and compilation runs offline.
-#   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.24
+#   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.25
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 source "$REPO/scripts/lib-env.sh"
 PLATFORM="${PLATFORM:-linux/arm64}"
-vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.24"
+vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.25"
 case "$PLATFORM" in
   linux/arm64) machine=aarch64; artifact=ferritin-nasd ;;
   linux/amd64) machine=x86-64; vendor="$vendor-x86_64"; artifact=ferritin-nasd-amd64 ;;

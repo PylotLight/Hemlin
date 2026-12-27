@@ -41,9 +41,9 @@ blood_flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full') || exit "$?"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# The manifests pin toolchain 0.0.24; brew's launcher may be older.
+# The manifests pin toolchain 0.0.25; brew's launcher may be older.
 blood_ok() {
-  have blood && blood toolchain list 2>/dev/null | grep -q '0\.0\.24'
+  have blood && blood toolchain list 2>/dev/null | grep -q '0\.0\.25'
 }
 
 debugfs_path() {
@@ -117,7 +117,7 @@ run() { # run <name> <command...>
   shift
   case $name in
     cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|ferritin-in-ferritin)
-      if ! blood_ok; then skip "$name" "need Blood 0.0.24"; return; fi ;;
+      if ! blood_ok; then skip "$name" "need Blood 0.0.25"; return; fi ;;
   esac
   printf '==> %-26s ' "$name"
   if checked_stage "$name" "$@" >"$logdir/$name.log" 2>&1; then
@@ -161,7 +161,7 @@ if want blood-cli; then
     run blood-cli bash -c "cd cli && blood test && blood lint &&
       blood build --release ${blood_flags} -o ../bin/hemlin"
   else
-    skip blood-cli "no blood or toolchain 0.0.24 not installed"
+    skip blood-cli "no blood or toolchain 0.0.25 not installed"
   fi
 fi
 if want blood-nasd; then
@@ -169,7 +169,7 @@ if want blood-nasd; then
     run blood-nasd bash -c "cd nasd && blood test && blood lint &&
       blood build --release ${blood_flags} -o ../bin/ferritin-nasd-native"
   else
-    skip blood-nasd "no blood or toolchain 0.0.24 not installed"
+    skip blood-nasd "no blood or toolchain 0.0.25 not installed"
   fi
 fi
 
