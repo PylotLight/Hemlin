@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# mac-proof.sh <idecd|usbstick> — the §7.1 Mac verbs, one boot path.
+# Boots the verified live ISO as the sole medium under Mac QEMU TCG
+# with the cocoa display + VGA/xhci/usb-kbd + the hostfwd ssh verb,
+# serial to a log. Interaction (tty1 login, enroll, capture commands)
+# happens at the console window; this script only launches and waits.
+set -euo pipefail
+path=${1:?idecd|usbstick}
+cd "$(dirname "$0")/.."
+stem=bin/hemlin-os-$(cat VERSION)-x86_64-live
+fw="$(brew --prefix qemu)/share/qemu/edk2-x86_64-code.fd"
+test -s "$fw"
+test -s "$stem.iso"
+log="/tmp/mac-$path.log"
+: > "$log"
+qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 1024 \
+  -nodefaults -no-reboot -monitor none -serial stdio -display cocoa \
+  -drive "if=pflash,format=raw,readonly=on,file=$fw" \
+  -device VGA -device qemu-xhci -device usb-kbd \
+  -nic user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:22220-:22 \
+  $( [[ $path == idecd ]] \
+      && echo "-drive if=none,id=cd,file=$stem.iso,format=raw,media=cdrom,readonly=on -device ide-cd,drive=cd,bootindex=1" \
+      || echo "-drive if=none,id=stick,file=$stem.iso,format=raw,readonly=on -device usb-storage,drive=stick,bootindex=1" \
+  ) </dev/null >"$log" 2>&1 &
+qpid=$!
+echo "qemu pid $qpid — log $log"
+for _ in $(seq 1 240); do
+  grep -q '^hemlin login:' "$log" 2>/dev/null && { echo "LOGIN PROMPT UP"; exit 0; }
+  kill -0 "$qpid" 2>/dev/null || { echo "QEMU DIED"; tail -5 "$log"; exit 1; }
+  sleep 1
+done
+echo "TIMEOUT WAITING FOR PROMPT"; tail -5 "$log"; exit 1
