@@ -34,6 +34,9 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#if defined(__linux__) && __has_include(<sys/sysmacros.h>)
+#include <sys/sysmacros.h>
+#endif
 #include <sys/wait.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -1979,17 +1982,31 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     close(fd);
 }
 
-/* Ask for one explicit column. Human-readable losetup output can contain
- * extra fields and paths with parentheses. Empty or ambiguous rows fail. */
+/* Identify the backing file by device+inode, never by its path string:
+ * losetup reports BACK-FILE as the kernel renders it in the caller's mount
+ * namespace, and after a service restart the same file renders as
+ * "/disks/data0.img" instead of "/var/lib/ferritin/disks/data0.img" (the
+ * state directory is a subdir bind in the new namespace), which deadlocked
+ * reconcile — mount active, restore skipped, ready never true. Device and
+ * inode are namespace-independent. Empty, blank or multi-row answers fail. */
 static bool loop_attached(const char *dev, const char *file) {
-    char *argv[] = {"losetup", "--list", "--noheadings", "--output", "BACK-FILE",
-                    (char *)dev, NULL};
+    struct stat st;
+    if (stat(file, &st)) return false;
+    char *argv[] = {"losetup", "--list", "--noheadings", "--output",
+                    "NAME,BACK-MAJ,BACK-MIN,BACK-INO", (char *)dev, NULL};
     int code = -1;
     char *out = argv_capture(argv, &code);
     if (!out || code) { free(out); return false; }
     size_t n = strlen(out);
     if (n && out[n - 1] == '\n') out[--n] = 0;
-    bool ok = n && !strchr(out, '\n') && !strcmp(out, file);
+    char name[64], extra;
+    unsigned long long maj, min, ino;
+    bool ok = n && !strchr(out, '\n') &&
+              sscanf(out, "%63s %llu %llu %llu %c", name, &maj, &min, &ino, &extra) == 4 &&
+              !strcmp(name, dev) &&
+              maj == (unsigned long long)major(st.st_dev) &&
+              min == (unsigned long long)minor(st.st_dev) &&
+              ino == (unsigned long long)st.st_ino;
     free(out);
     return ok;
 }

@@ -112,9 +112,22 @@ int main(int argc, char **argv) {
                 getenv("FERRITIN_LOSETUP_BACKING")) return 1; /* busy */
             if (argc == 6 && !strcmp(argv[1], "--list") &&
                 !strcmp(argv[2], "--noheadings") && !strcmp(argv[3], "--output") &&
-                !strcmp(argv[4], "BACK-FILE") && !strcmp(argv[5], "/dev/loop9")) {
+                !strcmp(argv[4], "NAME,BACK-MAJ,BACK-MIN,BACK-INO") &&
+                !strcmp(argv[5], "/dev/loop9")) {
                 const char *backing = getenv("FERRITIN_LOSETUP_BACKING");
-                if (backing && *backing) puts(backing);
+                if (backing && *backing && strchr(backing, '\n')) {
+                    puts("/dev/loop9 0 0 0");
+                    puts("/dev/loop9 0 0 0");
+                    return 0;
+                }
+                struct stat st;
+                if (backing && *backing && !stat(backing, &st))
+                    printf("/dev/loop9 %llu %llu %llu\n",
+                           (unsigned long long)major(st.st_dev),
+                           (unsigned long long)minor(st.st_dev),
+                           (unsigned long long)st.st_ino);
+                else
+                    puts("/dev/loop9 0 0 0");
                 return 0;
             }
             for (int i = 1; i < argc; i++)
@@ -364,10 +377,23 @@ int main(int argc, char **argv) {
     snprintf(data0img, sizeof(data0img), "%s/disks/data0.img", dir);
     snprintf(data0mnt, sizeof(data0mnt), "%s/mnt/data0", dir);
     snprintf(ghostimg, sizeof(ghostimg), "%s/disks/ghost.img", dir);
-    setenv("FERRITIN_LOSETUP_BACKING", "/tmp/a(b).img", 1);
-    assert(loop_attached("/dev/loop9", "/tmp/a(b).img"));
+    /* backing identity is device+inode: parentheses in the name are data,
+     * a different file with the same spelling habits is not the backing */
+    snprintf(path, sizeof(path), "%s/a(b).img", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fclose(pf);
+    char parenimg[600];
+    snprintf(parenimg, sizeof(parenimg), "%s", path);
+    setenv("FERRITIN_LOSETUP_BACKING", parenimg, 1);
+    assert(loop_attached("/dev/loop9", parenimg));
+    snprintf(path, sizeof(path), "%s/other.img", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fclose(pf);
+    assert(!loop_attached("/dev/loop9", path));
     setenv("FERRITIN_LOSETUP_BACKING", "/tmp/a.img\n/tmp/b.img", 1);
-    assert(!loop_attached("/dev/loop9", "/tmp/a.img"));
+    assert(!loop_attached("/dev/loop9", parenimg));
     snprintf(attach, sizeof(attach), "losetup /dev/loop9 %s\n", data0img);
     snprintf(mounted, sizeof(mounted),
              "nsenter --mount=/proc/1/ns/mnt mount /dev/loop9 %s\n", data0mnt);
