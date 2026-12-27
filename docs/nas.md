@@ -1,5 +1,15 @@
 # Bare-metal NAS bring-up
 
+**H1.2 shipping decision (2026-12-28).** Ship the Blood 0.0.25 daemon in the image against its qualified Linux ABI, run HTTP unprivileged and confine privileged NAS operations to a scoped guest helper.
+
+The ARM runtime's boot helper restores only the migrated reference
+layout (locked admin UID 2000 and 256 MiB ext4 data0 on loop1). It
+refuses symlinks, busy loops and foreign paths. The daemon sees only
+the boot-time backing identity and still checks the live mount, device
+and inode. No general account, formatting or export service is enabled.
+Run `bash tests/native-restore.sh` against bin/runtime for the isolated
+two-boot proof. A deployed reference requires its own restart proof.
+
 The first target is an x86-64 UEFI machine with an isolated OS SSD. Everything
 here can be rehearsed on virtual disks. Hemlin now has a storage-write
 API — but only for synthetic loop-file disks on disposable systems:

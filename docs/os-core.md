@@ -9,6 +9,9 @@ and what stays parked. Feeds [status.md](status.md) and
 
 ## The three targets
 
+[H1.2 shipping decision](nas.md) applies to the daemon and runtime
+profiles. The x86 musl installer still needs its own ABI qualification.
+
 | Target | What it is | Artifact | Build | Boot gate | Deploy |
 |---|---|---|---|---|---|
 | **NAS** | The bare-metal x86-64 image with musl, BusyBox PID 1 and the S98storage data path | `bin/hemlin-os-<version>-x86_64-minimal-base.{img,iso,MANIFEST}` | `bash scripts/x86_64.sh deps && bash scripts/x86_64.sh iso` | `bash tests/x86_64.sh` verifies OVMF boot and the storage persistence markers | The [recovery gates](nas.md) govern real hardware writes. |

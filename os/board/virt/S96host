@@ -25,11 +25,17 @@ cd /run/state
 grep -qx hemlin-host-v1 format
 grep -q '^ssh-ed25519 ' client.pub
 chmod 700 .
+[ ! -L lib ]
 mkdir -p lib /run/probe/.ssh
 chmod 755 lib
 mount -o bind lib /var/lib
+[ ! -L /var/lib/hemlin ]
 mkdir -p /var/lib/hemlin
 chown nobody:nobody /var/lib/hemlin
+mkdir -p /run/etc-upper /run/etc-work
+chmod 755 /run/etc-upper
+mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
+/usr/libexec/hemlin-restore-nas
 cp client.pub /run/probe/.ssh/authorized_keys
 chown -R probe:probe /run/probe
 if [ ! -f hostkey ]; then
@@ -42,7 +48,7 @@ ip=$(ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}
 test -n "$ip"
 dropbear -E -s -w -k -r /run/state/hostkey -p "$ip:22"
 cd /
-start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
+PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
     -x "/usr/bin/$nasd"
 for attempt in $(seq 1 20); do
     if wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'; then

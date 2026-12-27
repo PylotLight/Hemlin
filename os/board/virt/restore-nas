@@ -1,0 +1,37 @@
+#!/bin/sh
+# One-shot native reference restore. Run before nasd or workloads, never
+# from HTTP. Only the known migration layout is eligible. The daemon's
+# writable state may request this layout but cannot supply paths or argv.
+set -eu
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+base=/var/lib/hemlin
+state=$base/state.json
+file=$base/disks/data0.img
+target=$base/mnt/data0
+[ -e "$state" ] || exit 0
+for path in "$base" "$state" "$base/disks" "$file" "$base/mnt" "$target"; do
+    [ ! -L "$path" ] || exit 1
+done
+[ -f "$state" ]
+# Accept only the exact canonical prefix emitted by state_save. Other
+# profiles remain visible as drift, without any privileged changes.
+prefix='{"users":["admin"],"disks":[{"name":"data0","file":"/var/lib/hemlin/disks/data0.img","size":268435456,"loop":"/dev/loop1","fs":"ext4","mountpoint":"/var/lib/hemlin/mnt/data0"}],"shares":['
+[ "$(head -c "${#prefix}" "$state")" = "$prefix" ] || exit 0
+[ -f "$file" ] && [ "$(wc -c < "$file")" -eq 268435456 ] || exit 1
+[ ! -e /sys/block/loop1/loop/backing_file ]
+umask 022
+mkdir -p "$target"
+if grep -q " $target " /proc/mounts; then exit 1; fi
+# Never grant the daemon read access to raw block devices. Publish only
+# the kernel's backing identity, on root-owned tmpfs, for its read adapter.
+losetup /dev/loop1 "$file"
+if ! mount -t ext4 -o nodev,nosuid,noexec /dev/loop1 "$target"; then
+    losetup -d /dev/loop1
+    exit 1
+fi
+losetup --list --noheadings --output NAME,BACK-MAJ,BACK-MIN,BACK-INO /dev/loop1 > /run/hemlin-loop1
+chmod 444 /run/hemlin-loop1
+# /etc is a temporary overlay. Recreate the locked, non-login account
+# with a stable UID on each cold boot. Never adopt an existing account.
+adduser -D -H -u 2000 -s /bin/false admin
+echo HEMLIN_NAS_RESTORED

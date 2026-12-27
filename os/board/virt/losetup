@@ -1,0 +1,10 @@
+#!/bin/sh
+# Read-only nasd adapter. The boot helper owns /run/hemlin-loop1.
+# nasd checks the returned device and inode against stat(file) and the
+# currently mounted device. Reject detach, reattach and unrelated loops.
+set -eu
+[ "$#" = 5 ] && [ "$1" = --list ] && [ "$2" = --noheadings ] &&
+    [ "$3" = --output ] && [ "$4" = NAME,BACK-MAJ,BACK-MIN,BACK-INO ] &&
+    [ "$5" = /dev/loop1 ] || exit 1
+[ "$(cat /sys/block/loop1/loop/backing_file)" = /var/lib/hemlin/disks/data0.img ]
+cat /run/hemlin-loop1

@@ -32,6 +32,10 @@ define HEMLIN_INSTALL_RUNTIME
 	$(INSTALL) -D -m 0755 "$(HEMLIN_K3S)" $(TARGET_DIR)/usr/bin/k3s
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S96host \
 		$(TARGET_DIR)/etc/init.d/S96host
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/restore-nas \
+		$(TARGET_DIR)/usr/libexec/hemlin-restore-nas
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/losetup \
+		$(TARGET_DIR)/usr/libexec/hemlin-nas/losetup
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/workloads \
 		$(TARGET_DIR)/usr/libexec/hemlin-workloads
 endef
