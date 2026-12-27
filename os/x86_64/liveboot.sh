@@ -16,6 +16,6 @@ timeout --kill-after=5s 240s qemu-system-x86_64 \
   -drive "if=none,id=live,file=out-live/images/ferritin-x86_64-live.iso,format=raw,readonly=on" \
   -device virtio-blk-pci,drive=live,serial=ferritin-liveiso \
   </dev/null 2>&1 | tr -d '\r' | tee liveboot.log || true
-grep -q "Ferritin OS live" liveboot.log
+grep -q "^Hemlin OS live " liveboot.log
 grep -Fxq FERRITIN_X86_64_LIVE_OK liveboot.log
 grep -q "disk " liveboot.log

@@ -1,14 +1,17 @@
 #!/bin/sh
 # S99live — the live-environment boot step (docs/nas-hardware-install.md §7).
 #
-# Same contract as S99ferritin (identity checks, disk report) but WITHOUT
+# Same contract as S99hemlin (identity checks, disk report) but WITHOUT
 # the poweroff: a live session stays up for console/ssh. Stage the
 # squashfs from the ISO9660 volume for PID 1 to switch into. On the
 # second rcS pass, confirm that squashfs is the running root.
 [ "$1" = start ] || exit 0
 set -eu
 test "$(uname -m)" = x86_64
-echo "Ferritin OS live $(uname -mr) pid1=$(cat /proc/1/comm)"
+. /etc/os-release
+test "$ID" = hemlin
+test "$NAME" = "Hemlin OS"
+echo "Hemlin OS live $(uname -mr) pid1=$(cat /proc/1/comm)"
 
 # Read-only disk report on whatever hardware this is.
 for d in /sys/block/*; do

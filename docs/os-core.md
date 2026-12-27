@@ -1,4 +1,4 @@
-# Ferritin OS core — one tree class, three deployment targets
+# Hemlin OS core — one tree class, three deployment targets
 
 Status: 2026-12-27 consolidation shift (P2). The core is the Buildroot
 external tree class under `os/`: one kernel pin, one init-check idiom, one
@@ -23,6 +23,10 @@ both artifacts, `mkiso.sh` enforces the 16/8 MiB budgets, and
 
 ## What is shared (the consolidation)
 
+- **OS identity** — ARM64 and both x86-64 variants use the same Buildroot
+  overlay for `/etc/os-release`. The ARM64 and minimal x86-64 startup
+  checks run as `S99hemlin`. The boot arguments, disk serials and
+  readiness markers remain compatible with the earlier images.
 - **`scripts/lib-guest.sh`** — the one guest transport for both build
   trees: `ferritin_guest_pin` (the lima.yaml drift guard), `ferritin_guest`,
   `ferritin_guest_send`/`ferritin_guest_fetch` (tar streaming),

@@ -1,12 +1,15 @@
 #!/bin/sh
 [ "$1" = start ] || exit 0
 set -eu
-test "$(hostname)" = ferritin
+test "$(hostname)" = hemlin
+. /etc/os-release
+test "$ID" = hemlin
+test "$NAME" = "Hemlin OS"
 test "$(uname -m)" = x86_64
 test "$(cat /proc/1/comm)" = init
 test "$(readlink /proc/1/exe)" = /bin/busybox
 test "$(cat /sys/firmware/efi/fw_platform_size)" = 64
-echo "Ferritin OS $(uname -mr) UEFI64 pid1=$(cat /proc/1/comm)"
+echo "Hemlin OS $(uname -mr) UEFI64 pid1=$(cat /proc/1/comm)"
 
 check_disk() {
     for disk in /sys/block/vd*; do
@@ -44,7 +47,7 @@ else
         found=1
     done
     if [ "$found" != 1 ]; then
-        echo "S99ferritin: no boot-volume-shaped disk" >&2
+        echo "S99hemlin: no boot-volume-shaped disk" >&2
         exit 1
     fi
     echo FERRITIN_X86_64_MINIMAL_OK

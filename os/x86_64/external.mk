@@ -21,11 +21,11 @@ TARGET_FINALIZE_HOOKS += FERRITIN_X86_LIVE_INSTALL
 else
 # One-shot initramfs: no network stack or background services.
 define FERRITIN_X86_INSTALL_CHECK
-	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S01syslogd S02klogd S40network S50crond)
+	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S01syslogd S02klogd S40network S50crond S99ferritin)
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S98storage \
 		$(TARGET_DIR)/etc/init.d/S98storage
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S99ferritin \
-		$(TARGET_DIR)/etc/init.d/S99ferritin
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S99hemlin \
+		$(TARGET_DIR)/etc/init.d/S99hemlin
 endef
 TARGET_FINALIZE_HOOKS += FERRITIN_X86_INSTALL_CHECK
 endif

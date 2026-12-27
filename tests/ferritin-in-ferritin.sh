@@ -27,7 +27,7 @@ awk -v pin="$pin" '
 ' <<< "$efi"
 # The SSH client runs in the Fedora guest and lands inside the inner OS.
 grep -Fxq $'ssh\tprobe' <<< "$efi"
-grep -Fxq $'ssh\tferritin' <<< "$efi"
+grep -Fxq -e $'ssh\themlin' -e $'ssh\tferritin' <<< "$efi"
 grep -Fq $'ssh\t'"Linux $pin aarch64 " <<< "$efi"
 grep -Fxq FERRITIN_NESTED_COMPLETE <<< "$efi"
 

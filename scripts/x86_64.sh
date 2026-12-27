@@ -17,7 +17,7 @@ case "${1:-all}" in
 esac
 # The tree and the shared helpers travel together; the guest-side build
 # script sources the helpers inside its own lock.
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 scripts/lib-guest.sh |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest.sh |
   ferritin_guest nice -n 10 bash -ec '
     set -o pipefail
     mkdir -p "$HOME/ferritin-x86_64"

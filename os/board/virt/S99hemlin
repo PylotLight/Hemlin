@@ -2,7 +2,10 @@
 # A successful kernel boot alone cannot satisfy this check.
 [ "$1" = start ] || exit 0
 set -eu
-test "$(hostname)" = ferritin
+test "$(hostname)" = hemlin
+. /etc/os-release
+test "$ID" = hemlin
+test "$NAME" = "Hemlin OS"
 test -b /dev/vda
 test -d /sys/block/vda
 awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/mounts

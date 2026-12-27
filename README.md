@@ -96,6 +96,10 @@ glibc, BusyBox init and a 128 MiB read-only ext4 root. It supports direct
 kernel boot and QEMU EDK II EFI-stub boot. Normal startup leaves SSH off.
 Hardware installation and a production management plane are still pending.
 
+New ARM64 and x86-64 images identify as Hemlin OS in `/etc/os-release`.
+The one-shot boot checks run as `S99hemlin` and retain the serial readiness
+markers used to qualify existing images.
+
 With the dedicated Fedora build guest running, set BUILDROOT to your clean
 Buildroot 2026.11 source directory (default ~/repos/Personal/bloodos/buildroot).
 The script installs build tools inside that VM, streams the source and

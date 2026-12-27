@@ -19,7 +19,7 @@ output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s -- "$pin" "${FERR
 set -euo pipefail
 source /etc/os-release
 [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
-expected="Ferritin OS $1 x86_64 UEFI64 pid1=init"
+expected="$1 x86_64 UEFI64 pid1=init"
 strict=$2
 cd "$HOME/ferritin-x86_64"
 exec 9>.lock
@@ -36,7 +36,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 # The volumes os/x86_64/run.sh builds: one read-only FAT16 boot volume
 # holding the EFI stub (16 MiB — the smallest shape OVMF boots cleanly;
-# S99ferritin asserts that exact sector count), plus two blank writable
+# S99hemlin asserts that exact sector count), plus two blank writable
 # data volumes.
 truncate -s 16M "$work/efi.raw"
 mkfs.fat -F 16 "$work/efi.raw"
@@ -64,7 +64,7 @@ boot() {
     </dev/null 2>&1 | tr -d '\r' > "$log" || rc=$?
   t1=$(date +%s.%N)
   echo "BOOTTIME $log wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')s rc=$rc"
-  grep -E '^(Ferritin OS|vd[^ ]* serial=|FERRITIN_)' "$log" || true
+  grep -E '^((Hemlin|Ferritin) OS|vd[^ ]* serial=|FERRITIN_)' "$log" || true
   if (( rc != want )); then
     echo "--- $log: QEMU exited $rc, wanted $want ---" >&2
     tail -30 "$log" >&2
@@ -91,7 +91,7 @@ data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
         -device virtio-blk-pci,drive=b,serial=ferritin-data-b)
 
 check_disks() {
-  grep -Fxq "$expected" "$1"
+  grep -Fxq -e "Hemlin OS $expected" -e "Ferritin OS $expected" "$1"
   grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' "$1"
   grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' "$1"
 }

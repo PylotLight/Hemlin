@@ -1,10 +1,10 @@
 # BusyBox init runs the check last. Do not need executable mode in the checkout.
 define FERRITIN_INSTALL_VIRT
-	$(RM) $(TARGET_DIR)/etc/init.d/S50dropbear
+	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S99ferritin)
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S98qualify \
 		$(TARGET_DIR)/etc/init.d/S98qualify
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S99ferritin \
-		$(TARGET_DIR)/etc/init.d/S99ferritin
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_PATH)/board/virt/S99hemlin \
+		$(TARGET_DIR)/etc/init.d/S99hemlin
 endef
 TARGET_FINALIZE_HOOKS += FERRITIN_INSTALL_VIRT
 
