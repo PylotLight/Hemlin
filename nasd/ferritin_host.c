@@ -2089,12 +2089,11 @@ uint64_t frt_srv_start(int port) {
         fprintf(stderr, "ferritin: unreadable or malformed state file\n");
         return 0;
     }
-    state_reconcile();
-    if (publishing() || STATE.n_shares) {
-        char *failure = exports_apply(true);
-        if (failure) fprintf(stderr, "ferritin: %s\n", failure);
-        free(failure);
-    }
+    /* Listen before reconcile: the mount pass retries for its whole
+     * budget — the cold-boot loop-node race, and on this profile a mount
+     * that can never succeed without the privileged helper — and a
+     * portal that cannot answer yet takes the host script's readiness
+     * loop down with it. */
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return 0;
     int one = 1;
@@ -2107,6 +2106,12 @@ uint64_t frt_srv_start(int port) {
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
     LISTEN_FD = fd;
+    state_reconcile();
+    if (publishing() || STATE.n_shares) {
+        char *failure = exports_apply(true);
+        if (failure) fprintf(stderr, "ferritin: %s\n", failure);
+        free(failure);
+    }
     WEB_HTML = web_load();
     return (uint64_t)(intptr_t)0x1e77; /* non-zero handle */
 }
