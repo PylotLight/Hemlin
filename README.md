@@ -15,7 +15,9 @@ boots ferritin-os directly on Apple Silicon. The native runtime is
 2026-12-27, and the reference clients switched to the native instance.
 The legacy guest remains the provider for AMD64 execution, host-directory
 mounts, privileged NAS operations and NFS/SMB. The full strict release
-matrix and physical NAS trial are open. [Cutover evidence and scope](docs/native-vm.md#cutover--gate-4-2026-12-27)
+matrix and physical NAS trial are open. The live USB artifact needs a
+fresh boot showing squashfs mounted as `/` before the hardware trial.
+[Cutover evidence and scope](docs/native-vm.md#cutover--gate-4-2026-12-27)
 
 Start with the [milestone status](docs/status.md), the
 [fleet architecture and evidence](docs/ferritin-fleet.md),

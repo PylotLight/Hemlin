@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Boot the live artifacts under OVMF: the FAT .img as the boot volume
 # (this OVMF build has no ISO9660 driver) with the live .iso attached as
-# a data volume for S99live's copytoram. Require the identity line and
-# the FERRITIN_X86_64_LIVE_OK marker — the switch_root proof. The live
+# a data volume for S99live to find the squashfs. Require the identity line
+# and the FERRITIN_X86_64_LIVE_OK marker from the switched root. The live
 # session stays up, so the qemu run ends on timeout, not poweroff.
 set -euo pipefail
 test -s out-live/images/ferritin-x86_64-live.img
