@@ -1,8 +1,8 @@
 #!/bin/sh
 # Only the instance SSH key holder gets Docker and cluster admin access.
 set -eu
-echo "ferritin-workloads: start pid=$$" >/run/workloads.log
 umask 022
+echo "ferritin-workloads: start pid=$$" >/run/workloads.log
 test -f /sys/fs/cgroup/cgroup.controllers
 mkdir -p /run/etc-upper /run/etc-work
 mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
@@ -45,8 +45,11 @@ echo FERRITIN_DOCKER_READY
             --write-kubeconfig-mode=0600 >>/run/k3s.log 2>&1 &
         child=$!
         echo "$child" >/run/k3s.pid
-        wait "$child"
-        echo "ferritin-workloads: k3s exited with status $?" >>/run/k3s.log
+        # set -e exits this subshell the moment wait returns k3s's
+        # status — capture it before the shell does.
+        status=0
+        wait "$child" || status=$?
+        echo "ferritin-workloads: k3s exited with status $status" >>/run/k3s.log
         sleep 2
     done
 ) &
