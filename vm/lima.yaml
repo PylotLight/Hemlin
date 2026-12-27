@@ -1,10 +1,11 @@
 minimumLimaVersion: 2.3.2
 vmType: vz
-# Full Linux graphics (queue item 10): the VZ virtio-gpu scanout gives the
-# guest a DRM device and opens a lima window on the mac; headless fallback
-# and the investigation are in docs/de.md.
+# Headless (queue item 10 / docs/de.md): display: vz gave the guest a VZ
+# virtio-gpu DRM device AND opened a lima window on the mac. The DE work is
+# done, so this stays headless to keep the window off the desktop — set
+# display: vz to restore the graphics device and window.
 video:
-  display: vz
+  display: none
 arch: aarch64
 cpus: 2
 memory: 2GiB
