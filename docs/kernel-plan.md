@@ -1,24 +1,24 @@
-# Ferritin kernel plan — the latest kernel on every target
+# Hemlin kernel plan — the latest kernel on every target
 
 Status: 2026-12-27 overnight (qwen shift; astra reviews after). Closes the
 kernel-choice item queued in [status.md](status.md) §Left ("a per-target
 'latest kernel everywhere' plan … will land as `docs/kernel-plan.md`") and
-resolves the 6.12-vs-6.18 debate pinned in [ferritin-report.md](ferritin-report.md)
+resolves the 6.12-vs-6.18 debate pinned in [hemlin-report.md](hemlin-report.md)
 §1/§5/§6.4 and [omv-feature-review.md](omv-feature-review.md) §5. Names per
-[stack-map.md](stack-map.md): **ferritin-os** = the Buildroot distro (`os/`),
-**ferritin-vm** = the mac VM engine layer (consumed lima today),
-**ferritin-host** = the mac product layer, **Blood** (`ferritin.nasd`) = the
+[stack-map.md](stack-map.md): **hemlin-os** = the Buildroot distro (`os/`),
+**hemlin-vm** = the mac VM engine layer (consumed lima today),
+**hemlin-host** = the mac product layer, **Blood** (`hemlin.nasd`) = the
 management plane.
 
 ## 1. The decision
 
-**The ferritin-os image line — embedded ARM (`sbc`), bare-metal NAS x86-64
-(`nas`), and the ferritin-os guest under ferritin-vm — lands on 7.3.11
+**The hemlin-os image line — embedded ARM (`sbc`), bare-metal NAS x86-64
+(`nas`), and the hemlin-os guest under hemlin-vm — lands on 7.3.11
 tonight: the newest point of the 7.3 LTS** (kernel.org longterm since
 2026-10-18, projected EOL Oct 2028), fully re-qualified on every test
 path: direct boot with the daemon's ABI + inventory markers, EFI two-boot
 with SSH and state persisted across boots, and nested
-ferritin-in-ferritin (the inner SSH reports `Linux 7.3.11 aarch64`).
+hemlin-in-hemlin (the inner SSH reports `Linux 7.3.11 aarch64`).
 OpenZFS 2.4.5 (2026-12-03) covers kernels through 7.3, so the ZFS margin
 that pinned the 6.12-vs-6.18 debate no longer blocks moving up a
 generation; and Buildroot 2026.11's own latest kernel is 7.3, so the
@@ -46,14 +46,14 @@ tree (`~/repos/Personal/bloodos/buildroot`) and the running guest.
 
 | Target (fleet profile) | Kernel today | Latest available | Recommended | Action |
 |---|---|---|---|---|
-| Bare-metal NAS — ferritin-os x86-64 (`os/x86_64`, `nas`) | 6.18.70 (pinned; image not yet flashed to hardware) | 6.18.71 LTS · 7.3.11 LTS · 7.4 mainline | **7.3.11** | Bumped + rebuilt + nested UEFI double-boot retest green (`Ferritin OS 7.3.11 x86_64 UEFI64`) — this shift |
-| Embedded ARM — ferritin-os virt (`os/`, `sbc`) | 6.18.70 (image class; the Radxa ZERO 3W field evidence runs 6.18.70 via the bloodos image — same series) | same | **7.3.11** | Image bumped + fully requalified; the board takes the jump through the bloodos tree's A/B updater at the next soak (board busy) |
-| Mac VM guest — ferritin-os image under ferritin-vm (lima/VZ) | 6.18.70 (`bin/os`) | same | **7.3.11** | Rebuilt + `bin/ferritin boot` + `bin/ferritin efi` + nested requalification (this shift) |
-| Mac VM guest — Fedora 45 reference (`dev`) | 7.2.11-300.fc45.aarch64 (`limactl shell ferritin uname -r`) | 7.3.11 LTS · 7.4 | 7.2.11 — Fedora decides, we follow | None (read-only check done) |
-| k3s nodes in the ferritin guest (`cluster`) | guest kernel (containers share it) | — | follows the guest image | None |
+| Bare-metal NAS — hemlin-os x86-64 (`os/x86_64`, `nas`) | 6.18.70 (pinned; image not yet flashed to hardware) | 6.18.71 LTS · 7.3.11 LTS · 7.4 mainline | **7.3.11** | Bumped + rebuilt + nested UEFI double-boot retest green (`Hemlin OS 7.3.11 x86_64 UEFI64`) — this shift |
+| Embedded ARM — hemlin-os virt (`os/`, `sbc`) | 6.18.70 (image class; the Radxa ZERO 3W field evidence runs 6.18.70 via the bloodos image — same series) | same | **7.3.11** | Image bumped + fully requalified; the board takes the jump through the bloodos tree's A/B updater at the next soak (board busy) |
+| Mac VM guest — hemlin-os image under hemlin-vm (lima/VZ) | 6.18.70 (`bin/os`) | same | **7.3.11** | Rebuilt + `bin/hemlin boot` + `bin/hemlin efi` + nested requalification (this shift) |
+| Mac VM guest — Fedora 45 reference (`dev`) | 7.2.11-300.fc45.aarch64 (`limactl shell hemlin uname -r`) | 7.3.11 LTS · 7.4 | 7.2.11 — Fedora decides, we follow | None (read-only check done) |
+| k3s nodes in the hemlin guest (`cluster`) | guest kernel (containers share it) | — | follows the guest image | None |
 | Colima guest (untouched reference) | 6.8.0-117-generic (`colima ssh -- uname -r`) | — | — | None — do not break it |
 
-One kernel pin, one image class: `nas`, `sbc` and the ferritin-os VM guest
+One kernel pin, one image class: `nas`, `sbc` and the hemlin-os VM guest
 all build from the same `os/` pin, which is the fleet doc §3 claim ("each
 target needs its own kernel" is true per *image*, not per *pin*).
 
@@ -127,17 +127,17 @@ The vendored tree (`~/repos/Personal/bloodos/buildroot`, `BR2_VERSION :=
 | Long term 6.18 | 6.18.66 | five points behind our pin |
 | Long term 6.12 / 6.6 / 6.1 / 5.15 / 5.10 | 6.12.120 / 6.6.163 / 6.1.193 / 5.15.227 / 5.10.276 | |
 | Latest CIP SLTS | 6.12.114-cip34 | industrial option |
-| Custom version | anything | **what ferritin uses** |
+| Custom version | anything | **what hemlin uses** |
 
 Mechanism (verified in `package/pkg-generic.mk` `_HASH_FILES` +
 `support/download/check-hash`): hash dirs are the package dir plus each
 `BR2_GLOBAL_PATCH_DIR/<pkg>`; a per-version `<pkg>/<VERSION>/<pkg>.hash`
 wins when present, else `<pkg>/<pkg>.hash`; a missing hash file is
-tolerated. So ferritin's effective pin is
+tolerated. So hemlin's effective pin is
 `os/board/virt/patches/linux/linux.hash` and
 `os/x86_64/patches/linux/linux.hash` — both updated with the bump. (The
 vendored tree also carries a local `linux/6.18.70/` version dir from the
-Radxa work; ferritin's external hashes are independent of it.)
+Radxa work; hemlin's external hashes are independent of it.)
 
 Custom-version + verified sha256 is the right pattern here: it lets the
 image line run *ahead* of Buildroot's pins (6.18.71 > 6.18.66; 7.3.11 >
@@ -156,7 +156,7 @@ The report preferred 6.12 LTS "for ZFS margin" (ZimaOS precedent), with
 2. 6.18 is a year newer, is on OpenZFS's longterm list, is what Buildroot
    maintains as "Long term 6.18", and is **already on the board** (the
    Radxa ZERO 3W runs 6.18.70 live — fleet evidence).
-3. 6.12 keeps no remaining advantage for ferritin: no 6.12-only driver
+3. 6.12 keeps no remaining advantage for hemlin: no 6.12-only driver
    need, and the ZimaOS precedent is historical, not a constraint.
 
 **Resolution: stay on 6.18** (point-bumped to 6.18.71 tonight), and treat
@@ -223,8 +223,8 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
   point, 2026-12-23) across both defconfigs, both `linux.hash` files
   (sha256 from kernel.org; the old 6.18.70 pin verified against the same
   file), `os/x86_64/build.sh` headers path, README. Rebuilt via
-  `scripts/build-os.sh`; `bin/ferritin boot --images bin/os` green
-  (FERRITIN_BOOT_OK). Its EFI and daemon overlay runs need the daemon+web
+  `scripts/build-os.sh`; `bin/hemlin boot --images bin/os` green
+  (HEMLIN_BOOT_OK). Its EFI and daemon overlay runs need the daemon+web
   payload, so those ran against the final image below.
 - **dl cache warmed** (gitignored, sha256-verified): `linux-6.18.71.tar.xz`
   and `linux-7.3.11.tar.xz` in `~/repos/Personal/bloodos/buildroot/dl/linux`.
@@ -232,24 +232,24 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
   `scripts/build-os.sh --with-daemon` rebuilt clean: zero warnings,
   Buildroot's config fixups absorbed the 6.18→7.3 drift.
 - **Full requalification on 7.3.11 — all green**:
-  - `bin/ferritin boot --images bin/os` — FERRITIN_ABI_OK,
-    FERRITIN_INVENTORY_OK, FERRITIN_BLOOD_OK, FERRITIN_BOOT_OK.
-  - `bin/ferritin boot --images bin/os --daemon bin/ferritin-nasd --require-blood` — the
+  - `bin/hemlin boot --images bin/os` — HEMLIN_ABI_OK,
+    HEMLIN_INVENTORY_OK, HEMLIN_BLOOD_OK, HEMLIN_BOOT_OK.
+  - `bin/hemlin boot --images bin/os --daemon bin/hemlin-nasd --require-blood` — the
     current daemon overlay boots and passes ABI + inventory on 7.3.11.
-  - `bin/ferritin efi` — two EFI boots: host key, dropbear SSH, read-only
+  - `bin/hemlin efi` — two EFI boots: host key, dropbear SSH, read-only
     root, state-disk write+sync, host identity + data persisted across
     boots.
-  - `tests/ferritin-in-ferritin.sh` — the image boots inside the Fedora
+  - `tests/hemlin-in-hemlin.sh` — the image boots inside the Fedora
     guest (base + EFI), reaches PID 1, all markers; the inner SSH
     reports `Linux 7.3.11 aarch64 GNU/Linux`.
 - **x86-64 on 7.3.11** — `scripts/x86_64.sh build` (the SDK headers
   regenerate from the 7.3.11 source; zero warnings) + `tests/x86_64.sh`
-  double-boot retest green: `Ferritin OS 7.3.11 x86_64 UEFI64
+  double-boot retest green: `Hemlin OS 7.3.11 x86_64 UEFI64
   pid1=init`, all three virtio disks asserted,
-  `FERRITIN_X86_64_UEFI_OK`, and the short-boot case still fails
-  without ferritin-data-b.
+  `HEMLIN_X86_64_UEFI_OK`, and the short-boot case still fails
+  without hemlin-data-b.
 - **Version references followed** — status.md (Phase-4 done row + the
-  queued Left item), x86_64.md §"What passes", ferritin-report.md's
+  queued Left item), x86_64.md §"What passes", hemlin-report.md's
   open item: all now point at 7.3.11 / this doc.
 
 ## 10. Sources
@@ -266,6 +266,6 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
 - Buildroot 2026.11 tree: `linux/Config.in` (choices + version defaults),
   `package/pkg-generic.mk` (`_HASH_FILES`), `support/download/check-hash`
   (missing-file tolerance), `board/qemu/aarch64-virt/linux.config`.
-- `limactl shell ferritin uname -r` → 7.2.11-300.fc45.aarch64 (read-only).
+- `limactl shell hemlin uname -r` → 7.2.11-300.fc45.aarch64 (read-only).
 - t3os README (parent thread, checked 2026-12-25): Ubuntu 26.04 HWE = 7.3,
   Ubuntu = 7.0; MT7925 7.0/7.1 regression; NVIDIA header constraints.

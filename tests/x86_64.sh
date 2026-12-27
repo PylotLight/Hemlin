@@ -5,23 +5,23 @@
 # poweroff (docs/x86_64.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export LIMA_HOME="$HOME/.ferritin-lima-v2"
+export LIMA_HOME="$HOME/.hemlin-lima-v2"
 [[ $# == 0 ]] || { echo "usage: bash tests/x86_64.sh" >&2; exit 2; }
-cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
-[[ $(limactl list --format '{{.Status}}' ferritin) == Running ]] || { echo "Ferritin is not running" >&2; exit 1; }
-pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x86_64/configs/ferritin_x86_64_defconfig)
+cmp vm/lima.yaml "$LIMA_HOME/hemlin/lima.yaml"
+[[ $(limactl list --format '{{.Status}}' hemlin) == Running ]] || { echo "Hemlin is not running" >&2; exit 1; }
+pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x86_64/configs/hemlin_x86_64_defconfig)
 [[ -n $pin ]]
 
 # The guest script arrives on stdin, so nothing inside it may read stdin:
 # QEMU's -serial stdio would otherwise swallow the rest of the script.
 rc=0
-output=$(limactl shell --workdir=/ ferritin nice -n 10 bash -s -- "$pin" "${FERRITIN_CI_STRICT:-0}" 2>&1 <<'CHECK'
+output=$(limactl shell --workdir=/ hemlin nice -n 10 bash -s -- "$pin" "${HEMLIN_CI_STRICT:-0}" 2>&1 <<'CHECK'
 set -euo pipefail
 source /etc/os-release
 [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
 expected="$1 x86_64 UEFI64 pid1=init"
 strict=$2
-cd "$HOME/ferritin-x86_64"
+cd "$HOME/hemlin-x86_64"
 exec 9>.lock
 flock -w 600 9
 if [[ ! -s out/images/bzImage ]]; then
@@ -51,7 +51,7 @@ truncate -s 48M "$work/b.raw"
 boot() {
   local log=$1 limit=$2 want=$3 rc=0 t0 t1
   shift 3
-  # BOOT_VOLUME swaps the ferritin-efi boot volume — the artifact boot in
+  # BOOT_VOLUME swaps the hemlin-efi boot volume — the artifact boot in
   # tests uses it to boot the small image mkiso.sh produces.
   local bootvol=${BOOT_VOLUME:-$work/efi.raw}
   t0=$(date +%s.%N)
@@ -60,11 +60,11 @@ boot() {
     -nodefaults -display none -monitor none -serial stdio -nic none -no-reboot \
     -bios /usr/share/edk2/ovmf/OVMF.stateless.fd \
     -drive "if=none,id=efi,file=$bootvol,format=raw,readonly=on" \
-    -device virtio-blk-pci,drive=efi,serial=ferritin-efi,bootindex=1 "$@" \
+    -device virtio-blk-pci,drive=efi,serial=hemlin-efi,bootindex=1 "$@" \
     </dev/null 2>&1 | tr -d '\r' > "$log" || rc=$?
   t1=$(date +%s.%N)
   echo "BOOTTIME $log wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')s rc=$rc"
-  grep -E '^((Hemlin|Ferritin) OS|vd[^ ]* serial=|FERRITIN_)' "$log" || true
+  grep -E '^((Hemlin|Hemlin) OS|vd[^ ]* serial=|HEMLIN_)' "$log" || true
   if (( rc != want )); then
     echo "--- $log: QEMU exited $rc, wanted $want ---" >&2
     tail -30 "$log" >&2
@@ -81,39 +81,39 @@ kernel_at_marker() {
       gsub(/ /, "", ts)
       last = ts
     }
-    index($0, "FERRITIN_X86_64_UEFI_OK") { print last; exit }
+    index($0, "HEMLIN_X86_64_UEFI_OK") { print last; exit }
   ' "$1"
 }
 
 data_a=(-drive "if=none,id=a,file=$work/a.raw,format=raw"
-        -device virtio-blk-pci,drive=a,serial=ferritin-data-a)
+        -device virtio-blk-pci,drive=a,serial=hemlin-data-a)
 data_b=(-drive "if=none,id=b,file=$work/b.raw,format=raw"
-        -device virtio-blk-pci,drive=b,serial=ferritin-data-b)
+        -device virtio-blk-pci,drive=b,serial=hemlin-data-b)
 
 check_disks() {
-  grep -Fxq -e "Hemlin OS $expected" -e "Ferritin OS $expected" "$1"
-  grep -Fxq 'vda serial=ferritin-efi sectors=32768 ro=1' "$1"
-  grep -Fxq 'vdb serial=ferritin-data-a sectors=65536 ro=0' "$1"
+  grep -Fxq -e "Hemlin OS $expected" -e "Hemlin OS $expected" "$1"
+  grep -Fxq 'vda serial=hemlin-efi sectors=32768 ro=1' "$1"
+  grep -Fxq 'vdb serial=hemlin-data-a sectors=65536 ro=0' "$1"
 }
 check_complete() {
   check_disks "$1"
-  grep -Fxq 'vdc serial=ferritin-data-b sectors=98304 ro=0' "$1"
-  grep -Fxq FERRITIN_X86_64_UEFI_OK "$1"
+  grep -Fxq 'vdc serial=hemlin-data-b sectors=98304 ro=0' "$1"
+  grep -Fxq HEMLIN_X86_64_UEFI_OK "$1"
 }
 BOOT_VOLUME="$work/efi.raw" boot whole.log 180 0 "${data_a[@]}" "${data_b[@]}"
 check_complete whole.log
 # S98storage on the blank volumes: one ext2 partition each, token written.
-grep -Fxq 'vdb1 serial=ferritin-data-a sectors=63488 fs=ext2 token=written' whole.log
-grep -Fxq 'vdc1 serial=ferritin-data-b sectors=96256 fs=ext2 token=written' whole.log
-grep -Fxq FERRITIN_X86_64_FS_OK whole.log
+grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext2 token=written' whole.log
+grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext2 token=written' whole.log
+grep -Fxq HEMLIN_X86_64_FS_OK whole.log
 echo "KERNELTIME whole kernel_at_marker=$(kernel_at_marker whole.log)s"
 
-# Drop ferritin-data-b: the check must stop after ferritin-data-a and the
+# Drop hemlin-data-b: the check must stop after hemlin-data-a and the
 # idle init must hold QEMU until the timeout instead of reaching the marker.
 BOOT_VOLUME="$work/efi.raw" boot short.log 90 124 "${data_a[@]}"
 check_disks short.log
-if grep -Eq '^(vdc |FERRITIN_X86_64_UEFI_OK$)' short.log; then
-  echo "The marker appeared without ferritin-data-b." >&2
+if grep -Eq '^(vdc |HEMLIN_X86_64_UEFI_OK$)' short.log; then
+  echo "The marker appeared without hemlin-data-b." >&2
   exit 1
 fi
 
@@ -123,28 +123,28 @@ fi
 # check fails, and this boot proves the writes survive poweroff.
 BOOT_VOLUME="$work/efi.raw" boot persist.log 180 0 "${data_a[@]}" "${data_b[@]}"
 check_complete persist.log
-grep -Fxq 'vdb1 serial=ferritin-data-a sectors=63488 fs=ext2 token=verified' persist.log
-grep -Fxq 'vdc1 serial=ferritin-data-b sectors=96256 fs=ext2 token=verified' persist.log
-grep -Fxq FERRITIN_X86_64_PERSIST_OK persist.log
+grep -Fxq 'vdb1 serial=hemlin-data-a sectors=63488 fs=ext2 token=verified' persist.log
+grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext2 token=verified' persist.log
+grep -Fxq HEMLIN_X86_64_PERSIST_OK persist.log
 echo "KERNELTIME persist kernel_at_marker=$(kernel_at_marker persist.log)s"
 
 # The small bootable image from `bash scripts/x86_64.sh iso` must pass the
 # same check as the fixture volume (docs/perf.md). Skipped, not failed,
 # until the artifact exists.
-if [[ -s out/images/ferritin-x86_64.img ]]; then
-  BOOT_VOLUME="$PWD/out/images/ferritin-x86_64.img" \
+if [[ -s out/images/hemlin-x86_64.img ]]; then
+  BOOT_VOLUME="$PWD/out/images/hemlin-x86_64.img" \
     boot iso.log 180 0 "${data_a[@]}" "${data_b[@]}"
   check_complete iso.log
   echo "KERNELTIME iso kernel_at_marker=$(kernel_at_marker iso.log)s"
 else
-  echo "No out/images/ferritin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."
+  echo "No out/images/hemlin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."
   [[ $strict != 1 ]] || exit 1
 fi
 
 # Proves the script ran to the end rather than being swallowed by a child.
-echo FERRITIN_X86_64_TEST_COMPLETE
+echo HEMLIN_X86_64_TEST_COMPLETE
 CHECK
 ) || rc=$?
 printf '%s\n' "$output"
 test "$rc" = 0
-grep -qx FERRITIN_X86_64_TEST_COMPLETE <<< "$output"
+grep -qx HEMLIN_X86_64_TEST_COMPLETE <<< "$output"

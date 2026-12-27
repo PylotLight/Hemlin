@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ferritin-nasd with the vendored Blood compiler inside a container.
+# Build hemlin-nasd with the vendored Blood compiler inside a container.
 #
 #   ./scripts/build.sh            # linux/arm64 (native on Apple Silicon)
 #   PLATFORM=linux/amd64 ./scripts/build.sh
@@ -13,15 +13,15 @@ source "$REPO/scripts/lib-env.sh"
 PLATFORM="${PLATFORM:-linux/arm64}"
 vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.25"
 case "$PLATFORM" in
-  linux/arm64) machine=aarch64; artifact=ferritin-nasd ;;
-  linux/amd64) machine=x86-64; vendor="$vendor-x86_64"; artifact=ferritin-nasd-amd64 ;;
+  linux/arm64) machine=aarch64; artifact=hemlin-nasd ;;
+  linux/amd64) machine=x86-64; vendor="$vendor-x86_64"; artifact=hemlin-nasd-amd64 ;;
   *) echo "Unsupported platform: $PLATFORM" >&2; exit 2 ;;
 esac
 BLOOD_DIR="${BLOOD_DIR:-$vendor}"
 # Perf pass (docs/perf.md): size-first codegen for every target. Override
 # with HEMLIN_BLOOD_BUILD_FLAGS for experiments; the default is measured.
 BLOOD_BUILD_FLAGS=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
-IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
+IMG="hemlin-build:fedora45-${PLATFORM#linux/}"
 
 [[ -x "$BLOOD_DIR/blood" && -f "$BLOOD_DIR/std-store/sysroot.k2" && -d "$BLOOD_DIR/share" ]] ||
   { echo "Incomplete Blood toolchain: $BLOOD_DIR" >&2; exit 1; }

@@ -3,10 +3,10 @@
 namespace hemlin.nasd
 
 pub extern service HemlinHost {
-    fn inventory() -> u8 = "frt_srv_inventory"
-    fn start(port: i32) -> u64 = "frt_srv_start"
-    fn tick(handle: u64) -> u32 = "frt_srv_tick"
-    fn stop(handle: u64) -> () = "frt_srv_stop"
+    fn inventory() -> u8 = "hemlin_srv_inventory"
+    fn start(port: i32) -> u64 = "hemlin_srv_start"
+    fn tick(handle: u64) -> u32 = "hemlin_srv_tick"
+    fn stop(handle: u64) -> () = "hemlin_srv_stop"
 }
 
 pub fn main() -> u8 {

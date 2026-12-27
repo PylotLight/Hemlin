@@ -54,11 +54,11 @@ priv fn slots(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails
     for file in ["Image", "rootfs.ext2"] { std.sys.Fs.copy_file("../bin/os-daemon/$file", "$candidate/$file")? }
     let debugfs = std.sys.which("debugfs", .BinaryOnly) ?? "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
     execute([debugfs.clone(), "-w", "-R", "rm /usr/bin/hemlin-nasd", "$candidate/rootfs.ext2"], [], 0)?
-    execute([debugfs, "-w", "-R", "rm /usr/bin/ferritin-nasd", "$candidate/rootfs.ext2"], [], 0)?
+    execute([debugfs, "-w", "-R", "rm /usr/bin/hemlin-nasd", "$candidate/rootfs.ext2"], [], 0)?
     let staged = slot(dir, "candidate", "")?
     expect(staged.slots.get_cloned("A") != staged.slots.get_cloned("B"), "candidate unchanged")?
     for remaining in [1u64, 0u64] {
-        let state = slot(dir, "boot", "Missing or out of order: FERRITIN_ABI_OK")?
+        let state = slot(dir, "boot", "Missing or out of order: HEMLIN_ABI_OK")?
         expect(state.active == .Some("A") && state.pending == .Some("B") && state.tries == remaining, "readiness attempts")?
     }
     expect(slot(dir, "boot", "")?.active == .Some("A"), "readiness fallback")?

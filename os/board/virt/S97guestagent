@@ -19,7 +19,7 @@ for port in /sys/class/virtio-ports/vport*; do
     break
 done
 if [ "$1" = start ]; then
-    grep -qw ferritin_guestagent_vsock /proc/cmdline || exit 0
+    grep -qw hemlin_guestagent_vsock /proc/cmdline || exit 0
     set -- --vsock-port 2222
 fi
 start-stop-daemon -S -m -p "$pid" -x "$agent" -- daemon "$@" </dev/null &

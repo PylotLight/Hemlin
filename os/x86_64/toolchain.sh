@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fedora's AArch64-hosted cross GCC includes libgcc but no target libc.
 set -euo pipefail
-br=$HOME/ferritin-build/buildroot
+br=$HOME/hemlin-build/buildroot
 sdk=$PWD/sdk
 sysroot=$sdk/sysroot
 musl=musl-1.2.6

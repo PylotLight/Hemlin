@@ -12,14 +12,14 @@ and what stays parked. Feeds [status.md](status.md) and
 | Target | What it is | Artifact | Build | Boot gate | Deploy |
 |---|---|---|---|---|---|
 | **NAS** | The bare-metal x86-64 image with musl, BusyBox PID 1 and the S98storage data path | `bin/hemlin-os-<version>-x86_64-minimal-base.{img,iso,MANIFEST}` | `bash scripts/x86_64.sh deps && bash scripts/x86_64.sh iso` | `bash tests/x86_64.sh` verifies OVMF boot and the storage persistence markers | The [recovery gates](nas.md) govern real hardware writes. |
-| **EMBEDDED** | the ARM64 virt image with glibc, Dropbear, util-linux and a read-only ext4 root. The daemon variant includes the Blood daemon and portal. | base: `bin/os/{Image,rootfs.ext2}` + `MANIFEST` · daemon: `bin/os-daemon/…` + `MANIFEST` | `bash scripts/build-os.sh` (base) / `--with-daemon` (daemon variant) | `bin/hemlin-boot boot --images bin/os` (base) · `bin/hemlin-boot boot --images bin/os-daemon --require-blood` (daemon variant) · `bin/hemlin-boot efi` · `tests/ferritin-in-ferritin.sh` | Hemlin VM on Apple Silicon and the ARM64 board profile (Radxa soak parked) |
-| **MINIMAL BASE** | The 16 MiB NAS boot volume, also served to disposable VM instances | `bin/hemlin-os-<version>-x86_64-minimal-base.img` | same as NAS | `bash scripts/minimal.sh vm` checks `FERRITIN_X86_64_MINIMAL_OK` | `scripts/minimal.sh check` verifies the size budget and manifest digest. |
+| **EMBEDDED** | the ARM64 virt image with glibc, Dropbear, util-linux and a read-only ext4 root. The daemon variant includes the Blood daemon and portal. | base: `bin/os/{Image,rootfs.ext2}` + `MANIFEST` · daemon: `bin/os-daemon/…` + `MANIFEST` | `bash scripts/build-os.sh` (base) / `--with-daemon` (daemon variant) | `bin/hemlin-boot boot --images bin/os` (base) · `bin/hemlin-boot boot --images bin/os-daemon --require-blood` (daemon variant) · `bin/hemlin-boot efi` · `tests/hemlin-in-hemlin.sh` | Hemlin VM on Apple Silicon and the ARM64 board profile (Radxa soak parked) |
+| **MINIMAL BASE** | The 16 MiB NAS boot volume, also served to disposable VM instances | `bin/hemlin-os-<version>-x86_64-minimal-base.img` | same as NAS | `bash scripts/minimal.sh vm` checks `HEMLIN_X86_64_MINIMAL_OK` | `scripts/minimal.sh check` verifies the size budget and manifest digest. |
 
 The x86-64 image serves as both the NAS boot medium and the minimal base.
 `scripts/x86_64.sh iso` exports `bin/hemlin-os-<version>-x86_64-minimal-base`
 with `.img`, `.iso` and `.MANIFEST` extensions. `mkiso.sh` enforces
 the 16/8 MiB budgets, and `minimal.sh check` verifies the manifest digest.
-It also reads existing `bin/ferritin-x86_64` artifacts from earlier builds.
+It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
 
 ## What is shared (the consolidation)
 
@@ -31,24 +31,24 @@ It also reads existing `bin/ferritin-x86_64` artifacts from earlier builds.
   `/usr/share/hemlin/web/index.html` in new images. The CLI reads image
   identity before injecting payloads into an older image.
 - **`scripts/lib-guest.sh`** — the one guest transport for both build
-  trees: `ferritin_guest_pin` (the lima.yaml drift guard), `ferritin_guest`,
-  `ferritin_guest_send`/`ferritin_guest_fetch` (tar streaming),
-  `ferritin_guest_guard` (the pinned Fedora 45 aarch64 build host) and
-  `ferritin_logged` (Buildroot `>>>` progress + failure tail). The build
+  trees: `hemlin_guest_pin` (the lima.yaml drift guard), `hemlin_guest`,
+  `hemlin_guest_send`/`hemlin_guest_fetch` (tar streaming),
+  `hemlin_guest_guard` (the pinned Fedora 45 aarch64 build host) and
+  `hemlin_logged` (Buildroot `>>>` progress + failure tail). The build
   scripts source it on the Mac and stream it into the guest, where the
   locked build script sources it again — one definition, both sides.
-- **One kernel pin** — Linux 7.3.11 in `os/configs/ferritin_virt_defconfig`
-  and `os/x86_64/configs/ferritin_x86_64_defconfig`; every boot test reads
+- **One kernel pin** — Linux 7.3.11 in `os/configs/hemlin_virt_defconfig`
+  and `os/x86_64/configs/hemlin_x86_64_defconfig`; every boot test reads
   the pin from the defconfig, never from a hardcoded string. The deploy
   manifests record it per artifact.
-- **One init-check idiom** — `S98storage` (storage) then `S99ferritin`
-  (boot) on x86-64; `S98qualify`/`S99ferritin` on ARM. Markers are
-  grepped, never inferred: `FERRITIN_X86_64_UEFI_OK` (fixture boot),
-  `FERRITIN_X86_64_FS_OK` / `PERSIST_OK` (the storage path),
-  `FERRITIN_X86_64_MINIMAL_OK` (the VM-layer bare boot),
-  `FERRITIN_BOOT_OK` / `FERRITIN_BLOOD_OK` (ARM).
+- **One init-check idiom** — `S98storage` (storage) then `S99hemlin`
+  (boot) on x86-64; `S98qualify`/`S99hemlin` on ARM. Markers are
+  grepped, never inferred: `HEMLIN_X86_64_UEFI_OK` (fixture boot),
+  `HEMLIN_X86_64_FS_OK` / `PERSIST_OK` (the storage path),
+  `HEMLIN_X86_64_MINIMAL_OK` (the VM-layer bare boot),
+  `HEMLIN_BOOT_OK` / `HEMLIN_BLOOD_OK` (ARM).
 - **One CI matrix** — `scripts/ci.sh` runs every gate above as a stage
-  (boot-image, efi, x86-64, minimal-vm, ferritin-in-ferritin, …); a
+  (boot-image, efi, x86-64, minimal-vm, hemlin-in-hemlin, …); a
   missing dependency skips with a reason, `--strict` makes skips fatal.
   The `boot-image` stage boots the base. The `boot-image-daemon` stage
   requires Blood markers from the baked image, then repeats the boot
@@ -68,7 +68,7 @@ It also reads existing `bin/ferritin-x86_64` artifacts from earlier builds.
   regenerated by `scripts/x86_64.sh iso`; `scripts/minimal.sh check`
   refuses a `bin/` that drifted from the last build.
 - The **host-side** lifecycle (the Fedora guest's `vm/install.sh`,
-  `scripts/guest.sh deploy/smoke/onboard`) is the ferritin-host layer —
+  `scripts/guest.sh deploy/smoke/onboard`) is the hemlin-host layer —
   it deploys the Blood daemon *into a guest*, not the OS image. The OS
   targets ship artifacts; the lifecycle controller ships services.
 
@@ -82,7 +82,7 @@ It also reads existing `bin/ferritin-x86_64` artifacts from earlier builds.
 - **The NAS daemon on x86-64** — the daemon is glibc-dynamic and the
   image is musl-static with no network stack; shipping it needs a glibc
   payload (or a musl build) plus `CONFIG_NET`. Deliberately left for the
-  hardware phase, not dropped: `bin/ferritin-nasd-amd64` is built and
+  hardware phase, not dropped: `bin/hemlin-nasd-amd64` is built and
   CI-tested on the same pin.
 - **ext4/JBD2 and GPT on x86-64** — the storage path proves the block
   layer with ext2 + MBR; the NAS hardware phase brings ext4 and GPT with

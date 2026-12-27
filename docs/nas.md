@@ -1,7 +1,7 @@
 # Bare-metal NAS bring-up
 
 The first target is an x86-64 UEFI machine with an isolated OS SSD. Everything
-here can be rehearsed on virtual disks. Ferritin now has a storage-write
+here can be rehearsed on virtual disks. Hemlin now has a storage-write
 API — but only for synthetic loop-file disks on disposable systems:
 users, loop-file data disks and shares, all driven as jobs against one
 atomic state file. The five release gates below still govern real
@@ -74,7 +74,7 @@ trial, Samba/NFS consumption, ACLs, and the recovery drills.
 
 ## Build and consume
 
-| Area | Ferritin responsibility | Upstream dependency |
+| Area | Hemlin responsibility | Upstream dependency |
 |---|---|---|
 | Boot and recovery | Buildroot external tree, x86-64 defconfig, signed release manifest, separate boot and data policy | Linux LTS, glibc, systemd, UEFI bootloader, RAUC or equivalent |
 | Inventory | Small C adapters for bounded read-only calls. Blood normalises facts and reports uncertainty | util-linux, sysfs, udev, smartmontools |

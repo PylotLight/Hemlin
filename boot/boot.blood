@@ -7,7 +7,7 @@ namespace hemlin.boot
 
 priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let pin = ""
-    for line in load("os/configs/ferritin_virt_defconfig")?.lines() {
+    for line in load("os/configs/hemlin_virt_defconfig")?.lines() {
         if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") {
             pin = line.split("=")[1].trim_matches("\"")
         }
@@ -34,9 +34,9 @@ priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { st
 }
 
 test "serial markers require complete ordered lines" {
-    assert !ready("FERRITIN_BOOT_OK", BOOT_OK, false, false)?
-    assert ready("FERRITIN_BLOOD_OK\nFERRITIN_INITRAMFS_OK\n", SEED_OK, true, false)?
-    assert ready("FERRITIN_DOCKER_READY\nFERRITIN_K3S_READY\nFERRITIN_ABI_OK\nFERRITIN_INVENTORY_OK\nFERRITIN_BLOOD_OK\nFERRITIN_BOOT_OK\n", BOOT_OK, true, true)?
+    assert !ready("HEMLIN_BOOT_OK", BOOT_OK, false, false)?
+    assert ready("HEMLIN_BLOOD_OK\nHEMLIN_INITRAMFS_OK\n", SEED_OK, true, false)?
+    assert ready("HEMLIN_DOCKER_READY\nHEMLIN_K3S_READY\nHEMLIN_ABI_OK\nHEMLIN_INVENTORY_OK\nHEMLIN_BLOOD_OK\nHEMLIN_BOOT_OK\n", BOOT_OK, true, true)?
 }
 
 priv fn image_boot(images: str, daemon: str, blood: bool) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
@@ -47,8 +47,7 @@ priv fn image_boot(images: str, daemon: str, blood: bool) needs { std.sys.Signal
     if !daemon.is_empty() {
         arm_daemon(daemon)?
         std.sys.Fs.copy_file(root, "$work/rootfs.ext2")?
-        let product = image_product(work)?
-        inject(work, daemon, "/usr/bin/${product}-nasd", "0100755")?
+        inject(work, daemon, "/usr/bin/hemlin-nasd", "0100755")?
         root = "$work/rootfs.ext2"
     }
     let guest = spawn("", ["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
@@ -156,15 +155,15 @@ priv fn efi_boot(images: str, firmware: str) needs { std.sys.Signals, std.sys.Fs
         let guest = spawn("", ["qemu-system-aarch64", "-machine", "virt", "-cpu", "max", "-accel", "tcg",
             "-m", "768", "-nographic", "-monitor", "none", "-no-reboot",
             "-bios", firmware.clone(), "-kernel", "$images/Image",
-            "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1 ferritin_qualify",
+            "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1 hemlin_qualify",
             "-drive", "if=none,id=os,file=$images/rootfs.ext2,format=raw,readonly=on",
             "-device", "virtio-blk-pci,drive=os", "-drive", "if=none,id=data,file=$work/state,format=raw",
-            "-device", "virtio-blk-pci,drive=data,serial=ferritin-test-state", "-device", "virtio-rng-pci",
+            "-device", "virtio-blk-pci,drive=data,serial=hemlin-test-state", "-device", "virtio-rng-pci",
             "-nic", "user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22",
-            "-fw_cfg", "name=opt/ferritin/key,file=$work/client.pub"], true)?
+            "-fw_cfg", "name=opt/hemlin/key,file=$work/client.pub"], true)?
         defer std.sys.IoChild.abort(move guest)
         let log = console(mut guest, BOOT_OK, true, false, "EFITIMING")?
-        require(log.lines().contains("FERRITIN_EFI_SSH_OK"), "EFI SSH startup failed")?
+        require(log.lines().contains("HEMLIN_EFI_SSH_OK"), "EFI SSH startup failed")?
         enroll(work, log)?
         let ssh = ssh_args(work)
         ssh.push("-p")

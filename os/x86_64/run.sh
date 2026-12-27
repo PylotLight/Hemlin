@@ -16,10 +16,10 @@ timeout --kill-after=5s 180s qemu-system-x86_64 \
   -nodefaults -display none -monitor none -serial stdio -nic none -no-reboot \
   -bios /usr/share/edk2/ovmf/OVMF.stateless.fd \
   -drive "if=none,id=efi,file=$work/efi.raw,format=raw,readonly=on" \
-  -device virtio-blk-pci,drive=efi,serial=ferritin-efi,bootindex=1 \
+  -device virtio-blk-pci,drive=efi,serial=hemlin-efi,bootindex=1 \
   -drive "if=none,id=a,file=$work/a.raw,format=raw" \
-  -device virtio-blk-pci,drive=a,serial=ferritin-data-a \
+  -device virtio-blk-pci,drive=a,serial=hemlin-data-a \
   -drive "if=none,id=b,file=$work/b.raw,format=raw" \
-  -device virtio-blk-pci,drive=b,serial=ferritin-data-b \
+  -device virtio-blk-pci,drive=b,serial=hemlin-data-b \
   </dev/null 2>&1 | tr -d '\r' | tee boot.log
-grep -Fxq FERRITIN_X86_64_UEFI_OK boot.log
+grep -Fxq HEMLIN_X86_64_UEFI_OK boot.log

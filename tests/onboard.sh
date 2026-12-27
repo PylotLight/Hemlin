@@ -19,7 +19,7 @@ trap cleanup EXIT
 
 source scripts/lib-env.sh
 flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
-(cd nasd && blood build --release $flags -o ../bin/ferritin-nasd-native)
+(cd nasd && blood build --release $flags -o ../bin/hemlin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
 for tool in chown losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do
   ln -s lsblk "$tmp/$tool"
@@ -29,25 +29,25 @@ touch "$tmp/dev/loop9"
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$tmp/passwd"
 printf '/dev/sda1 / ext4 rw 0 0\n' > "$tmp/mounts"
 
-unset FERRITIN_CONTAINER FERRITIN_WEB
-export FERRITIN_STATE="$tmp/state"
-export FERRITIN_PASSWD="$tmp/passwd"
-export FERRITIN_LOSETUP_BACKING="$tmp/state/disks/data0.img"
-export FERRITIN_MOUNTS="$tmp/mounts"
-export FERRITIN_DEVS="$tmp"
-export FERRITIN_FIXTURE_LOG="$tmp/log"
+unset HEMLIN_CONTAINER HEMLIN_WEB
+export HEMLIN_STATE="$tmp/state"
+export HEMLIN_PASSWD="$tmp/passwd"
+export HEMLIN_LOSETUP_BACKING="$tmp/state/disks/data0.img"
+export HEMLIN_MOUNTS="$tmp/mounts"
+export HEMLIN_DEVS="$tmp"
+export HEMLIN_FIXTURE_LOG="$tmp/log"
 export FIXTURE=ok
 # Publication is opt-in (docs/shares.md): mirror the guest drop-in so the
 # share step exercises the real exportfs/smbcontrol/ACL reload path.
-export FERRITIN_NFS_DIR="$tmp/publish"
-export FERRITIN_SAMBA_DIR="$tmp/samba"
-export FERRITIN_ACL_GROUP="staff"
+export HEMLIN_NFS_DIR="$tmp/publish"
+export HEMLIN_SAMBA_DIR="$tmp/samba"
+export HEMLIN_ACL_GROUP="staff"
 
 url=http://127.0.0.1:8199
 request() { curl -q --noproxy '*' -sS --max-time 5 "$@"; }
 post() { request -f -X POST -H 'content-type: application/json' -d "$2" "$url$1"; }
 
-PATH="$tmp" bin/ferritin-nasd-native &
+PATH="$tmp" bin/hemlin-nasd-native &
 pid=$!
 for attempt in {1..20}; do
   kill -0 "$pid"
@@ -86,8 +86,8 @@ post /api/shares '{"name":"data","disk":"data0"}' | grep -F '"state":"done"'
 grep -F 'exportfs -r' "$tmp/log" >/dev/null
 grep -F 'smbcontrol smbd reload-config' "$tmp/log" >/dev/null
 grep -F 'setfacl -m g:staff:rwx,d:g:staff:rwx' "$tmp/log" >/dev/null
-grep -F 'mnt/data0/data *(rw,sync,no_subtree_check)' "$tmp/state/exports/ferritin.exports"
-grep -F '[data]' "$tmp/samba/ferritin.conf" >/dev/null
+grep -F 'mnt/data0/data *(rw,sync,no_subtree_check)' "$tmp/state/exports/hemlin.exports"
+grep -F '[data]' "$tmp/samba/hemlin.conf" >/dev/null
 request -f "$url/api/onboarding" | grep -F '"complete":true' | grep -F '"next":null'
 
 # step 5 — the portal's views agree, and the job ring shows the sequence

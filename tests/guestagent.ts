@@ -11,7 +11,7 @@ const archive = process.argv[2] ?? "/opt/homebrew/share/lima/lima-guestagent.Lin
 const agent = gunzipSync(await Bun.file(archive).arrayBuffer());
 assert.equal(createHash("sha256").update(agent).digest("hex"),
   "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c");
-const work = mkdtempSync(tmpdir() + "/ferritin-ga-");
+const work = mkdtempSync(tmpdir() + "/hemlin-ga-");
 const disk = work + "/rootfs";
 try {
   copyFileSync("bin/os/rootfs.ext2", disk);
@@ -45,10 +45,10 @@ try {
       const file = Bun.file(work + "/console");
       if (!(await file.exists())) continue;
       log = await file.text();
-      if (log.includes("FERRITIN_BOOT_OK") && log.includes("serving the guest agent")) break;
+      if (log.includes("HEMLIN_BOOT_OK") && log.includes("serving the guest agent")) break;
     }
     console.log(log);
-    assert.match(log, /FERRITIN_BOOT_OK/);
+    assert.match(log, /HEMLIN_BOOT_OK/);
     assert.match(log, /serving the guest agent/);
     const stream = Duplex.from({
       readable: Readable.fromWeb(vm.stdout),
@@ -72,7 +72,7 @@ try {
       assert.equal(status, "0");
       assert.equal(reply[0], 0);
       assert.equal(reply.readUInt32BE(1), reply.length - 5);
-      console.log("FERRITIN_GUESTAGENT_GETINFO_OK");
+      console.log("HEMLIN_GUESTAGENT_GETINFO_OK");
     } finally { client.destroy(); }
   } finally {
     clearTimeout(timeout);

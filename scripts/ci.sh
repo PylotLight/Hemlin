@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The full ferritin matrix, offline-first.
+# The full hemlin matrix, offline-first.
 #
 # Every stage degrades to SKIPPED with a reason when a dependency is
 # missing — qemu, debugfs, blood, the live guest, a build artifact —
@@ -18,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib-env.sh
 
-logdir=$(mktemp -d "${TMPDIR:-/tmp}/ferritin-ci.XXXXXX")
+logdir=$(mktemp -d "${TMPDIR:-/tmp}/hemlin-ci.XXXXXX")
 matrix=""   # tab-separated RESULT / STAGE / SECONDS / DETAIL, appended by record
 fails=0
 passes=0
@@ -28,7 +28,7 @@ strict=0
 case ${1:-} in
   --strict|--release) strict=1; shift ;;
 esac
-export FERRITIN_CI_STRICT=$strict
+export HEMLIN_CI_STRICT=$strict
 only=""
 [[ $# == 0 ]] || only=" $* "
 want() { [[ -z $only || $only == *" $1 "* ]]; }
@@ -62,25 +62,25 @@ mke2fs_path() {
 
 guest_up() {
   have limactl &&
-    LIMA_HOME="$HOME/.ferritin-lima-v2" limactl list 2>/dev/null |
-    awk '$1 == "ferritin" && $2 == "Running" {found = 1} END {exit !found}'
+    LIMA_HOME="$HOME/.hemlin-lima-hemlin" limactl list 2>/dev/null |
+    awk '$1 == "hemlin" && $2 == "Running" {found = 1} END {exit !found}'
 }
 
 k3s_ready() {
-  guest_up && [[ -f "$HOME/.ferritin-lima-v2/ferritin/kubeconfig" ]]
+  guest_up && [[ -f "$HOME/.hemlin-lima-hemlin/hemlin/kubeconfig" ]]
 }
 
 # The gate-4 reference instance serves when its supervisor is running.
 native_up() {
   curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:28199/api/health 2>/dev/null |
-    grep -E '"name":"(hemlin|ferritin)"' >/dev/null
+    grep -F '"name":"hemlin"' >/dev/null
 }
 
 seed=$(hemlin_env SEED "$HOME/repos/Personal/bloodos/sdcard.img.gz") || exit "$?"
 firmware=$(hemlin_env FIRMWARE /opt/homebrew/share/qemu/edk2-aarch64-code.fd) || exit "$?"
 agent_archive=$(hemlin_env GUESTAGENT /opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz) || exit "$?"
 images_ok() { [[ -f $1/Image && -f $1/rootfs.ext2 ]]; }
-daemon_ok() { [[ -f bin/ferritin-nasd ]]; }
+daemon_ok() { [[ -f bin/hemlin-nasd ]]; }
 
 # ------------------------------------------------------------ stage runner --
 
@@ -95,7 +95,7 @@ record() { # record <result> <name> <seconds> <detail>
 
 checked_stage() {
   case $1 in
-    cli-lifecycle|guestagent|guestagent-vz|lima-offline|native-qemu|ferritin-in-ferritin)
+    cli-lifecycle|guestagent|guestagent-vz|lima-offline|native-qemu|hemlin-in-hemlin)
       bash scripts/build-cli.sh || return 1 ;;
   esac
   case $1 in
@@ -104,12 +104,12 @@ checked_stage() {
   esac
   case $1 in
     cli-lifecycle)
-      (cd tests && blood lint && blood build --release ${blood_flags} -o ../bin/ferritin-tests) || return 1 ;;
+      (cd tests && blood lint && blood build --release ${blood_flags} -o ../bin/hemlin-tests) || return 1 ;;
   esac
   case $1 in
     boot-image|guestagent)
       bin/hemlin-boot boot --check-kernel bin/os || return 1 ;;
-    boot-image-daemon|efi|slots|ferritin-in-ferritin)
+    boot-image-daemon|efi|slots|hemlin-in-hemlin)
       bin/hemlin-boot boot --check-kernel bin/os-daemon || return 1 ;;
   esac
   shift
@@ -120,7 +120,7 @@ run() { # run <name> <command...>
   local name=$1 t0=$SECONDS rc=0
   shift
   case $name in
-    blood-boot|cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|ferritin-in-ferritin)
+    blood-boot|cli-lifecycle|boot-*|efi|slots|guestagent|guestagent-vz|lima-offline|native-vm|native-qemu|hemlin-in-hemlin)
       if ! blood_ok; then skip "$name" "need Blood 0.0.25"; return; fi ;;
   esac
   printf '==> %-26s ' "$name"
@@ -162,8 +162,8 @@ if want portal; then
 fi
 
 # Blood packages: test, lint and a release build of each manifest.
-# bin/ferritin-nasd stays the Linux ARM64 artifact (scripts/build.sh);
-# the host build goes to bin/ferritin-nasd-native like test-native.sh.
+# bin/hemlin-nasd stays the Linux ARM64 artifact (scripts/build.sh);
+# the host build goes to bin/hemlin-nasd-native like test-native.sh.
 if want blood-cli; then
   if blood_ok && [[ -d cli ]]; then
     run blood-cli bash -c "cd cli && blood test hemlin.cli && blood lint &&
@@ -183,7 +183,7 @@ fi
 if want blood-nasd; then
   if blood_ok && [[ -d nasd ]]; then
     run blood-nasd bash -c "cd nasd && blood test && blood lint &&
-      blood build --release ${blood_flags} -o ../bin/ferritin-nasd-native"
+      blood build --release ${blood_flags} -o ../bin/hemlin-nasd-native"
   else
     skip blood-nasd "no blood or toolchain 0.0.25, or no daemon package here"
   fi
@@ -241,7 +241,7 @@ fi
 # Native orchestrator lifecycle against isolated Blood transport doubles.
 if want cli-lifecycle; then
   if [[ -d cli ]]; then
-    run cli-lifecycle bin/ferritin-tests cli
+    run cli-lifecycle bin/hemlin-tests cli
   else
     skip cli-lifecycle "no lifecycle CLI in this checkout"
   fi
@@ -252,10 +252,10 @@ fi
 # under the mock by cli-lifecycle, the live start by docs/instances.md).
 if want instances; then
   if have limactl && [[ -f tests/instances.sh ]] &&
-    [[ -f $HOME/.ferritin-lima-v2/ferritin/lima.yaml ]]; then
+    [[ -f $HOME/.hemlin-lima-hemlin/hemlin/lima.yaml ]]; then
     run instances bash tests/instances.sh
   else
-    skip instances "need limactl + a ferritin guest + the instance test"
+    skip instances "need limactl + a hemlin guest + the instance test"
   fi
 fi
 
@@ -292,9 +292,9 @@ if want boot-seed-daemon; then
   if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && have cpio &&
     [[ -f $seed ]] && daemon_ok; then
     run boot-seed-daemon bin/hemlin-boot boot --seed "$seed" \
-      --daemon bin/ferritin-nasd
+      --daemon bin/hemlin-nasd
   else
-    skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/ferritin-nasd"
+    skip boot-seed-daemon "need qemu + debugfs + cpio + seed + bin/hemlin-nasd"
   fi
 fi
 
@@ -309,7 +309,7 @@ fi
 boot_daemon() {
   # Boot what ships before overlaying today's binary on a private copy.
   bin/hemlin-boot boot --images bin/os-daemon --require-blood || return 1
-  bin/hemlin-boot boot --images bin/os-daemon --daemon bin/ferritin-nasd
+  bin/hemlin-boot boot --images bin/os-daemon --daemon bin/hemlin-nasd
 }
 
 if want boot-image-daemon; then
@@ -317,7 +317,7 @@ if want boot-image-daemon; then
     daemon_ok; then
     run boot-image-daemon boot_daemon
   else
-    skip boot-image-daemon "need qemu + debugfs + bin/os-daemon + bin/ferritin-nasd"
+    skip boot-image-daemon "need qemu + debugfs + bin/os-daemon + bin/hemlin-nasd"
   fi
 fi
 
@@ -354,9 +354,9 @@ if want x86_64; then
   if guest_up; then
     # The probe goes over stdin: limactl re-parses argv and would mangle
     # inner quotes, and the guest's $HOME differs from the Mac's.
-    if LIMA_HOME="$HOME/.ferritin-lima-v2" limactl shell --workdir=/ ferritin \
+    if LIMA_HOME="$HOME/.hemlin-lima-hemlin" limactl shell --workdir=/ hemlin \
       sh -s 2>/dev/null <<'PROBE'
-test -s "$HOME/ferritin-x86_64/out/images/bzImage"
+test -s "$HOME/hemlin-x86_64/out/images/bzImage"
 PROBE
     then
       run x86_64 bash tests/x86_64.sh
@@ -364,27 +364,27 @@ PROBE
       skip x86_64 "no x86-64 image in the guest — run bash scripts/x86_64.sh build first"
     fi
   else
-    skip x86_64 "guest ferritin not running"
+    skip x86_64 "guest hemlin not running"
   fi
 fi
 
-# The minimal base served on top of ferritin-vm: a disposable lima
+# The minimal base served on top of hemlin-vm: a disposable lima
 # instance (qemu driver) boots the 16 MiB artifact through the host's
 # own UEFI firmware; the image self-checks (bare mode) and powers off.
 if want minimal-vm; then
-  if have limactl && [[ -s bin/hemlin-os-$(cat VERSION)-x86_64-minimal-base.img || -s bin/ferritin-x86_64.img ]]; then
+  if have limactl && [[ -s bin/hemlin-os-$(cat VERSION)-x86_64-minimal-base.img ]]; then
     run minimal-vm bash scripts/minimal.sh vm
   else
     skip minimal-vm "need limactl + a minimal-base image (run bash scripts/x86_64.sh iso)"
   fi
 fi
 
-# The ARM64 ferritin-os image booting inside the Fedora guest.
-if want ferritin-in-ferritin; then
+# The ARM64 hemlin-os image booting inside the Fedora guest.
+if want hemlin-in-hemlin; then
   if guest_up && images_ok bin/os-daemon; then
-    run ferritin-in-ferritin bash tests/ferritin-in-ferritin.sh
+    run hemlin-in-hemlin bash tests/hemlin-in-hemlin.sh
   else
-    skip ferritin-in-ferritin "need running guest + bin/os-daemon images"
+    skip hemlin-in-hemlin "need running guest + bin/os-daemon images"
   fi
 fi
 
@@ -392,7 +392,7 @@ fi
 # the GetInfo RPC itself.
 if want guestagent-vz; then
   if ! guest_up; then
-    skip guestagent-vz "guest ferritin not running"
+    skip guestagent-vz "guest hemlin not running"
   elif [[ ! -f tests/guestagent-vz.sh ]]; then
     skip guestagent-vz "no guestagent-vz test in this checkout"
   else
@@ -409,27 +409,27 @@ if want share-publish; then
   if have limactl && daemon_ok && [[ -f tests/share-publish.sh ]]; then
     run share-publish bash tests/share-publish.sh
   else
-    skip share-publish "need limactl + bin/ferritin-nasd + the share test"
+    skip share-publish "need limactl + bin/hemlin-nasd + the share test"
   fi
 fi
 
 # k3s builder + runtime on the same ARM64 node, both architectures.
 if want k3s; then
   if k3s_ready && [[ -f tests/k3s.sh ]]; then
-    # An interrupted earlier run can leave a ferritin-test-* namespace
+    # An interrupted earlier run can leave a hemlin-test-* namespace
     # behind; its svclb pods hold the LoadBalancer hostPorts, so a fresh
     # service would stay EXTERNAL-IP <pending>. Prune the strays first.
     if have kubectl; then
-      kc=$HOME/.ferritin-lima-v2/ferritin/kubeconfig
+      kc=$HOME/.hemlin-lima-hemlin/hemlin/kubeconfig
       for stale in $(kubectl --kubeconfig "$kc" get namespaces -o name 2>/dev/null |
-        sed -n 's|^namespace/ferritin-test-||p'); do
-        kubectl --kubeconfig "$kc" delete namespace "ferritin-test-$stale" \
+        sed -n 's|^namespace/hemlin-test-||p'); do
+        kubectl --kubeconfig "$kc" delete namespace "hemlin-test-$stale" \
           --timeout=60s >/dev/null 2>&1 || true
       done
     fi
     run k3s bash tests/k3s.sh
   else
-    skip k3s "guest ferritin/k3s not ready, or no k3s test here"
+    skip k3s "guest hemlin/k3s not ready, or no k3s test here"
   fi
 fi
 
@@ -438,7 +438,7 @@ if want e2e; then
   if k3s_ready && [[ -f tests/e2e.sh ]]; then
     run e2e bash tests/e2e.sh
   else
-    skip e2e "guest ferritin/k3s not ready, or no e2e test here"
+    skip e2e "guest hemlin/k3s not ready, or no e2e test here"
   fi
 fi
 

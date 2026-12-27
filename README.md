@@ -16,7 +16,7 @@ host bridges remain their foundations.
 |---|---|
 | `os/` | Buildroot external trees: ARM64 virt and x86_64 (minimal-base + live-environment profiles), kernel pins, init/identity. |
 | `boot/` | the `hemlin.boot` boot-qualification package — the image contract and the `boot`/`efi`/`slots` verbs (`bin/hemlin-boot`). HemVM consumes it as a path dependency from its own copy; this repo is canonical. |
-| `nasd/` | the guest management daemon (`hemlin-nasd`): HTTP portal API, argv-allowlisted jobs, desired state under `HEMLIN_STATE` (legacy alias `FERRITIN_STATE`). |
+| `nasd/` | the guest management daemon (`hemlin-nasd`): HTTP portal API, argv-allowlisted jobs, desired state under `HEMLIN_STATE`. |
 | `web/` | the portal UI served by the daemon. |
 | `vm/lima.yaml` | the pinned guest template the qualification gates compare guest homes against. |
 | `scripts/`, `tests/` | image builds (`scripts/build-os.sh`, `scripts/x86_64.sh`), daemon builds, boot/image tests, the CI matrix (`scripts/ci.sh`). |
@@ -47,7 +47,7 @@ host directories; sources stream over SSH and incremental output stays
 in the guest):
 
 ```sh
-BUILDROOT=~/ferritin-build/buildroot bash scripts/build-os.sh   # ARM64 images -> bin/os{,-daemon}
+BUILDROOT=~/hemlin-build/buildroot bash scripts/build-os.sh   # ARM64 images -> bin/os{,-daemon}
 bash scripts/x86_64.sh live                                       # x86_64 live ISO -> bin/hemlin-os-*-x86_64-live.*
 ```
 
@@ -57,14 +57,12 @@ artifact is missing; `--strict` makes skips fatal. Hardware gates
 open items tracked in the umbrella — they are not claimed by a green
 local run.
 
-## Compatibility (rename discipline)
+## Identity
 
-New images identify as Hemlin OS (`ID=hemlin`, `S99hemlin`,
-`hemlin-nasd.service`). Legacy identities are still recognised where
-they are interfaces: `ferritin-nasd` binaries, readiness markers
-(`FERRITIN_*`), the `ferritin-host-v1` seed format, and state paths.
-Guest env keys are `HEMLIN_*` with `FERRITIN_*` read during the
-transition; disagreeing keys are reported, never guessed.
+Hemlin OS images identify as Hemlin everywhere: `ID=hemlin`,
+`S99hemlin`, `hemlin-nasd`, `HEMLIN_*` readiness markers, the
+`hemlin-host-v1` seed format, `/var/lib/hemlin` state and `HEMLIN_*`
+environment keys.
 
 ## License
 

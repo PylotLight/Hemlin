@@ -2,16 +2,16 @@
 
 Status: 2026-12-27, queue item 11 (research shift). Companion to
 [omv-feature-review.md](omv-feature-review.md) (extended in its §7),
-[ferritin-fleet.md](ferritin-fleet.md) §5, [blood-nas-os.md](blood-nas-os.md) §2
-and [ferritin-report.md](ferritin-report.md). Question answered here: *what do
-the other NAS / agent OSes do well, and what does ferritin ADOPT / AVOID /
+[hemlin-fleet.md](hemlin-fleet.md) §5, [blood-nas-os.md](blood-nas-os.md) §2
+and [hemlin-report.md](hemlin-report.md). Question answered here: *what do
+the other NAS / agent OSes do well, and what does hemlin ADOPT / AVOID /
 DEFER to become good?*
 
 Method: web research on 2026-12-27; every row verified against a primary
 source where possible (sources in §8). Feeds the Phase-2 remainder
 (StorageHost, shares — [next-queue.md](next-queue.md) item 8) and the UI
 ([ui-plan.md](ui-plan.md), item 9). Naming per [stack-map.md](stack-map.md):
-ferritin-os / ferritin-vm / ferritin-host / Blood.
+hemlin-os / hemlin-vm / hemlin-host / Blood.
 
 ## 1. The field as it stands (December 2026)
 
@@ -42,9 +42,9 @@ Two things the field tells us up front:
 ## 2. Feature comparison matrix
 
 Legend: ● first-class · ◐ present but partial/basic · ○ absent · — n/a.
-"Ferritin today" is the repo as of 0.2.0 (README endpoints, status.md).
+"Hemlin today" is the repo as of 0.2.0 (README endpoints, status.md).
 
-| Capability | Ferritin today | t3os | ZimaOS 1.8 | OMV 8 | TrueNAS 25.10 | CasaOS | UGOS / fnOS | Synology DSM 7.3 |
+| Capability | Hemlin today | t3os | ZimaOS 1.8 | OMV 8 | TrueNAS 25.10 | CasaOS | UGOS / fnOS | Synology DSM 7.3 |
 |---|---|---|---|---|---|---|---|---|
 | Storage / pools | ◐ loop-file disks via jobs (truncate→losetup→mkfs.ext4→mount), inventory audit reasons, reconcile; StorageHost (ZFS/SnapRAID/btrfs/mdadm) designed | ○ single disk, LVM | ● RAID 0/1/5/6/10, JBOD, ZFS, encrypted folders, iSCSI, USB; RAID metadata persists; "rebuilds survive a reinstall" | ● mdadm/LVM/ext4/xfs/btrfs; ZFS+mergerfs+SnapRAID+BCache via plugins; btrfs snapshots/scrub scheduled | ● ZFS-only: pools, snapshots, send/replicate, scrub, encryption, NVMe-oF, block cloning | ◐ Docker volumes + basic mounts | ● UGOS: Btrfs, per-pool sleep, encrypted folders, volume migration; fnOS: RAID + flexible | ● SHR/pools, Btrfs, SSD cache, **tiering** (hot/cold w/ stubs, Tiering Vault) |
 | Shares / protocols | ◐ Private fragments, opt-in NFS/Samba publication and group ACLs; SFTP planned | ○ not the point | ● SMB/NFS (NFS off by default), share links, external sharing, SMB-to-another-NAS | ● SMB/NFS/rsync core; FTP/WebDAV/iSCSI/AFP via plugins; avahi discovery | ● SMB (purpose presets), NFS, iSCSI; legacy options migrated | ○ via apps | ● SMB + cloud-drive mounts (OneDrive/Google/115/Quark); WebDAV/S3 backup targets | ● SMB/NFS/WebDAV/FTP + Universal Search + shared-folder sync |
@@ -105,7 +105,7 @@ Steal list (per the queue brief, plus what the PLAYBOOK adds):
 - **Immutable Buildroot base at scale**: their interview — "we built
   ZimaOS from the buildroot foundation… immutable design. Users cannot
   modify system files" — with Docker Compose layered on top for tinkerers.
-  Same thesis as ferritin-os, shipped, x86-only.
+  Same thesis as hemlin-os, shipped, x86-only.
 - **Security hardening as a release feature**: 1.6 disabled SSH root
   login, turned NFS off by default, and each release lists fixed CVEs.
 - **"Rebuilds that survive a reinstall"** — storage config outlives the
@@ -126,10 +126,10 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
 
 - **A first-party Kubernetes (k3s) plugin is now in OMV core.** Our
   item-8 RE-HOME verdict ("apps leave for k3s") is now the *consensus*
-  position — OMV converged on k3s too. Ferritin's edge is that k3s is
+  position — OMV converged on k3s too. Hemlin's edge is that k3s is
   managed by the same control plane as storage, not a plugin beside it.
 - **Write Cache plugin** (tmpfs/overlayfs to cut OS-disk writes) — the
-  flashmemory lesson aged well; on ferritin the read-only root already
+  flashmemory lesson aged well; on hemlin the read-only root already
   owns this, but "OS writes are a budget" should be stated for
   state.json/journal placement.
 - The steal list from the earlier review stands unchanged: **job
@@ -147,7 +147,7 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
   (25.10.1 … 25.10.10) shows how to communicate it.
 - **Update profiles** (Nightly / Early Adopter / General / Mission
   Critical): the system tells you *which risk band you're in* and what
-  it will install. Cheap to copy into ferritin's update notes.
+  it will install. Cheap to copy into hemlin's update notes.
 - **Honest deprecations**: 25.10 *removed* the built-in SMART test UI
   (tests migrated to cron tasks), removed CA management, moved SMB to
   purpose-presets — each with a documented migration. Pruning as a
@@ -177,7 +177,7 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
   adapter-shaped seam so an upstream API bump is one file, not a outage.
 - **Positive — the app store as a separate repo survived the core
   stall** (app-store v2.0.x shipped through 2026 while core idled).
-  Catalogue data ≠ core code; keep the ferritin catalog declarative
+  Catalogue data ≠ core code; keep the hemlin catalog declarative
   (manifests in-repo, but consumable/replaceable independently).
 
 ### 3.6 UGOS (UGREEN) + fnOS (Feiniu) — cadence, power policy, agents
@@ -185,7 +185,7 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
 - **UGREEN's public roadmap page** ("System Update Plan", refreshed
   every 3 months, with a 12-month forward list) — the cheapest trust
   builder in the field. Our next-queue.md + status.md already do this
-  internally; publishing a quarter-end "ferritin notes" is nearly free.
+  internally; publishing a quarter-end "hemlin notes" is nearly free.
 - **Per-storage-pool sleep + wake-up strategies** and custom fan curves
   as *system* features (not plugins) — power policy belongs in the OS,
   matching OMV's auto-shutdown steal and our disk-separation rule.
@@ -196,13 +196,13 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
 - **Agent opening, early**: UGREEN SkillHub (agent skill aggregation),
   the Uliya assistant, and a planned "open CLI capabilities for external
   AI agents" line. NAS vendors now sell to agents as users — the same
-  bet t3os makes from the other direction. Ferritin's argv-allowlist API
+  bet t3os makes from the other direction. Hemlin's argv-allowlist API
   + job model is *already* agent-shaped; say so in the README.
 - **fnOS**: free, any-x86, 2.2 GB ISO, runs under Proxmox, strong SMB
   random performance in community tests, `.fpk` app packages, "broad
   feature coverage for a beta". Its lesson is positioning: *free + any
   hardware + frequent updates* beats polish for the tinkerer half of the
-  market — ferritin's Buildroot-any-arch story aims at the same half.
+  market — hemlin's Buildroot-any-arch story aims at the same half.
 - Naming correction for the queue: **fnOS is Feiniu's OS; UGREEN's is
   UGOS Pro → "UGOS" (unified Nov 2026)**. They are compared constantly
   (UGREEN hardware lists fnOS among supported OSes) but are separate
@@ -218,32 +218,32 @@ confirms the rest (deltas in [omv-feature-review.md §7](omv-feature-review.md))
   anything leaves the box; OpenAI-compatible + local LLMs).
 - **Patch prioritisation by risk metrics** — KEV/EPSS/LEV tell admins
   *which* CVEs to care about first, on top of 50+ proactive updates a
-  year. Copy for ferritin's CVE notes: rank by exploitability, not
+  year. Copy for hemlin's CVE notes: rank by exploitability, not
   count.
 - **Postpone important auto-updates up to 28 days** — consent with a
   deadline; better than t3os's "your yes" and better than Fedora
   CoreOS-style auto-reboot surprises.
 - **Tiering with stubs** (hot tier keeps a placeholder, cold tier
   holds data, recall on access; Tiering Vault replicates the cold tier
-  to a second NAS over HTTPS) — the idea to steal *when* ferritin gets
+  to a second NAS over HTTPS) — the idea to steal *when* hemlin gets
   multi-tier storage; deferred, not dismissed.
 - **The anti-lesson**: DSM 7.3 is **one-way — no downgrade**, after a
-  history of drive-lock-in (now softened on 2025 models). Ferritin's A/B
+  history of drive-lock-in (now softened on 2025 models). Hemlin's A/B
   slots keep downgrade alive; make that a stated feature, not an
   accident.
 
 ## 4. Verdict — ranked
 
-Ranking = value to ferritin × fit with the existing architecture ÷ cost.
+Ranking = value to hemlin × fit with the existing architecture ÷ cost.
 
 ### ADOPT (in order)
 
-1. **Doctor report + Known-catches docs (t3os).** Add a `ferritin
+1. **Doctor report + Known-catches docs (t3os).** Add a `hemlin
    doctor` verb (CLI + `GET /api/health`-adjacent endpoint) that prints a
    scrubbed report — hides names/addresses like `--share`, checks the
    things that actually fail (loop nodes, exportfs presence, mount
    drift, k3s health, disk audit reasons) — and rewrite the
-   ferritin-os/ferritin-in-ferritin docs' failure sections in the
+   hemlin-os/hemlin-in-hemlin docs' failure sections in the
    *You see / Check / Do / Open* style. Cost: days. Feeds: portal,
    support, item 8.
 2. **A/B updates + risk profiles (TrueNAS).** The wallfish-proven
@@ -251,13 +251,13 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
    environment; adopt their communication (maintenance-train numbering,
    "Mission Critical vs General" update profiles in release notes).
    State "downgrade works" as a feature vs Synology's one-way 7.3.
-   Feeds: ferritin-os images, Phase-2 remainder.
+   Feeds: hemlin-os images, Phase-2 remainder.
 3. **Agent-drivable onboarding (t3os PLAYBOOK).** `/api/onboarding` +
    `scripts/vm.sh onboard` already exist; add the playbook *rules*:
    one short plan the user approves ("plan = the permission"), secrets
    via files not chat, a resume log for half-finished onboarding
    (idempotent steps are already the shape), and a doctor check at the
-   end. An agent should be able to onboard a ferritin box from a
+   end. An agent should be able to onboard a hemlin box from a
    one-paragraph prompt, exactly like t3os's paste-the-curl flow.
    Feeds: onboarding, portal banner.
 4. **Job calendar + SMART surface (OMV).** Scheduled jobs (backup,
@@ -272,7 +272,7 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
    place), "Update all", and custom-compose import as the escape hatch.
    Keep the catalogue replaceable (CasaOS lesson). Defer community
    stores.
-6. **Always-awake lifecycle + Tailscale path (t3os).** ferritin-host
+6. **Always-awake lifecycle + Tailscale path (t3os).** hemlin-host
    verbs: restart-on-crash policy, power-restore guidance, and a
    documented "remote = tailnet + LAN-trust firewall" default. This is
    the fleet promise (fleet doc §1) in user-visible form.
@@ -280,7 +280,7 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
    Synology).** SSH root off, NFS/SMB off until enabled, per-release CVE
    list ranked by KEV/EPSS-style exploitability. Cheap, and it is the
    trust surface a Buildroot appliance lives on.
-8. **Public cadence (UGREEN).** Publish quarter-end ferritin notes from
+8. **Public cadence (UGREEN).** Publish quarter-end hemlin notes from
    next-queue/status; keep the roadmap visible. Near-free.
 
 ### AVOID
@@ -296,10 +296,10 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
 - **One-way upgrades** (Synology 7.3, TrueNAS FreeBSD→Linux) — A/B keeps
   rollback; never follow.
 - **First-party app-suite breadth** (Synology's 20+ packages, UGREEN's
-  15 apps) — k3s covers the long tail; ferritin builds the *seam*
+  15 apps) — k3s covers the long tail; hemlin builds the *seam*
   (catalog + jobs + portal), not Office/Photos/Surveillance in-house.
 - **Hardware/store lock-in moves** (Synology drive HCL history, ZimaOS
-  proprietary + free-tier limits) — ferritin stays open, any-arch,
+  proprietary + free-tier limits) — hemlin stays open, any-arch,
   no-discounted-core.
 - **t3os's limits as honesty**: no-rollback/no-backup is *their* floor;
   ours is higher (A/B + serum), so adopt the transparency, not the
@@ -320,16 +320,16 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
 7. SMB purpose-presets — when Samba deployment lands (Phase-2 shares).
 8. Ransomware detection / Webshare search (TrueNAS 26) — watch.
 
-## 5. Mapping onto ferritin's pieces
+## 5. Mapping onto hemlin's pieces
 
-| Ferritin piece | What this research adds | From | Queue hand-off |
+| Hemlin piece | What this research adds | From | Queue hand-off |
 |---|---|---|---|
 | **Blood nasd** (state, jobs, verbs) | job-calendar scheduling; `smartctl -j` verb; doctor verb; RPC-style basic-vs-full response split | OMV, t3os, TrueNAS | item 8 remainder (StorageHost verbs) |
 | **Portal** (web/index.html) | My Apps-shaped apps page; doctor/health page; status banners in t3os "codes" style; audit chips extend to SMART | ZimaOS, t3os, OMV | item 9 / ui-plan |
 | **k3s** (in guest) | first-party-k3s consensus (OMV core plugin); catalog manifests + install-as-job + Update all; pinned-runtime adapter discipline | OMV, ZimaOS, CasaOS | item 8 remainder; e2e |
-| **ferritin-os images** | A/B = boot environments (communicate w/ profiles); hardening defaults (ssh root off, NFS off); "OS writes are a budget"; Buildroot-at-scale precedent | TrueNAS, ZimaOS 1.6, OMV Write Cache | Phase-2 image gate |
+| **hemlin-os images** | A/B = boot environments (communicate w/ profiles); hardening defaults (ssh root off, NFS off); "OS writes are a budget"; Buildroot-at-scale precedent | TrueNAS, ZimaOS 1.6, OMV Write Cache | Phase-2 image gate |
 | **Onboarding** | playbook rules (plan = permission, secrets-as-files, resume log, doctor at the end); wizard honesty (tested/not-tested sections) | t3os | item 8 (done) → polish |
-| **ferritin-host / ferritin-vm** | always-awake + auto-restart verbs; tailnet remote path; power-restore guidance; build-id handshake host↔guest | t3os | fleet doc §9 |
+| **hemlin-host / hemlin-vm** | always-awake + auto-restart verbs; tailnet remote path; power-restore guidance; build-id handshake host↔guest | t3os | fleet doc §9 |
 | **serum** (backup/export, designed) | "rebuilds survive a reinstall" as the acceptance test; config export = state.json portability; backup job shapes (rsync/borg-style) | ZimaOS, TrueNAS, OMV | Phase-2 remainder |
 | **docs** | Known-catches style; public quarterly notes; ranked CVE notes; publish next-queue as roadmap | t3os, UGREEN, Synology | ongoing |
 
@@ -351,12 +351,12 @@ Ranking = value to ferritin × fit with the existing architecture ÷ cost.
 - **Item 12 (perf)**: new comparison points — ZimaBoard 2 reviews show
   5 containers at ~10% RAM on 8 GB (N150); t3os shrinks nothing (full
   Ubuntu + agent CLIs). Our ~250–400 MB idle budget vs OMV's ~1 GB and
-  TrueNAS's several GB stands; measure ferritin-os idle RSS before
+  TrueNAS's several GB stands; measure hemlin-os idle RSS before
   claiming it.
 
 ## 7. Corrections to earlier notes
 
-- [ferritin-fleet.md](ferritin-fleet.md) §5 flagged ZimaOS internals as
+- [hemlin-fleet.md](hemlin-fleet.md) §5 flagged ZimaOS internals as
   unverified. Now verified: **Buildroot fork, immutable design** (founder
   interview), **x86-64 only**, **proprietary** (CasaOS heritage aside),
   v1.8.1 current, 4M+ downloads. The "same direction?" answer stands and

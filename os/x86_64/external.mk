@@ -2,16 +2,16 @@
 # makes the kernel rescan the partition table written in the same boot, and
 # mkfs.ext2 formats the partition. Buildroot's curated busybox.config leaves
 # both off; this fragment is the x86-64 tree's only local deviation.
-ifeq ($(BR2_FERRITIN_X86_LIVE),y)
+ifeq ($(BR2_HEMLIN_X86_LIVE),y)
 # Live environment: keep storage probes read-only and let the live
 # DHCP hook bring up Ethernet. PID 1 sets up writable state before
 # entering the squashfs root.
-define FERRITIN_X86_LIVE_INSTALL
+define HEMLIN_X86_LIVE_INSTALL
 	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S01syslogd S02klogd S40network S50crond S01live S05live S98storage)
 	$(SED) '/^::sysinit:\/bin\/mount -o remount,rw \/$$/d' $(TARGET_DIR)/etc/inittab
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S41live \
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/S41live \
 		$(TARGET_DIR)/etc/init.d/S41live
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S99live \
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/S99live \
 		$(TARGET_DIR)/etc/init.d/S99live
 	# A visible keyboard login needs its own respawn getty: the serial
 	# console getty alone does not prove tty1 login (docs §7).
@@ -20,20 +20,20 @@ define FERRITIN_X86_LIVE_INSTALL
 	# Key-only SSH: S50dropbear sources this; enrolled keys live on the
 	# tmpfs /var/lib (see enroll). Keep enroll outside the overlay
 	# so the later overlay copy cannot replace its executable mode.
-	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/dropbear.default \
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/dropbear.default \
 		$(TARGET_DIR)/etc/default/dropbear
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/enroll \
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/enroll \
 		$(TARGET_DIR)/usr/bin/enroll
 endef
-TARGET_FINALIZE_HOOKS += FERRITIN_X86_LIVE_INSTALL
+TARGET_FINALIZE_HOOKS += HEMLIN_X86_LIVE_INSTALL
 else
 # One-shot initramfs: no network stack or background services.
-define FERRITIN_X86_INSTALL_CHECK
-	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S01syslogd S02klogd S40network S50crond S99ferritin)
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S98storage \
+define HEMLIN_X86_INSTALL_CHECK
+	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S01syslogd S02klogd S40network S50crond S99hemlin)
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/S98storage \
 		$(TARGET_DIR)/etc/init.d/S98storage
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_FERRITIN_X86_PATH)/S99hemlin \
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/S99hemlin \
 		$(TARGET_DIR)/etc/init.d/S99hemlin
 endef
-TARGET_FINALIZE_HOOKS += FERRITIN_X86_INSTALL_CHECK
+TARGET_FINALIZE_HOOKS += HEMLIN_X86_INSTALL_CHECK
 endif

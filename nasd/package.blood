@@ -1,6 +1,6 @@
 /// Hemlin NAS daemon package (Blood 0.0.25).
 /// Mirrors wallfish/native/server/package.blood: one C host translation
-/// unit behind the frt_srv_* FFI boundary. No TLS in the PoC — the host
+/// unit behind the hemlin_srv_* FFI boundary. No TLS in the PoC — the host
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
     name: "hemlin.nasd"
@@ -10,7 +10,7 @@ Package {
     caps: [.Env, .Fs, .Stdio]
     entry: "hemlin.nasd.main"
     ffi: .Some { value: Ffi {
-        symbols: ["frt_srv_*"]
+        symbols: ["hemlin_srv_*"]
         common: Link {
             c_sources: ["hemlin_host.c"]
             include_dirs: ["."]

@@ -29,9 +29,9 @@ hostResolver:
     host.docker.internal: host.lima.internal
 provision:
   # The owner of this socket has root-equivalent access inside the VM.
-  # Limit that access to the Lima login, never the Ferritin service.
+  # Limit that access to the Lima login, never the Hemlin service.
   - mode: data
-    path: /etc/systemd/system/docker.socket.d/ferritin.conf
+    path: /etc/systemd/system/docker.socket.d/hemlin.conf
     content: |
       [Socket]
       SocketUser={{.User}}

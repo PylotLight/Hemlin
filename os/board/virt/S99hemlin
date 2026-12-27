@@ -15,12 +15,12 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 if [ -e /usr/bin/hemlin-nasd ]; then
     test -r /usr/share/hemlin/web/index.html
     /lib/ld-linux-aarch64.so.1 --list /usr/bin/hemlin-nasd
-    echo FERRITIN_ABI_OK
+    echo HEMLIN_ABI_OK
     facts=$(/usr/bin/hemlin-nasd --sysfs)
     echo "$facts" | grep -F '"name":"vda"'
     snapshot=$(/usr/bin/hemlin-nasd --inventory)
     echo "$snapshot" | grep -F '"name":"vda"' | grep -F '"mountpoint":"/"'
-    echo FERRITIN_INVENTORY_OK
-    echo FERRITIN_BLOOD_OK
+    echo HEMLIN_INVENTORY_OK
+    echo HEMLIN_BLOOD_OK
 fi
-echo FERRITIN_BOOT_OK
+echo HEMLIN_BOOT_OK

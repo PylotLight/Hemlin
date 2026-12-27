@@ -5,10 +5,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib-guest.sh
-ferritin_guest_pin
+hemlin_guest_pin
 case "${1:-all}" in
   deps)
-    ferritin_guest sudo -n nice -n 10 dnf -y --setopt=install_weak_deps=False install \
+    hemlin_guest sudo -n nice -n 10 dnf -y --setopt=install_weak_deps=False install \
       gcc-x86_64-linux-gnu qemu-system-x86-core edk2-ovmf mtools dosfstools \
       elfutils-libelf-devel xorriso
     exit 0 ;;
@@ -18,15 +18,15 @@ esac
 # The tree and the shared helpers travel together; the guest-side build
 # script sources the helpers inside its own lock.
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest.sh |
-  ferritin_guest nice -n 10 bash -ec '
+  hemlin_guest nice -n 10 bash -ec '
     set -o pipefail
-    mkdir -p "$HOME/ferritin-x86_64"
-    cd "$HOME/ferritin-x86_64"
+    mkdir -p "$HOME/hemlin-x86_64"
+    cd "$HOME/hemlin-x86_64"
     exec 9>.lock
     flock -n 9
     tar -xf -
     . scripts/lib-guest.sh
-    ferritin_guest_guard
+    hemlin_guest_guard
     free -h
     df -h .
     if [[ $1 == live ]]; then
@@ -44,7 +44,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest
       bash os/x86_64/isoboot.sh
     else
       if [[ $1 != run ]]; then
-        ferritin_logged bash os/x86_64/build.sh
+        hemlin_logged bash os/x86_64/build.sh
       fi
       if [[ $1 != build ]]; then
         bash os/x86_64/run.sh
@@ -57,13 +57,13 @@ if [[ "${1:-all}" == iso || "${1:-all}" == live ]]; then
   mkdir -p bin
   profile=minimal-base
   guest_out=out
-  guest_stem=ferritin-x86_64
-  defconfig=os/x86_64/configs/ferritin_x86_64_defconfig
+  guest_stem=hemlin-x86_64
+  defconfig=os/x86_64/configs/hemlin_x86_64_defconfig
   if [[ $1 == live ]]; then
     profile=live
     guest_out=out-live
-    guest_stem=ferritin-x86_64-live
-    defconfig=os/x86_64/configs/ferritin_x86_64_live_defconfig
+    guest_stem=hemlin-x86_64-live
+    defconfig=os/x86_64/configs/hemlin_x86_64_live_defconfig
   fi
   version=$(cat VERSION)
   [[ $version =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "Invalid project version" >&2; exit 1; }
@@ -72,8 +72,8 @@ if [[ "${1:-all}" == iso || "${1:-all}" == live ]]; then
   trap 'rm -rf -- "$stage"' EXIT
   # Keep the guest's qualification paths. Publish the fetched files under
   # their versioned product names on the Mac.
-  ferritin_guest bash -ec '
-    cd "$HOME/ferritin-x86_64/$1/images"
+  hemlin_guest bash -ec '
+    cd "$HOME/hemlin-x86_64/$1/images"
     tar -cf - "$2.img" "$2.iso"
   ' bash "$guest_out" "$guest_stem" | tar -xf - -C "$stage"
   pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' "$defconfig")

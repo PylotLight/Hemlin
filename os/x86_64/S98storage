@@ -6,7 +6,7 @@
 #   blank volume     -> MBR + one ext2 partition, token written (FS_OK)
 #   formatted volume -> mount and verify the token              (PERSIST_OK)
 #
-# The boot volume is read-only in the fixture boots, and the ferritin-vm
+# The boot volume is read-only in the fixture boots, and the hemlin-vm
 # bare boot has no data volumes at all; both skip this check untouched.
 [ "$1" = start ] || exit 0
 set -eu
@@ -27,7 +27,7 @@ seed_table() { # seed_table <name> <sectors>: a handwritten MBR — boot
                # code, one 0x83 entry from sector 2048 (1 MiB alignment)
                # to the end of the disk, 55AA — needs no partitioner
                # applet and writes the identical table on every boot.
-    local name=$1 count=$(( $2 - 2048 )) mbr=/tmp/ferritin-mbr
+    local name=$1 count=$(( $2 - 2048 )) mbr=/tmp/hemlin-mbr
     dd if=/dev/zero of="$mbr" bs=512 count=1 2>/dev/null
     printf '\203' | dd of="$mbr" bs=1 seek=450 conv=notrunc 2>/dev/null
     printf '\000\010\000\000' | dd of="$mbr" bs=1 seek=454 conv=notrunc 2>/dev/null
@@ -68,7 +68,7 @@ disk_blank() { # disk_blank <name>: the whole device reads back zeros —
 }
 
 mkdir -p /run/data
-for serial in ferritin-data-a ferritin-data-b; do
+for serial in hemlin-data-a hemlin-data-b; do
     name=$(data_disk "$serial") || continue
     # Read the whole disk back before touching it: only an all-zero
     # volume may be seeded or reformatted. Anything else that does not
@@ -87,10 +87,10 @@ for serial in ferritin-data-a ferritin-data-b; do
     fi
     if mount -t ext2 "$part" /run/data 2>/dev/null; then
         if [ -f /run/data/token ]; then
-            grep -qx ferritin-persist-ok /run/data/token
+            grep -qx hemlin-persist-ok /run/data/token
             state=verified
         else
-            printf 'ferritin-persist-ok\n' > /run/data/token
+            printf 'hemlin-persist-ok\n' > /run/data/token
             sync
             state=written
         fi
@@ -101,7 +101,7 @@ for serial in ferritin-data-a ferritin-data-b; do
         fi
         mkfs.ext2 "$part"
         mount -t ext2 "$part" /run/data
-        printf 'ferritin-persist-ok\n' > /run/data/token
+        printf 'hemlin-persist-ok\n' > /run/data/token
         sync
         state=written
     fi
@@ -109,8 +109,8 @@ for serial in ferritin-data-a ferritin-data-b; do
     sync
     echo "${name}1 serial=$serial sectors=$(cat "/sys/block/$name/${name}1/size") fs=ext2 token=$state"
     if [ "$state" = written ]; then
-        echo FERRITIN_X86_64_FS_OK
+        echo HEMLIN_X86_64_FS_OK
     else
-        echo FERRITIN_X86_64_PERSIST_OK
+        echo HEMLIN_X86_64_PERSIST_OK
     fi
 done

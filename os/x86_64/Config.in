@@ -1,7 +1,7 @@
 # Live-environment overlay (docs/nas-hardware-install.md §7). The live
 # defconfig selects this: external.mk keeps the network init scripts and
 # installs S99live (copytoram switch_root) instead of the one-shot check.
-config BR2_FERRITIN_X86_LIVE
+config BR2_HEMLIN_X86_LIVE
 	bool "live-environment overlay (copytoram switch_root)"
 	default n
 	help

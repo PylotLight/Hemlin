@@ -1,15 +1,15 @@
-# Ferritin perf — the measured numbers (queue item 12)
+# Hemlin perf — the measured numbers (queue item 12)
 
 Status: 2026-12-27 overnight shift. Method: **measure first, then shrink
 where cheap and safe** — every number below comes from a command in this
 repo, re-runnable on the shift Mac (macOS, blood launcher + toolchain
-0.0.23, qemu, the running ferritin guest). The CI reference is
+0.0.23, qemu, the running hemlin guest). The CI reference is
 [ci.md](ci.md) (17-stage matrix, timed); the stage durations the item
 asked about are in §3.
 
 ## 1. Binary sizes
 
-The PoC was 68 KB ([ferritin-report.md](ferritin-report.md) §1). The
+The PoC was 68 KB ([hemlin-report.md](hemlin-report.md) §1). The
 Phase-2 stack (writers, portal, jobs, state) grew the mac nasd to 304 KB.
 The perf pass found the growth was mostly **codegen, not code**: Blood's
 `--release` defaults to size-agnostic codegen, and the C host compiled at
@@ -18,7 +18,7 @@ The perf pass found the growth was mostly **codegen, not code**: Blood's
 - `blood build --release --opt z --lto full` — size-first Blood codegen
   (the manifests pin 0.0.23; `--opt`/`--lto` are per-build flags, so the
   wiring lives in every build site, overridable with
-  `FERRITIN_BLOOD_BUILD_FLAGS`).
+  `HEMLIN_BLOOD_BUILD_FLAGS`).
 - `c_flags: ["-std=c11", "-Os"]` in `nasd/package.blood` — the C host is
   HTTP/job plumbing, not a number cruncher.
 
@@ -43,14 +43,14 @@ delta in file size; the text sections do not lie).
 
 | Artifact | Target | Before | After | Δ |
 | --- | --- | ---: | ---: | ---: |
-| `bin/ferritin` | cli, mac arm64 | 520,757 | 304,501 | −41.5% |
-| `bin/ferritin-nasd-native` | nasd, mac arm64 | 304,817 | 188,065 | −38.3% |
-| `bin/ferritin-nasd` | nasd, Linux arm64 | 251,520 | 147,328 | −41.4% |
-| `bin/ferritin-nasd-amd64` | nasd, Linux x86-64 | 211,400 | 148,856 | −29.6% |
-| `/opt/ferritin/bin/ferritin-nasd` | guest (deployed) | 251,520 | 147,328 | −41.4% |
-| `bin/ferritin-nasd-mac` | nasd, mac arm64 (PoC-era) | 120,078 | — | stale |
+| `bin/hemlin` | cli, mac arm64 | 520,757 | 304,501 | −41.5% |
+| `bin/hemlin-nasd-native` | nasd, mac arm64 | 304,817 | 188,065 | −38.3% |
+| `bin/hemlin-nasd` | nasd, Linux arm64 | 251,520 | 147,328 | −41.4% |
+| `bin/hemlin-nasd-amd64` | nasd, Linux x86-64 | 211,400 | 148,856 | −29.6% |
+| `/opt/hemlin/bin/hemlin-nasd` | guest (deployed) | 251,520 | 147,328 | −41.4% |
+| `bin/hemlin-nasd-mac` | nasd, mac arm64 (PoC-era) | 120,078 | — | stale |
 
-`bin/ferritin-nasd-mac` is the PoC-era artifact (`__text` 62 KB — the
+`bin/hemlin-nasd-mac` is the PoC-era artifact (`__text` 62 KB — the
 "68 KB" era of the report); it is left untouched as the historical
 comparison point, not refreshed. Every Linux ELF is stripped by the Blood
 build already (`file` says `stripped`); Mach-O release builds carry no
@@ -75,8 +75,8 @@ All within noise — the latency is curl and the loop, not the daemon.
 The host CI stages ran green with the new flags (8/8: host-c, portal,
 blood-cli, blood-nasd, docker-mock, cli-lifecycle, native-daemon,
 onboard), and the boot stages keep testing the real target binary
-(`bin/ferritin-nasd` is rebuilt by `scripts/build.sh` and injected into
-the boot tests by `bin/ferritin boot --daemon`).
+(`bin/hemlin-nasd` is rebuilt by `scripts/build.sh` and injected into
+the boot tests by `bin/hemlin boot --daemon`).
 
 ## 2. Small ISO
 
@@ -92,8 +92,8 @@ artifacts (`os/x86_64/mkiso.sh`), boots the raw one under OVMF
 
 | Artifact | Size | Boots via |
 | --- | ---: | --- |
-| `bin/ferritin-x86_64.img` | 16 MiB (3.7 MiB on disk) | OVMF virtio-blk scan, real UEFI, BIOS (FAT boot sector) |
-| `bin/ferritin-x86_64.iso` | 4,077,568 B (3.9 MiB) | El Torito on ISO9660-reading firmware |
+| `bin/hemlin-x86_64.img` | 16 MiB (3.7 MiB on disk) | OVMF virtio-blk scan, real UEFI, BIOS (FAT boot sector) |
+| `bin/hemlin-x86_64.iso` | 4,077,568 B (3.9 MiB) | El Torito on ISO9660-reading firmware |
 
 **Budgets: 16 MiB raw / 8 MiB ISO** — `mkiso.sh` enforces both and fails
 over. For scale: fnOS ships a 2.2 GB ISO; this is the floor of the class.
@@ -101,7 +101,7 @@ The 16 MiB is the filesystem's floor, not the payload's: measured on this
 OVMF, 8 MiB is FAT12-only (boots, no growth room) and FAT32 wants
 65,252 clusters (16/32 MiB FAT32 refuses to boot), so 16 MiB FAT16 is
 the smallest standard shape with margin. The boot volume shrank
-64 → 16 MiB in the same pass (`S99ferritin` asserts the exact sector
+64 → 16 MiB in the same pass (`S99hemlin` asserts the exact sector
 count; run.sh and `tests/x86_64.sh` follow).
 
 The finding that shaped the artifacts: **the Fedora guest's OVMF build
@@ -131,8 +131,8 @@ the artifact exists — the artifact is tested, not just built.
 Serial-timed boots, kernel-clock to init marker. The kernel configs now
 carry `CONFIG_PRINTK_TIME=y` (both `os/board/virt/linux.fragment` and
 `os/x86_64/linux.config`), so the serial log timestamps every kernel
-line; `bin/ferritin boot`/`bin/ferritin efi` print `FERRITIN_BOOTTIMING`/
-`FERRITIN_EFITIMING` (wall = QEMU spawn → marker; kernel_at_marker = the
+line; `bin/hemlin boot`/`bin/hemlin efi` print `HEMLIN_BOOTTIMING`/
+`HEMLIN_EFITIMING` (wall = QEMU spawn → marker; kernel_at_marker = the
 newest kernel timestamp above the marker — the init marker follows it
 within ~0.1–0.3 s), and `tests/x86_64.sh` prints `BOOTTIME`/`KERNELTIME`
 per boot.
@@ -142,8 +142,8 @@ ARM64 (mac host, `qemu-system-aarch64 -machine virt -cpu cortex-a72
 
 | Boot | Wall (QEMU spawn → marker) | kernel_at_marker |
 | --- | ---: | ---: |
-| ferritin-os image, base (boot-image) | 0.64 s | 0.25 s |
-| ferritin-os image + daemon overlay (boot-image-daemon) | 0.63 s | 0.26 s |
+| hemlin-os image, base (boot-image) | 0.64 s | 0.25 s |
+| hemlin-os image + daemon overlay (boot-image-daemon) | 0.63 s | 0.26 s |
 | EFI stub + read-only root + SSH provisioning (efi, boots 1/2) | 1.70 s / 1.55 s | 0.87 s / 0.83 s |
 | bloodos seed initramfs (boot-seed / boot-seed-daemon) | 2.46 s / 0.76 s | n/a — the seed kernel predates PRINTK_TIME |
 
@@ -159,8 +159,8 @@ stack; `tests/x86_64.sh` prints these per boot):
 
 | Boot | Wall | kernel_at_marker |
 | --- | ---: | ---: |
-| ferritin-x86_64 fixture volume (whole boot) | 3.0 s | 1.14 s |
-| `ferritin-x86_64.img` artifact (the iso verb's boot) | 2.9 s | 1.13 s |
+| hemlin-x86_64 fixture volume (whole boot) | 3.0 s | 1.14 s |
+| `hemlin-x86_64.img` artifact (the iso verb's boot) | 2.9 s | 1.13 s |
 | short boot — data-b detached, the check must fail | 90 s timeout, by design | — |
 
 The artifact and the fixture boot identically — the artifact *is* the
@@ -172,18 +172,18 @@ skipped** ([ci.md](ci.md) carries the matrix). **x86_64 96 s** — still
 the slow stage: the whole boot (3 s) and the artifact boot (3 s) are
 cheap; the 90 s short boot — the idle init holding QEMU until the
 timeout, by design — dominates. **e2e 121 s**, k3s 28 s, efi 4 s,
-ferritin-in-ferritin 7 s, the boot-seed/image stages 0–2 s each. The
+hemlin-in-hemlin 7 s, the boot-seed/image stages 0–2 s each. The
 x86-64 stage cost is TCG-inside-TCG: the guest is ARM64-on-VZ
 emulating x86-64. A KVM host would collapse it; that is a runner
-decision, not a ferritin one. The matrix also caught the pass's one
+decision, not a hemlin one. The matrix also caught the pass's one
 regression — `CONFIG_PRINTK_TIME` prefixes kernel lines, breaking an
-exact-line grep in ferritin-in-ferritin (fixed; see ci.md).
+exact-line grep in hemlin-in-hemlin (fixed; see ci.md).
 
 ## 4. Idle RSS
 
 The report's comparison point: the Radxa ZERO 3W runs the Buildroot
-Blood image at **~76 MB RSS idle** ([ferritin-report.md](ferritin-report.md)
-§3/§11). The guest's `ferritin-nasd` (the 147,328 B binary, systemd
+Blood image at **~76 MB RSS idle** ([hemlin-report.md](hemlin-report.md)
+§3/§11). The guest's `hemlin-nasd` (the 147,328 B binary, systemd
 service, real writers, 2 GiB guest shared with k3s and the DE):
 
 | Measurement | Value |
@@ -232,7 +232,7 @@ commands and `tests/x86_64.sh`; the idle-RSS and polling measurements above; the
   to be honest; the HTTP path already idles at 0.1 CPU-ms/request, so
   the win would be invisible. Revisit when a real workload exists.
 - **`--opt s` instead of `z`**: `z` won on size at no measured cost; `s`
-  stays one `FERRITIN_BLOOD_BUILD_FLAGS` away if a future workload wants
+  stays one `HEMLIN_BLOOD_BUILD_FLAGS` away if a future workload wants
   the speed back.
 - **grub-mkrescue hybrid ISO**: 19.7 MiB for a BIOS MBR — documented,
   not adopted (real-hardware BIOS boot is a Phase-4+ concern).

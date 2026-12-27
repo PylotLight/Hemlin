@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The live-environment artifacts (docs/nas-hardware-install.md §7):
 #
-#   ferritin-x86_64-live.iso  ONE hybrid ISO, EFI-only catalog:
+#   hemlin-x86_64-live.iso  ONE hybrid ISO, EFI-only catalog:
 #                             an El Torito EFI (0xEF) entry fed by
 #                             esp-boot.img (32 MiB FAT16, kernel only,
 #                             in the ISO tree) for the optical path, and
@@ -17,7 +17,7 @@
 #                             resolves -e inside the tree but
 #                             -append_partition on the local filesystem,
 #                             so one ESP would be stored twice.)
-#   ferritin-x86_64-live.img FAT raw image with kernel + rootfs.squashfs
+#   hemlin-x86_64-live.img FAT raw image with kernel + rootfs.squashfs
 #                             — the diagnostic companion: it boots alone
 #                             (S99live's vfat discovery stages from it)
 #                             and is what liveboot.sh boots with the
@@ -58,13 +58,13 @@ mmd -i "$stick" ::/EFI ::/EFI/BOOT
 mcopy -i "$stick" "$root/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$stick" "$root/rootfs.squashfs" ::/rootfs.squashfs
 
-xorriso -as mkisofs -quiet -o out-live/images/ferritin-x86_64-live.iso \
-  -V FERRITINL -c boot.cat -e esp-boot.img -no-emul-boot \
+xorriso -as mkisofs -quiet -o out-live/images/hemlin-x86_64-live.iso \
+  -V HEMLINL -c boot.cat -e esp-boot.img -no-emul-boot \
   -append_partition 2 0xef "$stick" -partition_offset 16 "$root"
 
 # Check the final catalog and MBR before exporting. The offset above
 # locates partition 1 in 2 KiB blocks, not the appended ESP in sectors.
-map=$(xorriso -abort_on FAILURE -indev out-live/images/ferritin-x86_64-live.iso \
+map=$(xorriso -abort_on FAILURE -indev out-live/images/hemlin-x86_64-live.iso \
   -report_el_torito plain -report_system_area plain)
 printf '%s\n' "$map"
 awk '
@@ -74,15 +74,15 @@ awk '
   END { exit !(entries == 1 && efi == 1 && image == 1 && esp == 1) }
 ' <<<"$map" || { echo "unexpected live ISO boot map" >&2; exit 1; }
 
-truncate -s 128M out-live/images/ferritin-x86_64-live.img
-mkfs.fat -F 32 out-live/images/ferritin-x86_64-live.img
-mmd -i out-live/images/ferritin-x86_64-live.img ::/EFI ::/EFI/BOOT
-mcopy -i out-live/images/ferritin-x86_64-live.img "$root/EFI/BOOT/BOOTX64.EFI" \
+truncate -s 128M out-live/images/hemlin-x86_64-live.img
+mkfs.fat -F 32 out-live/images/hemlin-x86_64-live.img
+mmd -i out-live/images/hemlin-x86_64-live.img ::/EFI ::/EFI/BOOT
+mcopy -i out-live/images/hemlin-x86_64-live.img "$root/EFI/BOOT/BOOTX64.EFI" \
   ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i out-live/images/ferritin-x86_64-live.img "$root/rootfs.squashfs" \
+mcopy -i out-live/images/hemlin-x86_64-live.img "$root/rootfs.squashfs" \
   ::/rootfs.squashfs
 
-for image in out-live/images/ferritin-x86_64-live.iso out-live/images/ferritin-x86_64-live.img; do
+for image in out-live/images/hemlin-x86_64-live.iso out-live/images/hemlin-x86_64-live.img; do
   [[ -e $image ]] || continue
   size=$(stat -c %s "$image")
   limit=$((96 * 1024 * 1024))

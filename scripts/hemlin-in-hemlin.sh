@@ -4,8 +4,8 @@
 # and qualified from their serial console. The host VM keeps its k3s cluster.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export LIMA_HOME="$HOME/.ferritin-lima-v2"
-instance() { limactl shell --workdir=/ ferritin "$@"; }
+export LIMA_HOME="$HOME/.hemlin-lima-hemlin"
+instance() { limactl shell --workdir=/ hemlin "$@"; }
 images=${IMAGES:-bin/os-daemon}
 # EDK II files live beside the base image. An explicit IMAGES directory
 # still supplies the complete bundle, including firmware.
@@ -15,9 +15,9 @@ case "${1:-}" in
   "") ;;
   --check) mode=check ;;
   --efi) mode=efi ;;
-  *) echo "usage: bash scripts/ferritin-in-ferritin.sh [--check|--efi]" >&2; exit 2 ;;
+  *) echo "usage: bash scripts/hemlin-in-hemlin.sh [--check|--efi]" >&2; exit 2 ;;
 esac
-[[ $# == 0 || $# == 1 ]] || { echo "usage: bash scripts/ferritin-in-ferritin.sh [--check|--efi]" >&2; exit 2; }
+[[ $# == 0 || $# == 1 ]] || { echo "usage: bash scripts/hemlin-in-hemlin.sh [--check|--efi]" >&2; exit 2; }
 
 names=(Image rootfs.ext2)
 roms=(QEMU_EFI.fd QEMU_VARS.fd)
@@ -38,8 +38,8 @@ if [[ $mode == efi ]]; then
   archive+=(-C "$(cd "$firmware" && pwd)" "${roms[@]}")
 fi
 command -v limactl >/dev/null || { echo "Need limactl on the Mac." >&2; exit 1; }
-cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
-status=$(limactl list --format '{{.Status}}' ferritin)
+cmp vm/lima.yaml "$LIMA_HOME/hemlin/lima.yaml"
+status=$(limactl list --format '{{.Status}}' hemlin)
 [[ $status == Running ]] || { echo "Hemlin guest is $status. Run bash scripts/vm.sh start." >&2; exit 1; }
 
 if [[ $mode == check ]]; then
@@ -65,7 +65,7 @@ fi
 guest=$(cat <<'CHECK'
 set -euo pipefail
 # Runs inside the Fedora guest. MODE and EXPECTED arrive from the Mac checkout.
-dir=$HOME/ferritin-in-ferritin
+dir=$HOME/hemlin-in-hemlin
 source /etc/os-release
 [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
 printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
@@ -121,8 +121,8 @@ stop() {
 }
 trap stop EXIT
 # The kernel handoff to PID 1 and every startup check the image prints.
-evidence() { grep -aE 'Linux version|Run /sbin/init|FERRITIN_[A-Z_]*_OK' "$boot_log" | tr -d '\r'; }
-markers() { tr -d '\r' < "$boot_log" | grep -axE 'FERRITIN_[A-Z0-9_]+_OK' | sort -u | paste -sd ' ' -; }
+evidence() { grep -aE 'Linux version|Run /sbin/init|HEMLIN_[A-Z_]*_OK' "$boot_log" | tr -d '\r'; }
+markers() { tr -d '\r' < "$boot_log" | grep -axE 'HEMLIN_[A-Z0-9_]+_OK' | sort -u | paste -sd ' ' -; }
 
 # Direct kernel boot. The read-only root and the startup checks are the subject.
 launch "$dir/serial.log" 180 \
@@ -131,7 +131,7 @@ launch "$dir/serial.log" 180 \
   -kernel Image -drive if=none,file=rootfs.ext2,format=raw,id=system,readonly=on \
   -device virtio-blk-pci,drive=system \
   -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1'
-await FERRITIN_BOOT_OK
+await HEMLIN_BOOT_OK
 evidence
 printf 'base\tmarkers %s\n' "$(markers)"
 stop
@@ -165,24 +165,24 @@ if [[ $MODE == efi ]]; then
     -drive if=none,id=os,file=rootfs.ext2,format=raw,readonly=on \
     -device virtio-blk-pci,drive=os \
     -drive if=none,id=data,file="$work/state",format=raw \
-    -device virtio-blk-pci,drive=data,serial=ferritin-test-state \
+    -device virtio-blk-pci,drive=data,serial=hemlin-test-state \
     -device virtio-rng-pci \
     -nic "user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" \
-    -fw_cfg "name=opt/ferritin/key,file=$work/client.pub" \
-    -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1 ferritin_qualify'
-  await FERRITIN_EFI_SSH_OK
+    -fw_cfg "name=opt/hemlin/key,file=$work/client.pub" \
+    -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1 hemlin_qualify'
+  await HEMLIN_EFI_SSH_OK
   # S98qualify runs before S99hemlin. Wait for the last marker so the report
   # describes a complete boot rather than a truncated one.
-  await FERRITIN_BOOT_OK
+  await HEMLIN_BOOT_OK
   grep -aq 'UEFI firmware' "$boot_log" || { echo "No EDK II banner." >&2; exit 1; }
   evidence
   printf 'efi\tmarkers %s\n' "$(markers)"
 
   # Trust the serial console for enrollment, then require the same host key.
-  key=$(grep -aoE '^FERRITIN_HOSTKEY ssh-ed25519 [A-Za-z0-9+/=]+' "$boot_log" | sort -u || true)
+  key=$(grep -aoE '^HEMLIN_HOSTKEY ssh-ed25519 [A-Za-z0-9+/=]+' "$boot_log" | sort -u || true)
   [[ -n $key && $key != *$'\n'* ]] || { echo "Expected one SSH host key on the console." >&2; exit 1; }
-  printf 'ferritin-test %s\n' "${key#FERRITIN_HOSTKEY }" > "$work/hosts"
-  out=$(timeout 45s ssh -F /dev/null -i "$work/client" -p "$port" -o HostKeyAlias=ferritin-test \
+  printf 'hemlin-test %s\n' "${key#HEMLIN_HOSTKEY }" > "$work/hosts"
+  out=$(timeout 45s ssh -F /dev/null -i "$work/client" -p "$port" -o HostKeyAlias=hemlin-test \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/hosts" \
     -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none \
     -o BatchMode=yes -o ConnectTimeout=20 probe@127.0.0.1 \
@@ -191,12 +191,12 @@ if [[ $MODE == efi ]]; then
   stop
   [[ $(printf '%s\n' "$out" | sed -n 1p) == probe ]] || { echo "Not the probe user." >&2; exit 1; }
   case $(printf '%s\n' "$out" | sed -n 2p) in
-    hemlin|ferritin) ;;
+    hemlin) ;;
     *) echo "Wrong hostname." >&2; exit 1 ;;
   esac
   printf '%s\n' "$out" | sed -n 3p | grep -q ' aarch64 ' || { echo "Not an aarch64 kernel." >&2; exit 1; }
 fi
-echo FERRITIN_NESTED_COMPLETE
+echo HEMLIN_NESTED_COMPLETE
 CHECK
 )
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${archive[@]}" |

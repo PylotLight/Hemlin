@@ -1,11 +1,9 @@
 #!/bin/sh
 # Long-running Hemlin OS host. Only enabled by our direct boot loader.
 set -eu
-grep -qw ferritin_host /proc/cmdline || exit 0
+grep -qw hemlin_host /proc/cmdline || exit 0
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 nasd=hemlin-nasd
-# The CLI can inject this script into an earlier image.
-[ -x "/usr/bin/$nasd" ] || nasd=ferritin-nasd
 if [ "$1" = stop ]; then
     # The k3s supervisor owns the server: TERM it and it stops k3s.
     if [ -s /run/k3s-supervisor.pid ]; then
@@ -24,14 +22,14 @@ umask 077
 mkdir -p /run/state
 mount -t ext4 -o nodev,nosuid /dev/vdb /run/state
 cd /run/state
-grep -qx ferritin-host-v1 format
+grep -qx hemlin-host-v1 format
 grep -q '^ssh-ed25519 ' client.pub
 chmod 700 .
 mkdir -p lib /run/probe/.ssh
 chmod 755 lib
 mount -o bind lib /var/lib
-mkdir -p /var/lib/ferritin
-chown nobody:nobody /var/lib/ferritin
+mkdir -p /var/lib/hemlin
+chown nobody:nobody /var/lib/hemlin
 cp client.pub /run/probe/.ssh/authorized_keys
 chown -R probe:probe /run/probe
 if [ ! -f hostkey ]; then
@@ -47,22 +45,22 @@ cd /
 start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
     -x "/usr/bin/$nasd"
 for attempt in $(seq 1 20); do
-    if wget -qO- http://127.0.0.1:8199/api/health | grep -Eq '"name":"(hemlin|ferritin)"'; then
+    if wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'; then
         break
     fi
     sleep 1
 done
-wget -qO- http://127.0.0.1:8199/api/health | grep -Eq '"name":"(hemlin|ferritin)"'
-wget -qO- http://127.0.0.1:8199/ | grep -Eq '<title>(Hemlin|Ferritin) — Blood NAS</title>'
-dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "FERRITIN_HOSTKEY", $1, $2}'
-echo "FERRITIN_HOST_READY $ip"
-if grep -qw ferritin_selftest /proc/cmdline; then
+wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'
+wget -qO- http://127.0.0.1:8199/ | grep -Fq '<title>Hemlin — Blood NAS</title>'
+dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "HEMLIN_HOSTKEY", $1, $2}'
+echo "HEMLIN_HOST_READY $ip"
+if grep -qw hemlin_selftest /proc/cmdline; then
     if [ -f /run/state/boot-proof ]; then
-        grep -qx ferritin-host-v1 /run/state/boot-proof
-        echo FERRITIN_STATE_VERIFIED
+        grep -qx hemlin-host-v1 /run/state/boot-proof
+        echo HEMLIN_STATE_VERIFIED
     else
-        echo ferritin-host-v1 > /run/state/boot-proof
-        echo FERRITIN_STATE_WRITTEN
+        echo hemlin-host-v1 > /run/state/boot-proof
+        echo HEMLIN_STATE_WRITTEN
     fi
     sync
 fi
@@ -75,7 +73,7 @@ fi
         fi
     done
 ) </dev/hvc0 &
-if [ -x /usr/libexec/ferritin-workloads ] && ! grep -qw ferritin_selftest /proc/cmdline; then
-    /usr/libexec/ferritin-workloads || { echo FERRITIN_WORKLOADS_FAILED; exit 1; }
+if [ -x /usr/libexec/hemlin-workloads ] && ! grep -qw hemlin_selftest /proc/cmdline; then
+    /usr/libexec/hemlin-workloads || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
 fi
 echo "S96host: workloads done pid=$$" >>/run/workloads.log

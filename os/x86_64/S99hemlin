@@ -24,7 +24,7 @@ check_disk() {
 }
 
 # The QEMU fixture paths attach serialised volumes (run.sh, isoboot.sh,
-# tests/x86_64.sh). A ferritin-vm boot — the VM layer serving this image
+# tests/x86_64.sh). A hemlin-vm boot — the VM layer serving this image
 # directly, e.g. scripts/minimal.sh vm — carries no virtio serials; there
 # the artifact's own shape is the contract: a disk of exactly 32768 sectors
 # (the 16 MiB FAT16 boot volume) proves the image was served, not something
@@ -34,10 +34,10 @@ for disk in /sys/block/vd*; do
     [ -e "$disk/serial" ] && [ -n "$(cat "$disk/serial")" ] && serialised=1
 done
 if [ "$serialised" = 1 ]; then
-    check_disk ferritin-efi 32768 1
-    check_disk ferritin-data-a 65536 0
-    check_disk ferritin-data-b 98304 0
-    echo FERRITIN_X86_64_UEFI_OK
+    check_disk hemlin-efi 32768 1
+    check_disk hemlin-data-a 65536 0
+    check_disk hemlin-data-b 98304 0
+    echo HEMLIN_X86_64_UEFI_OK
 else
     found=0
     for disk in /sys/block/vd*; do
@@ -50,6 +50,6 @@ else
         echo "S99hemlin: no boot-volume-shaped disk" >&2
         exit 1
     fi
-    echo FERRITIN_X86_64_MINIMAL_OK
+    echo HEMLIN_X86_64_MINIMAL_OK
 fi
 poweroff -f

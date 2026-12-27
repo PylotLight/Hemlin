@@ -5,14 +5,14 @@
 # boots ONE medium and requires the full live chain from it: the
 # identity line, the disk report, squashfs staging (source recorded —
 # iso9660 or vfat, the RUNBOOK files whichever it was), Dropbear OK
-# after staging, FERRITIN_X86_64_LIVE_OK from the switched root and
+# after staging, HEMLIN_X86_64_LIVE_OK from the switched root and
 # the login prompt.
 #
-# Run inside the x86-64 work directory (~/ferritin-x86_64 in the
+# Run inside the x86-64 work directory (~/hemlin-x86_64 in the
 # guest) — the tree the `live` verb of scripts/x86_64.sh builds.
 set -euo pipefail
-iso=out-live/images/ferritin-x86_64-live.iso
-img=out-live/images/ferritin-x86_64-live.img
+iso=out-live/images/hemlin-x86_64-live.iso
+img=out-live/images/hemlin-x86_64-live.img
 test -s "$iso"
 test -s "$img"
 fd=/usr/share/edk2/ovmf/OVMF.stateless.fd
@@ -48,7 +48,7 @@ proof() { # proof <name> <wanted-staging-source|""> <qemu drive args...>
     awk '
       /^S99live: rootfs\.squashfs from / { staged = 1; ssh = 0; root = 0 }
       staged && /^Starting dropbear sshd: OK$/ { ssh = 1 }
-      ssh && /^FERRITIN_X86_64_LIVE_OK$/ { root = 1 }
+      ssh && /^HEMLIN_X86_64_LIVE_OK$/ { root = 1 }
       root && /^hemlin login:/ { ready = 1 }
       END { exit !(ready && ssh) }
     ' "$clean" || { echo "$name: FAIL dropbear-after-staging chain" >&2; fails=$((fails + 1)); return; }
@@ -78,7 +78,7 @@ proof iso-usbstick "" \
 # ISO9660 anywhere): S99live's vfat discovery stages the live session.
 proof img-alone vfat \
   -drive "if=none,id=efi,file=$img,format=raw,readonly=on" \
-  -device virtio-blk-pci,drive=efi,serial=ferritin-efi,bootindex=1
+  -device virtio-blk-pci,drive=efi,serial=hemlin-efi,bootindex=1
 
 echo "liveproof: $((3 - fails))/3 passed"
 (( fails == 0 ))

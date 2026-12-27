@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-br=$HOME/ferritin-build/buildroot
+br=$HOME/hemlin-build/buildroot
 grep -Fx 'export BR2_VERSION := 2026.11' "$br/Makefile"
 opts=(-C "$br" O="$PWD/out" BR2_EXTERNAL="$PWD/os/x86_64"
       BR2_DL_DIR="$PWD/dl" BR2_PRIMARY_SITE="file://$br/dl" BR2_JLEVEL=1)
-make "${opts[@]}" ferritin_x86_64_defconfig
+make "${opts[@]}" hemlin_x86_64_defconfig
 grep -Fx BR2_x86_64=y out/.config
 grep -Fx BR2_STATIC_LIBS=y out/.config
 if [[ ! -f sdk/sysroot/usr/include/linux/version.h ]]; then

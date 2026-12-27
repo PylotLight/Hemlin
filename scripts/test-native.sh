@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 source scripts/lib-env.sh
 flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
 mkdir -p bin
-(cd nasd && blood build --release $flags -o ../bin/ferritin-nasd-native)
+(cd nasd && blood build --release $flags -o ../bin/hemlin-nasd-native)
 tmp=$(mktemp -d)
 pid=
 cleanup() {
@@ -17,29 +17,18 @@ cleanup() {
 }
 trap cleanup EXIT
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
-unset HEMLIN_CONTAINER HEMLIN_WEB HEMLIN_STATE HEMLIN_MOUNTS FERRITIN_CONTAINER FERRITIN_WEB FERRITIN_MOUNTS
-# Exercise the legacy daemon setting and its canonical alias without binding a port.
-export FERRITIN_STATE="$tmp/state"
-mkdir -p "$FERRITIN_STATE"
-PATH="$tmp" FIXTURE=ok bin/ferritin-nasd-native --inventory | grep -F '"parent":"vda","read_only":true'
-PATH="$tmp" FIXTURE=ok HEMLIN_STATE="$FERRITIN_STATE" bin/ferritin-nasd-native --inventory >/dev/null
-if error=$(PATH="$tmp" FIXTURE=ok HEMLIN_STATE="$tmp/other-state" bin/ferritin-nasd-native --inventory 2>&1); then
-  echo "Accepted conflicting daemon state settings" >&2
-  exit 1
-fi
-grep -F 'HEMLIN_STATE and FERRITIN_STATE disagree' <<<"$error"
-(
-  export HEMLIN_STATE="$FERRITIN_STATE"
-  unset FERRITIN_STATE
-  PATH="$tmp" FIXTURE=ok bin/ferritin-nasd-native --inventory >/dev/null
-)
-if PATH="$tmp" FIXTURE=truncated bin/ferritin-nasd-native --inventory; then
+unset HEMLIN_CONTAINER HEMLIN_WEB HEMLIN_STATE HEMLIN_MOUNTS
+export HEMLIN_STATE="$tmp/state"
+mkdir -p "$HEMLIN_STATE"
+PATH="$tmp" FIXTURE=ok bin/hemlin-nasd-native --inventory | grep -F '"parent":"vda","read_only":true'
+PATH="$tmp" FIXTURE=ok HEMLIN_STATE="$HEMLIN_STATE" bin/hemlin-nasd-native --inventory >/dev/null
+if PATH="$tmp" FIXTURE=truncated bin/hemlin-nasd-native --inventory; then
   echo "Accepted a partial inventory" >&2
   exit 1
 fi
 echo "Native Blood inventory tests passed"
 if [[ ${1:-} == --offline ]]; then exit 0; fi
-PATH="$tmp" FIXTURE=ok bin/ferritin-nasd-native &
+PATH="$tmp" FIXTURE=ok bin/hemlin-nasd-native &
 pid=$!
 url=http://127.0.0.1:8199
 request() { curl -q --noproxy '*' -sS --max-time 5 "$@"; }

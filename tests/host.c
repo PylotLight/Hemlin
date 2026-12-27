@@ -43,7 +43,7 @@ static const char *tool_name(const char *path) {
 /* Write-verb stand-ins record their argv array so tests assert exactly what
  * the allowlist executed. losetup --show answers with a loop device. */
 static void record(const char *tool, int argc, char **argv) {
-    const char *log = getenv("FERRITIN_FIXTURE_LOG");
+    const char *log = getenv("HEMLIN_FIXTURE_LOG");
     if (!log || !*log) return;
     FILE *f = fopen(log, "a");
     if (!f) return;
@@ -54,7 +54,7 @@ static void record(const char *tool, int argc, char **argv) {
 }
 
 static void reset_log(void) {
-    const char *log = getenv("FERRITIN_FIXTURE_LOG");
+    const char *log = getenv("HEMLIN_FIXTURE_LOG");
     if (log && *log) {
         FILE *f = fopen(log, "w");
         if (f) fclose(f);
@@ -62,7 +62,7 @@ static void reset_log(void) {
 }
 
 static char *read_log(void) {
-    const char *log = getenv("FERRITIN_FIXTURE_LOG");
+    const char *log = getenv("HEMLIN_FIXTURE_LOG");
     if (!log || !*log) return strdup("");
     FILE *f = fopen(log, "r");
     if (!f) return strdup("");
@@ -109,12 +109,12 @@ int main(int argc, char **argv) {
             return atoi(getenv("TEST_USERDEL_EXIT"));
         if (!strcmp(tool, "losetup")) {
             if (argc == 3 && !strcmp(argv[1], "/dev/loop9") &&
-                getenv("FERRITIN_LOSETUP_BACKING")) return 1; /* busy */
+                getenv("HEMLIN_LOSETUP_BACKING")) return 1; /* busy */
             if (argc == 6 && !strcmp(argv[1], "--list") &&
                 !strcmp(argv[2], "--noheadings") && !strcmp(argv[3], "--output") &&
                 !strcmp(argv[4], "NAME,BACK-MAJ,BACK-MIN,BACK-INO") &&
                 !strcmp(argv[5], "/dev/loop9")) {
-                const char *backing = getenv("FERRITIN_LOSETUP_BACKING");
+                const char *backing = getenv("HEMLIN_LOSETUP_BACKING");
                 if (backing && *backing && strchr(backing, '\n')) {
                     puts("/dev/loop9 0 0 0");
                     puts("/dev/loop9 0 0 0");
@@ -162,7 +162,7 @@ int main(int argc, char **argv) {
     }
 
     /* users: desired state, allowlisted argv, passwd facts, drift, refusal */
-    char tpl[] = "/tmp/frt-test.XXXXXX";
+    char tpl[] = "/tmp/hemlin-test.XXXXXX";
     char *dir = mkdtemp(tpl);
     assert(dir);
     char path[512];
@@ -171,10 +171,10 @@ int main(int argc, char **argv) {
     assert(pf);
     fputs("root:x:0:0:root:/root:/bin/sh\n", pf);
     fclose(pf);
-    setenv("FERRITIN_STATE", dir, 1);
-    setenv("FERRITIN_PASSWD", path, 1);
+    setenv("HEMLIN_STATE", dir, 1);
+    setenv("HEMLIN_PASSWD", path, 1);
     snprintf(path, sizeof(path), "%s/log", dir);
-    setenv("FERRITIN_FIXTURE_LOG", path, 1);
+    setenv("HEMLIN_FIXTURE_LOG", path, 1);
     reset_log();
     /* alice: not yet on the system — useradd creates her, then passwd knows her */
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"alice\"}", "200 OK", "\"state\":\"done\"");
@@ -225,18 +225,18 @@ int main(int argc, char **argv) {
     assert(pf);
     fputs("/dev/sda1 / ext4 rw 0 0\n", pf);
     fclose(pf);
-    setenv("FERRITIN_MOUNTS", path, 1);
+    setenv("HEMLIN_MOUNTS", path, 1);
     snprintf(path, sizeof(path), "%s/dev", dir);
     assert(mkdir(path, 0755) == 0);
     snprintf(path, sizeof(path), "%s/dev/loop9", dir);
     pf = fopen(path, "w");
     assert(pf);
     fclose(pf);
-    setenv("FERRITIN_DEVS", dir, 1);
+    setenv("HEMLIN_DEVS", dir, 1);
     /* The fixtures never let the mount stand-in change the mount table;
      * reconcile must not burn its retry budget sleeping between passes. */
-    setenv("FERRITIN_RECONCILE_ATTEMPTS", "1", 1);
-    setenv("FERRITIN_RECONCILE_DELAY_US", "0", 1);
+    setenv("HEMLIN_RECONCILE_ATTEMPTS", "1", 1);
+    setenv("HEMLIN_RECONCILE_DELAY_US", "0", 1);
     reset_log();
     setenv("FIXTURE", "ok", 1);
     const char *disks_get = "GET /api/disks HTTP/1.1\r\n\r\n";
@@ -317,7 +317,7 @@ int main(int argc, char **argv) {
     assert(strstr(state, "\"name\":\"data0\""));
     assert(strstr(state, "\"loop\":\"/dev/loop9\""));
     /* the kernel records the mount: desired state meets reality */
-    setenv("FERRITIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
     snprintf(path, sizeof(path), "%s/mounts", dir);
     pf = fopen(path, "a");
     assert(pf);
@@ -341,7 +341,7 @@ int main(int argc, char **argv) {
     assert(STATE.n_disks == 1 && !access(STATE.disk[0].file, F_OK));
     assert(!rmdir(path));
     reset_log();
-    setenv("FERRITIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", STATE.disk[0].file, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
     snprintf(expect, sizeof(expect),
              "nsenter --mount=/proc/1/ns/mnt umount %s/mnt/data0\n", dir);
@@ -385,44 +385,44 @@ int main(int argc, char **argv) {
     fclose(pf);
     char parenimg[600];
     snprintf(parenimg, sizeof(parenimg), "%s", path);
-    setenv("FERRITIN_LOSETUP_BACKING", parenimg, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", parenimg, 1);
     assert(loop_attached("/dev/loop9", parenimg));
     snprintf(path, sizeof(path), "%s/other.img", dir);
     pf = fopen(path, "w");
     assert(pf);
     fclose(pf);
     assert(!loop_attached("/dev/loop9", path));
-    setenv("FERRITIN_LOSETUP_BACKING", "/tmp/a.img\n/tmp/b.img", 1);
+    setenv("HEMLIN_LOSETUP_BACKING", "/tmp/a.img\n/tmp/b.img", 1);
     assert(!loop_attached("/dev/loop9", parenimg));
     snprintf(attach, sizeof(attach), "losetup /dev/loop9 %s\n", data0img);
     snprintf(mounted, sizeof(mounted),
              "nsenter --mount=/proc/1/ns/mnt mount /dev/loop9 %s\n", data0mnt);
-    unsetenv("FERRITIN_LOSETUP_BACKING");
+    unsetenv("HEMLIN_LOSETUP_BACKING");
     reset_log();
     state_reconcile();
     assert(strstr(read_log(), attach));
     assert(strstr(read_log(), mounted));
     reset_log();
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     state_reconcile();
     assert(!strstr(read_log(), attach)); /* already backing: no re-attach */
     assert(strstr(read_log(), mounted));
-    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", ghostimg, 1);
     reset_log();
     state_reconcile();
     assert(strstr(read_log(), attach));
     assert(!strstr(read_log(), mounted));
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "failed at loop ownership");
     assert(!strstr(read_log(), "losetup -d"));
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
-    unsetenv("FERRITIN_LOSETUP_BACKING");
+    unsetenv("HEMLIN_LOSETUP_BACKING");
 
     /* shares: a directory exported on a managed disk */
-    unsetenv("FERRITIN_NFS_DIR");
-    unsetenv("FERRITIN_SAMBA_DIR");
-    unsetenv("FERRITIN_ACL_GROUP");
-    unsetenv("FERRITIN_SELINUX_CONTEXT");
+    unsetenv("HEMLIN_NFS_DIR");
+    unsetenv("HEMLIN_SAMBA_DIR");
+    unsetenv("HEMLIN_ACL_GROUP");
+    unsetenv("HEMLIN_SELINUX_CONTEXT");
     unsetenv("FAIL_TOOL");
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
@@ -441,15 +441,15 @@ int main(int argc, char **argv) {
     fprintf(pf, "/dev/loop9 %s ext4 rw 0 0\n/dev/loop9 %s ext4 rw 0 0\n",
             data0mnt, data0mnt);
     fclose(pf);
-    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", ghostimg, 1);
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "mount unavailable");
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "200 OK", "\"state\":\"done\"");
     assert(!strstr(read_log(), "exportfs") && !strstr(read_log(), "smbcontrol"));
     check(shares_get, "200 OK", "\"name\":\"data\",\"disk\":\"data0\"");
     snprintf(expect, sizeof(expect), "\"path\":\"%s/mnt/data0/data\"", dir);
     check(shares_get, "200 OK", expect);
-    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    snprintf(path, sizeof(path), "%s/exports/hemlin.exports", dir);
     sf = fopen(path, "r");
     assert(sf);
     sn = fread(state, 1, sizeof(state) - 1, sf);
@@ -488,9 +488,9 @@ int main(int argc, char **argv) {
     assert(!symlink(argv[0], path));
     snprintf(expect, sizeof(expect), "%s:%s", dir, getenv("PATH"));
     setenv("PATH", expect, 1);
-    setenv("FERRITIN_NFS_DIR", dir, 1);
-    setenv("FERRITIN_SAMBA_DIR", dir, 1);
-    setenv("FERRITIN_ACL_GROUP", "staff", 1);
+    setenv("HEMLIN_NFS_DIR", dir, 1);
+    setenv("HEMLIN_SAMBA_DIR", dir, 1);
+    setenv("HEMLIN_ACL_GROUP", "staff", 1);
     const char *add = "POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}";
     setenv("FAIL_TOOL", "setfacl", 1);
     check(add, "200 OK", "failed at setfacl");
@@ -507,20 +507,20 @@ int main(int argc, char **argv) {
     /* published fragments are world-readable (the srvsvc pipe reads them
      * without dac_override); the private state copies stay owner-only */
     struct stat fst;
-    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    snprintf(path, sizeof(path), "%s/exports/hemlin.exports", dir);
     assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0600);
-    snprintf(path, sizeof(path), "%s/exports/ferritin.conf", dir);
+    snprintf(path, sizeof(path), "%s/exports/hemlin.conf", dir);
     assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0600);
-    snprintf(path, sizeof(path), "%s/ferritin.exports", dir);
+    snprintf(path, sizeof(path), "%s/hemlin.exports", dir);
     assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0644);
-    snprintf(path, sizeof(path), "%s/ferritin.conf", dir);
+    snprintf(path, sizeof(path), "%s/hemlin.conf", dir);
     assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0644);
     for (int pass = 0; pass < 2; pass++) {
         if (pass) check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
         assert(count_in_log("exportfs -r\n") == pass + 2);
         assert(count_in_log("smbcontrol smbd reload-config\n") == pass + 2);
         for (int smb = 0; smb < 2; smb++) {
-            snprintf(path, sizeof(path), "%s/ferritin.%s", dir, smb ? "conf" : "exports");
+            snprintf(path, sizeof(path), "%s/hemlin.%s", dir, smb ? "conf" : "exports");
             sf = fopen(path, "r");
             assert(sf);
             state[fread(state, 1, sizeof(state)-1, sf)] = 0;
@@ -530,9 +530,9 @@ int main(int argc, char **argv) {
             if (pass) remove(path);
         }
     }
-    /* FERRITIN_SELINUX_CONTEXT labels new share dirs and fresh mounts;
+    /* HEMLIN_SELINUX_CONTEXT labels new share dirs and fresh mounts;
      * reconcile re-labels the managed disks on start. */
-    setenv("FERRITIN_SELINUX_CONTEXT", "samba_share_t", 1);
+    setenv("HEMLIN_SELINUX_CONTEXT", "samba_share_t", 1);
     snprintf(path, sizeof(path), "%s/chcon", dir);
     assert(!symlink(argv[0], path));
     reset_log();
@@ -544,9 +544,9 @@ int main(int argc, char **argv) {
     check(add, "200 OK", "failed at label");
     check(shares_get, "200 OK", "{\"shares\":[]}");
     unsetenv("FAIL_TOOL");
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
-    unsetenv("FERRITIN_LOSETUP_BACKING");
+    unsetenv("HEMLIN_LOSETUP_BACKING");
     reset_log();
     check("POST /api/disks HTTP/1.1\r\n\r\n{\"name\":\"data0\",\"size_mb\":64}",
           "200 OK", "\"state\":\"done\"");
@@ -556,18 +556,18 @@ int main(int argc, char **argv) {
      * the attempts budget is spent — device registration settles late */
     snprintf(path, sizeof(path), "%s/mounts", dir);
     assert(!truncate(path, 0));
-    setenv("FERRITIN_RECONCILE_ATTEMPTS", "3", 1);
-    setenv("FERRITIN_RECONCILE_DELAY_US", "1000", 1);
+    setenv("HEMLIN_RECONCILE_ATTEMPTS", "3", 1);
+    setenv("HEMLIN_RECONCILE_DELAY_US", "1000", 1);
     setenv("FAIL_TOOL", "mount", 1);
     reset_log();
     state_reconcile();
     assert(count_in_log(attach) == 3);
     assert(count_in_log(mounted) == 3);
     unsetenv("FAIL_TOOL");
-    setenv("FERRITIN_RECONCILE_ATTEMPTS", "1", 1);
-    setenv("FERRITIN_RECONCILE_DELAY_US", "0", 1);
+    setenv("HEMLIN_RECONCILE_ATTEMPTS", "1", 1);
+    setenv("HEMLIN_RECONCILE_DELAY_US", "0", 1);
     /* reconcile re-labels the mounted disk at start */
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     snprintf(path, sizeof(path), "%s/mounts", dir);
     pf = fopen(path, "a");
     assert(pf);
@@ -576,17 +576,17 @@ int main(int argc, char **argv) {
     reset_log();
     state_reconcile();
     assert(strstr(read_log(), expect));
-    unsetenv("FERRITIN_SELINUX_CONTEXT");
+    unsetenv("HEMLIN_SELINUX_CONTEXT");
     snprintf(path, sizeof(path), "%s/chcon", dir);
     unlink(path);
-    unsetenv("FERRITIN_NFS_DIR");
-    unsetenv("FERRITIN_SAMBA_DIR");
-    unsetenv("FERRITIN_ACL_GROUP");
+    unsetenv("HEMLIN_NFS_DIR");
+    unsetenv("HEMLIN_SAMBA_DIR");
+    unsetenv("HEMLIN_ACL_GROUP");
     snprintf(path, sizeof(path), "%s/smbcontrol", dir);
     unlink(path);
     snprintf(path, sizeof(path), "%s/setfacl", dir);
     unlink(path);
-    setenv("FERRITIN_LOSETUP_BACKING", data0img, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
 
     /* onboarding: derived from state, drives the first boot */
@@ -596,7 +596,7 @@ int main(int argc, char **argv) {
     check(onb, "200 OK", "{\"name\":\"user\",\"done\":false");
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"ferrit\"}", "200 OK", "\"state\":\"done\"");
     check(onb, "200 OK", "\"next\":\"user\"");
-    pf = fopen(getenv("FERRITIN_PASSWD"), "a");
+    pf = fopen(getenv("HEMLIN_PASSWD"), "a");
     assert(pf);
     fputs("ferrit:x:1002:1002::/home/ferrit:/bin/sh\n", pf);
     fclose(pf);
@@ -609,7 +609,7 @@ int main(int argc, char **argv) {
     check(onb, "200 OK", "\"complete\":true");
     check(onb, "200 OK", "\"next\":null");
     check(onb, "200 OK", "\"publication\":\"disabled\"");
-    setenv("FERRITIN_LOSETUP_BACKING", ghostimg, 1);
+    setenv("HEMLIN_LOSETUP_BACKING", ghostimg, 1);
     check(onb, "200 OK", "\"next\":\"disk\"");
     unlink(data0img);
 
@@ -629,9 +629,9 @@ int main(int argc, char **argv) {
     remove(path);
     snprintf(path, sizeof(path), "%s/dev", dir);
     rmdir(path);
-    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    snprintf(path, sizeof(path), "%s/exports/hemlin.exports", dir);
     remove(path);
-    snprintf(path, sizeof(path), "%s/exports/ferritin.conf", dir);
+    snprintf(path, sizeof(path), "%s/exports/hemlin.conf", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/exports", dir);
     rmdir(path);

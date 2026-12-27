@@ -25,7 +25,7 @@ for n in /sys/class/net/*; do
 done
 
 if grep -q '^[^ ]* / squashfs ' /proc/mounts; then
-    echo FERRITIN_X86_64_LIVE_OK
+    echo HEMLIN_X86_64_LIVE_OK
     exit 0
 fi
 grep -q '^[^ ]* /newroot squashfs ' /proc/mounts && exit 0

@@ -8,16 +8,11 @@
 # disk is the artifact, served as-is (no resize). The artifact has no
 # sshd, so lima's start waits for SSH and gives up — the boot is proven by
 # the serial log: S99hemlin's bare-mode check (no virtio serials) finds
-# the 32768-sector boot volume, prints FERRITIN_X86_64_MINIMAL_OK and
+# the 32768-sector boot volume, prints HEMLIN_X86_64_MINIMAL_OK and
 # powers the VM off. See docs/os-core.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stem=bin/hemlin-os-$(cat VERSION)-x86_64-minimal-base
-legacy=0
-if [[ ! -e $stem.img && ! -e $stem.MANIFEST ]]; then
-  legacy=1
-  stem=bin/ferritin-x86_64
-fi
 artifact=$stem.img
 budget=$((16 << 20))
 
@@ -34,16 +29,16 @@ check_artifact() {
   echo "sha256 $(basename "$artifact") $sha"
   # The deploy manifest from scripts/x86_64.sh iso pins the served
   # artifact: a mismatch means bin/ drifted from the last build.
-  if [[ -f $manifest ]]; then
-    recorded=$(awk -v asset="${artifact##*/}" '$1 == "sha256" && $2 == asset && NF == 3 {print $3}' "$manifest")
-  fi
-  if [[ $legacy == 0 || -n $recorded ]]; then
-    [[ $recorded == "$sha" ]] || {
-      echo "$manifest disagrees with the artifact — rerun scripts/x86_64.sh iso" >&2
-      exit 1
-    }
-    echo "manifest: verified"
-  fi
+  [[ -f $manifest ]] || {
+    echo "Missing $manifest — run bash scripts/x86_64.sh iso" >&2
+    exit 1
+  }
+  recorded=$(awk -v asset="${artifact##*/}" '$1 == "sha256" && $2 == asset && NF == 3 {print $3}' "$manifest")
+  [[ $recorded == "$sha" ]] || {
+    echo "$manifest disagrees with the artifact — rerun scripts/x86_64.sh iso" >&2
+    exit 1
+  }
+  echo "manifest: verified"
 }
 
 case "${1:-check}" in
@@ -55,9 +50,9 @@ case "${1:-check}" in
     check_artifact
     # lima's ssh ControlPath must stay under UNIX_PATH_MAX — the long
     # per-user TMPDIR pushes it over, so the scratch home lives in /tmp.
-    home=$(mktemp -d /tmp/ferritin-min.XXXXXXXX)
-    trap 'LIMA_HOME="$home" limactl stop -f ferritin-minimal >/dev/null 2>&1 || true
-          LIMA_HOME="$home" limactl delete -f ferritin-minimal >/dev/null 2>&1 || true
+    home=$(mktemp -d /tmp/hemlin-min.XXXXXXXX)
+    trap 'LIMA_HOME="$home" limactl stop -f hemlin-minimal >/dev/null 2>&1 || true
+          LIMA_HOME="$home" limactl delete -f hemlin-minimal >/dev/null 2>&1 || true
           rm -rf -- "$home"' EXIT
     abs="$PWD/$artifact"
     cat > "$home/minimal.yaml" <<EOF
@@ -80,8 +75,8 @@ ssh:
 provision: []
 portForwards: []
 EOF
-    log="$home/ferritin-minimal/serial.log"
-    LIMA_HOME="$home" limactl start --name=ferritin-minimal "$home/minimal.yaml" \
+    log="$home/hemlin-minimal/serial.log"
+    LIMA_HOME="$home" limactl start --name=hemlin-minimal "$home/minimal.yaml" \
       --timeout=90s >"$home/start.log" 2>&1 &
     start=$!
     # start gives up on SSH (or on the VM's own poweroff) while the guest
@@ -92,7 +87,7 @@ EOF
     ok=0
     deadline=$((SECONDS + 90))
     while (( SECONDS < deadline )); do
-      { tr -d '\r' < "$log"; } 2>/dev/null | grep -qx FERRITIN_X86_64_MINIMAL_OK && { ok=1; break; }
+      { tr -d '\r' < "$log"; } 2>/dev/null | grep -qx HEMLIN_X86_64_MINIMAL_OK && { ok=1; break; }
       sleep 1
     done
     if (( ! ok )); then
@@ -104,10 +99,10 @@ EOF
       exit 1
     fi
     # The guest powered itself off; stop makes the background start return.
-    LIMA_HOME="$home" limactl stop -f ferritin-minimal >/dev/null 2>&1 || true
+    LIMA_HOME="$home" limactl stop -f hemlin-minimal >/dev/null 2>&1 || true
     wait "$start" 2>/dev/null || true
-    grep -E '^(Hemlin OS|Ferritin OS|bare |FERRITIN_)' "$log"
-    echo "ferritin-minimal: the VM layer booted the artifact and it self-checked off"
+    grep -E '^(Hemlin OS|bare |HEMLIN_)' "$log"
+    echo "hemlin-minimal: the VM layer booted the artifact and it self-checked off"
     ;;
   *)
     echo "usage: bash scripts/minimal.sh [check|vm]" >&2

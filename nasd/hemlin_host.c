@@ -2,7 +2,7 @@
  * hemlin_host.c — unprivileged Hemlin NAS host layer.
  *
  * PoC shape: one process, two halves. This C file is the host service the
- * Blood control plane (nasd/main.blood) calls through frt_srv_*; it owns
+ * Blood control plane (nasd/main.blood) calls through hemlin_srv_*; it owns
  * HTTP, read-only diagnostic commands and the portal files.
  * Privileged operations must stay outside this process.
  *
@@ -12,8 +12,8 @@
  * Phase 2 adds the first writers: users, loop-file data disks and shares.
  * They follow the same pattern — jobs are the only writers, parameterised
  * verbs are argv arrays whose extra elements are charset-validated names,
- * and desired state lives in one atomic state.json under FERRITIN_STATE
- * (default /var/lib/ferritin, the systemd StateDirectory). The storage
+ * and desired state lives in one atomic state.json under HEMLIN_STATE
+ * (default /var/lib/hemlin, the systemd StateDirectory). The storage
  * gates in docs/nas.md still govern real hardware; these verbs drive
  * synthetic loop-file disks on disposable systems.
  */
@@ -42,8 +42,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define FRT_VERSION "0.2.0"
-#define FRT_PORT 8199
+#define HEMLIN_VERSION "0.2.0"
+#define HEMLIN_PORT 8199
 #define MAX_JOBS 16
 #define MAX_DISK_MB (16ULL * 1024 * 1024) /* 16 TiB cap on size_mb */
 #define REQ_BUF 8192
@@ -431,42 +431,16 @@ typedef struct {
 
 static State STATE;
 
-static const char *hemlin_setting(const char *old_key) {
-    char key[64];
-    snprintf(key, sizeof(key), "HEMLIN_%s", old_key + sizeof("FERRITIN_") - 1);
+static const char *hemlin_setting(const char *key) {
     return getenv(key);
 }
 
-static const char *frt_setting(const char *old_key) {
-    const char *value = hemlin_setting(old_key);
-    return value ? value : getenv(old_key);
+static const char *hemlin_env(const char *key, const char *fallback) {
+    const char *value = hemlin_setting(key);
+    return value && *value ? value : fallback;
 }
 
-static bool compatible_settings(void) {
-    static const char *const keys[] = {
-        "FERRITIN_STATE", "FERRITIN_PASSWD", "FERRITIN_DEVS", "FERRITIN_MOUNTS",
-        "FERRITIN_NFS_DIR", "FERRITIN_SAMBA_DIR", "FERRITIN_ACL_GROUP",
-        "FERRITIN_SELINUX_CONTEXT", "FERRITIN_WEB", "FERRITIN_CONTAINER",
-        "FERRITIN_RECONCILE_ATTEMPTS", "FERRITIN_RECONCILE_DELAY_US",
-    };
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        const char *old = getenv(keys[i]);
-        const char *current = hemlin_setting(keys[i]);
-        if (old && current && strcmp(old, current) != 0) {
-            fprintf(stderr, "hemlin-nasd: HEMLIN_%s and %s disagree\n",
-                    keys[i] + sizeof("FERRITIN_") - 1, keys[i]);
-            return false;
-        }
-    }
-    return true;
-}
-
-static const char *frt_env(const char *key, const char *fallback) {
-    const char *v = frt_setting(key);
-    return v && *v ? v : fallback;
-}
-
-static const char *state_dir(void) { return frt_env("FERRITIN_STATE", "/var/lib/ferritin"); }
+static const char *state_dir(void) { return hemlin_env("HEMLIN_STATE", "/var/lib/hemlin"); }
 
 static bool mkdir_p(const char *path) {
     char buf[512];
@@ -668,13 +642,13 @@ static bool valid_name(const char *s, bool digit_first) {
 }
 
 /* mkfs.ext4 leaves the filesystem unlabeled, and an enforcing host's
- * smbd/nfsd cannot traverse unlabeled_t. When FERRITIN_SELINUX_CONTEXT
+ * smbd/nfsd cannot traverse unlabeled_t. When HEMLIN_SELINUX_CONTEXT
  * names a context (samba_share_t on the Fedora guest), label the mount
  * root and each new share directory so both servers reach them; files
  * created later inherit the label. state_reconcile re-labels the managed
  * disks on start, healing disks labelled before this existed. */
 static bool label_selinux(const char *path, char **out, int *code) {
-    const char *ctx = frt_setting("FERRITIN_SELINUX_CONTEXT");
+    const char *ctx = hemlin_setting("HEMLIN_SELINUX_CONTEXT");
     *out = NULL;
     *code = 0;
     if (!ctx || !*ctx) return true;
@@ -697,7 +671,7 @@ typedef struct {
 
 static PasswdFact passwd_lookup(const char *name) {
     PasswdFact f = {0};
-    FILE *p = fopen(frt_env("FERRITIN_PASSWD", "/etc/passwd"), "r");
+    FILE *p = fopen(hemlin_env("HEMLIN_PASSWD", "/etc/passwd"), "r");
     if (!p) return f;
     char line[512];
     while (fgets(line, sizeof(line), p)) {
@@ -733,7 +707,7 @@ static PasswdFact passwd_lookup(const char *name) {
  * the detach and the drift paths. */
 static bool devnode_exists(const char *dev) {
     char path[600];
-    snprintf(path, sizeof(path), "%s%s", frt_env("FERRITIN_DEVS", "/"), dev);
+    snprintf(path, sizeof(path), "%s%s", hemlin_env("HEMLIN_DEVS", "/"), dev);
     return access(path, F_OK) == 0;
 }
 
@@ -794,7 +768,7 @@ static void job_reply(Resp *r, Job *j) {
 
 static void route_health(Resp *r) {
     jb_add(&r->body, "{\"ok\":true,\"name\":\"hemlin\",\"version\":\"%s\"}",
-           FRT_VERSION);
+           HEMLIN_VERSION);
 }
 
 /* util-linux --pairs hex-escapes unsafe characters. Keep that representation
@@ -978,7 +952,7 @@ static const char *disk_reason(const Device *d, const Device *rows, int n) {
 static bool loop_attached(const char *dev, const char *file);
 
 static bool mount_matches(const char *mp, const char *source) {
-    FILE *f = fopen(frt_env("FERRITIN_MOUNTS", "/proc/mounts"), "r");
+    FILE *f = fopen(hemlin_env("HEMLIN_MOUNTS", "/proc/mounts"), "r");
     if (!f) return false;
     char line[2048];
     bool found = false;
@@ -1012,7 +986,7 @@ static bool mountpoint_active(const char *mp) { return mount_matches(mp, NULL); 
 
 static bool disk_ready(const Disk *d) {
 #ifdef __linux__
-    if (!frt_setting("FERRITIN_MOUNTS")) {
+    if (!hemlin_setting("HEMLIN_MOUNTS")) {
         /* The service may see propagated mounts under a different device
          * spelling, or multiple rows for a single target. Verify the
          * filesystem actually visible at the target against the loop node. */
@@ -1028,8 +1002,7 @@ static bool disk_ready(const Disk *d) {
 }
 
 /* Offline diagnostics use exactly the same snapshot as the portal. */
-uint8_t frt_srv_inventory(void) {
-    if (!compatible_settings()) return 1;
+uint8_t hemlin_srv_inventory(void) {
     Resp r;
     resp_init(&r, -1);
     route_inventory(&r);
@@ -1066,7 +1039,7 @@ static void route_system(Resp *r) {
     jb_add(&r->body,
            ",\"kernel\":\"%s\",\"mem_total\":%lld,\"mem_avail\":%lld,"
            "\"uptime_s\":%.0f,\"load\":[%.2f,%.2f,%.2f],\"version\":\"%s\"}",
-           un.release, mem_total, mem_avail, up, l1, l5, l15, FRT_VERSION);
+           un.release, mem_total, mem_avail, up, l1, l5, l15, HEMLIN_VERSION);
 }
 
 static void route_jobs(Resp *r, const char *verb) {
@@ -1631,7 +1604,7 @@ static bool write_fragment(const char *dir, const char *file, const JBuf *j,
 
 static bool publish_fragment(const char *env, const char *file, const JBuf *j,
                              char **argv) {
-    const char *dir = frt_setting(env);
+    const char *dir = hemlin_setting(env);
     if (!dir || !*dir) return true;
     if (*dir != '/' || !write_fragment(dir, file, j, true)) return false;
     int code = -1;
@@ -1642,7 +1615,7 @@ static bool publish_fragment(const char *env, const char *file, const JBuf *j,
 static bool publication_ok;
 
 static bool apply_share_acl(char *path, char **out) {
-    const char *group = frt_setting("FERRITIN_ACL_GROUP");
+    const char *group = hemlin_setting("HEMLIN_ACL_GROUP");
     if (!group || !*group) return true;
     if (!valid_name(group, false)) return false;
     char acl[128];
@@ -1653,7 +1626,7 @@ static bool apply_share_acl(char *path, char **out) {
     return *out && code == 0;
 }
 static bool publishing(void) {
-    return *frt_env("FERRITIN_NFS_DIR", "") || *frt_env("FERRITIN_SAMBA_DIR", "");
+    return *hemlin_env("HEMLIN_NFS_DIR", "") || *hemlin_env("HEMLIN_SAMBA_DIR", "");
 }
 
 static bool share_ready(const Share *share) {
@@ -1674,8 +1647,8 @@ static char *exports_apply(bool reconcile) {
         return step_failure("exports directory", NULL);
     JBuf nfs = {0}, smb = {0};
     bool smb_valid = true, complete = true;
-    jb_add(&nfs, "# ferritin generated exports — do not edit\n");
-    jb_add(&smb, "# ferritin generated shares — do not edit\n");
+    jb_add(&nfs, "# hemlin generated exports — do not edit\n");
+    jb_add(&smb, "# hemlin generated shares — do not edit\n");
     for (int i = 0; i < STATE.n_shares; i++) {
         const Share *s = &STATE.share[i];
         int di = disk_index(s->disk);
@@ -1697,10 +1670,10 @@ static char *exports_apply(bool reconcile) {
     }
     char *exportfs[] = {"exportfs", "-r", NULL};
     char *reload[] = {"smbcontrol", "smbd", "reload-config", NULL};
-    bool a = write_fragment(dir, "ferritin.exports", &nfs, false) &&
-             publish_fragment("FERRITIN_NFS_DIR", "ferritin.exports", &nfs, exportfs);
-    bool b = smb_valid && write_fragment(dir, "ferritin.conf", &smb, false) &&
-             publish_fragment("FERRITIN_SAMBA_DIR", "ferritin.conf", &smb, reload);
+    bool a = write_fragment(dir, "hemlin.exports", &nfs, false) &&
+             publish_fragment("HEMLIN_NFS_DIR", "hemlin.exports", &nfs, exportfs);
+    bool b = smb_valid && write_fragment(dir, "hemlin.conf", &smb, false) &&
+             publish_fragment("HEMLIN_SAMBA_DIR", "hemlin.conf", &smb, reload);
     free(nfs.buf);
     free(smb.buf);
     if (!complete) return step_failure("share mount or ACL verification", NULL);
@@ -1923,9 +1896,9 @@ static bool STOPPED = false;
 static char *WEB_HTML = NULL;
 
 static char *web_load(void) {
-    const char *cands[] = {frt_setting("FERRITIN_WEB"), "web/index.html",
+    const char *cands[] = {hemlin_setting("HEMLIN_WEB"), "web/index.html",
                            "/usr/share/hemlin/web/index.html",
-                           "/usr/share/ferritin/web/index.html"};
+                           "/usr/share/hemlin/web/index.html"};
     for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
         if (!cands[i]) continue;
         FILE *f = fopen(cands[i], "rb");
@@ -2019,7 +1992,7 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
 /* Identify the backing file by device+inode, never by its path string:
  * losetup reports BACK-FILE as the kernel renders it in the caller's mount
  * namespace, and after a service restart the same file renders as
- * "/disks/data0.img" instead of "/var/lib/ferritin/disks/data0.img" (the
+ * "/disks/data0.img" instead of "/var/lib/hemlin/disks/data0.img" (the
  * state directory is a subdir bind in the new namespace), which deadlocked
  * reconcile — mount active, restore skipped, ready never true. Device and
  * inode are namespace-independent. Empty, blank or multi-row answers fail. */
@@ -2077,7 +2050,7 @@ static bool reconcile_mount_pass(void) {
 }
 
 /* Label half: the SELinux context is desired state too — heal a disk
- * labelled before FERRITIN_SELINUX_CONTEXT existed, or by hand outside
+ * labelled before HEMLIN_SELINUX_CONTEXT existed, or by hand outside
  * the jobs. */
 static void reconcile_labels(void) {
     for (int i = 0; i < STATE.n_disks; i++) {
@@ -2094,11 +2067,11 @@ static void reconcile_labels(void) {
  * (seen live on 2026-12-27: the loop module loaded in the same second the
  * service started and the nodes were still missing). Retry the mount pass
  * until every disk is mounted, then label; give up after the attempt
- * budget. FERRITIN_RECONCILE_ATTEMPTS / _DELAY_US tune it (tests shrink
+ * budget. HEMLIN_RECONCILE_ATTEMPTS / _DELAY_US tune it (tests shrink
  * both). */
 static void state_reconcile(void) {
-    long attempts = atol(frt_env("FERRITIN_RECONCILE_ATTEMPTS", "60"));
-    long delay_us = atol(frt_env("FERRITIN_RECONCILE_DELAY_US", "500000"));
+    long attempts = atol(hemlin_env("HEMLIN_RECONCILE_ATTEMPTS", "60"));
+    long delay_us = atol(hemlin_env("HEMLIN_RECONCILE_DELAY_US", "500000"));
     if (attempts < 1) attempts = 1;
     if (delay_us < 0) delay_us = 0;
     for (long attempt = 0;; attempt++) {
@@ -2111,12 +2084,11 @@ static void state_reconcile(void) {
     }
 }
 
-uint64_t frt_srv_start(int port) {
-    if (!compatible_settings()) return 0;
+uint64_t hemlin_srv_start(int port) {
     signal(SIGPIPE, SIG_IGN);
-    if (!mkdir_p(state_dir())) { perror("ferritin: state directory"); return 0; }
+    if (!mkdir_p(state_dir())) { perror("hemlin: state directory"); return 0; }
     if (!state_load()) {
-        fprintf(stderr, "ferritin: unreadable or malformed state file\n");
+        fprintf(stderr, "hemlin: unreadable or malformed state file\n");
         return 0;
     }
     /* Listen before reconcile: the mount pass retries for its whole
@@ -2131,7 +2103,7 @@ uint64_t frt_srv_start(int port) {
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = frt_setting("FERRITIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
+    sa.sin_addr.s_addr = hemlin_setting("HEMLIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
     sa.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
@@ -2139,14 +2111,14 @@ uint64_t frt_srv_start(int port) {
     state_reconcile();
     if (publishing() || STATE.n_shares) {
         char *failure = exports_apply(true);
-        if (failure) fprintf(stderr, "ferritin: %s\n", failure);
+        if (failure) fprintf(stderr, "hemlin: %s\n", failure);
         free(failure);
     }
     WEB_HTML = web_load();
     return (uint64_t)(intptr_t)0x1e77; /* non-zero handle */
 }
 
-uint32_t frt_srv_tick(uint64_t handle) {
+uint32_t hemlin_srv_tick(uint64_t handle) {
     (void)handle;
     if (STOPPED) return 0;
     struct pollfd pfd = {LISTEN_FD, POLLIN, 0};
@@ -2162,7 +2134,7 @@ uint32_t frt_srv_tick(uint64_t handle) {
     return 1;
 }
 
-void frt_srv_stop(uint64_t handle) {
+void hemlin_srv_stop(uint64_t handle) {
     (void)handle;
     STOPPED = true;
     if (LISTEN_FD >= 0) close(LISTEN_FD);
