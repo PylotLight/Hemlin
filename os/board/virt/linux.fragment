@@ -1,6 +1,26 @@
 # The upstream virt config supplies PL011, PCI/MMIO virtio block, console,
 # networking, virtiofs, RNG and ext4. Add the VZ socket transport.
 CONFIG_VIRTIO_VSOCKETS=y
+# The runtime workloads write /proc/sys/net/bridge at boot before any
+# module load, and scripts/build-runtime.sh requires built-in filtering:
+# the base config leaves CONFIG_BRIDGE=m, which caps this tristate at m.
+CONFIG_BRIDGE=y
+CONFIG_BRIDGE_NETFILTER=y
+# k3s (kube-proxy and the svclb iptables rules) needs the IPv6 nat table
+# and the comment extension; the buildroot kernel had neither, so the
+# svclb pod churned and the LoadBalancer ingress never appeared. The
+# reference Fedora guest carries both as modules; built-in needs no
+# modprobe in the read-only rootfs.
+CONFIG_IP6_NF_NAT=y
+CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+# The legacy ip6tables stack itself was a module (the v4 side is
+# built-in), and nothing modprobes it in the read-only rootfs, so
+# ip6tables-legacy saw "Table does not exist". Pin the advanced netfilter
+# menu and the legacy ip6tables tables built-in too.
+CONFIG_NETFILTER_ADVANCED=y
+CONFIG_IP6_NF_IPTABLES_LEGACY=y
+CONFIG_IP6_NF_FILTER=y
+CONFIG_IP6_NF_RAW=y
 # Kernel-clock timestamps on the serial log: the perf pass reads the
 # kernel time at the init marker from them (docs/perf.md).
 CONFIG_PRINTK_TIME=y
