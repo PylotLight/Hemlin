@@ -5,15 +5,15 @@
 # it against the digest os/external.mk embeds in the ferritin-os image and
 # tests/guestagent.ts qualifies, and replaces it when it drifts. Like the
 # optional share packages, the payload never enters the base instance
-# template. Override the source archive with FERRITIN_GUESTAGENT (the same
-# variable name the Buildroot image make takes, but pointing at the .gz).
+# template. HEMLIN_GUESTAGENT points to the compressed source archive.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib-env.sh
 export LIMA_HOME="$HOME/.ferritin-lima-v2"
 # Same digest as os/external.mk and tests/guestagent.ts: the uncompressed
 # Lima 2.3.2 Linux/aarch64 agent.
 pin=30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c
-archive="${FERRITIN_GUESTAGENT:-/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz}"
+archive=$(hemlin_env GUESTAGENT /opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz)
 [[ -f $archive ]] || { echo "Missing agent archive: $archive" >&2; exit 1; }
 cmp vm/lima.yaml "$LIMA_HOME/ferritin/lima.yaml"
 [[ $(limactl list --format '{{.Status}}' ferritin) == Running ]] || { echo "Ferritin is not running" >&2; exit 1; }

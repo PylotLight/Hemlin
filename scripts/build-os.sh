@@ -5,6 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib-guest.sh
+. scripts/lib-env.sh
+archive=$(hemlin_env GUESTAGENT)
 br=${BUILDROOT:-"$HOME/repos/Personal/bloodos/buildroot"}
 grep -Fx 'export BR2_VERSION := 2026.11' "$br/Makefile"
 input_paths() {
@@ -51,8 +53,8 @@ ferritin_guest bash -ec '
 mapfile -t inputs < <(input_paths)
 ferritin_guest_send "$br" ferritin-build/buildroot "${inputs[@]}"
 agent=off
-if [[ -n ${FERRITIN_GUESTAGENT:-} ]]; then
-  gzip -dc "$FERRITIN_GUESTAGENT" | ferritin_guest bash -ec '
+if [[ -n $archive ]]; then
+  gzip -dc "$archive" | ferritin_guest bash -ec '
     cd "$HOME/ferritin-build"
     cat > lima-guestagent
     echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-guestagent" | sha256sum -c -
@@ -93,5 +95,5 @@ pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/c
 } > "$dest/MANIFEST"
 echo "Built $dest/Image and $dest/rootfs.ext2 ($variant variant; deploy manifest: $dest/MANIFEST)"
 if [[ $agent == on ]]; then
-  bun run tests/guestagent.ts "$FERRITIN_GUESTAGENT" --embedded
+  bun run tests/guestagent.ts "$archive" --embedded
 fi

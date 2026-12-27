@@ -12,10 +12,11 @@
 #   bash scripts/ci.sh boot-image efi  # only the named stages
 #
 # Environment overrides:
-#   FERRITIN_SEED      bloodos sdcard.img.gz for the seed boot tests
-#   FERRITIN_FIRMWARE  EDK II aarch64 firmware for the EFI test
+#   HEMLIN_SEED      bloodos sdcard.img.gz for the seed boot tests
+#   HEMLIN_FIRMWARE  EDK II aarch64 firmware for the EFI test
 set -uo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib-env.sh
 
 logdir=$(mktemp -d "${TMPDIR:-/tmp}/ferritin-ci.XXXXXX")
 matrix=""   # tab-separated RESULT / STAGE / SECONDS / DETAIL, appended by record
@@ -34,7 +35,7 @@ want() { [[ -z $only || $only == *" $1 "* ]]; }
 
 # Perf pass (docs/perf.md): size-first codegen for every Blood build, so CI
 # artifacts match scripts/build.sh. Override for experiments.
-blood_flags="${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full}"
+blood_flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full') || exit "$?"
 
 # ---------------------------------------------------------------- probes --
 
@@ -75,9 +76,9 @@ native_up() {
     grep -E '"name":"(hemlin|ferritin)"' >/dev/null
 }
 
-seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}
-firmware=${FERRITIN_FIRMWARE:-/opt/homebrew/share/qemu/edk2-aarch64-code.fd}
-agent_archive=${FERRITIN_GUESTAGENT:-/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz}
+seed=$(hemlin_env SEED "$HOME/repos/Personal/bloodos/sdcard.img.gz") || exit "$?"
+firmware=$(hemlin_env FIRMWARE /opt/homebrew/share/qemu/edk2-aarch64-code.fd) || exit "$?"
+agent_archive=$(hemlin_env GUESTAGENT /opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz) || exit "$?"
 images_ok() { [[ -f $1/Image && -f $1/rootfs.ext2 ]]; }
 daemon_ok() { [[ -f bin/ferritin-nasd ]]; }
 

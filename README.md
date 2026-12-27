@@ -52,7 +52,7 @@ The C host executes a fixed list of diagnostic commands using argv
 arrays, and the Phase-2 writers (users, loop-file disks, shares) run
 parameterised argv arrays whose extra elements are charset-validated
 names. Desired state lives in one atomic `state.json` under
-`FERRITIN_STATE`; jobs are the only writers and every job response
+`HEMLIN_STATE` (legacy alias `FERRITIN_STATE`); jobs are the only writers and every job response
 carries the captured output so a failure is legible. The native CLI
 calls Lima through Blood's process API. It has no privileged listener
 and accepts no arbitrary VM names or command lines.

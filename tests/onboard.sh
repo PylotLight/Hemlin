@@ -17,7 +17,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(cd nasd && blood build --release ${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full} -o ../bin/ferritin-nasd-native)
+source scripts/lib-env.sh
+flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
+(cd nasd && blood build --release $flags -o ../bin/ferritin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
 for tool in chown losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do
   ln -s lsblk "$tmp/$tool"

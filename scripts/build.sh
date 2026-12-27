@@ -9,6 +9,7 @@
 #   BLOOD_DIR=~/repos/Personal/bloodos/vendor/blood-0.0.24
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+source "$REPO/scripts/lib-env.sh"
 PLATFORM="${PLATFORM:-linux/arm64}"
 vendor="$HOME/repos/Personal/bloodos/vendor/blood-0.0.24"
 case "$PLATFORM" in
@@ -18,8 +19,8 @@ case "$PLATFORM" in
 esac
 BLOOD_DIR="${BLOOD_DIR:-$vendor}"
 # Perf pass (docs/perf.md): size-first codegen for every target. Override
-# with FERRITIN_BLOOD_BUILD_FLAGS for experiments; the default is measured.
-BLOOD_BUILD_FLAGS="${FERRITIN_BLOOD_BUILD_FLAGS:---opt z --lto full}"
+# with HEMLIN_BLOOD_BUILD_FLAGS for experiments; the default is measured.
+BLOOD_BUILD_FLAGS=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
 IMG="ferritin-build:fedora45-${PLATFORM#linux/}"
 
 [[ -x "$BLOOD_DIR/blood" && -f "$BLOOD_DIR/std-store/sysroot.k2" && -d "$BLOOD_DIR/share" ]] ||

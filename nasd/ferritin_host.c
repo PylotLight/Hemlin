@@ -431,8 +431,38 @@ typedef struct {
 
 static State STATE;
 
+static const char *hemlin_setting(const char *old_key) {
+    char key[64];
+    snprintf(key, sizeof(key), "HEMLIN_%s", old_key + sizeof("FERRITIN_") - 1);
+    return getenv(key);
+}
+
+static const char *frt_setting(const char *old_key) {
+    const char *value = hemlin_setting(old_key);
+    return value ? value : getenv(old_key);
+}
+
+static bool compatible_settings(void) {
+    static const char *const keys[] = {
+        "FERRITIN_STATE", "FERRITIN_PASSWD", "FERRITIN_DEVS", "FERRITIN_MOUNTS",
+        "FERRITIN_NFS_DIR", "FERRITIN_SAMBA_DIR", "FERRITIN_ACL_GROUP",
+        "FERRITIN_SELINUX_CONTEXT", "FERRITIN_WEB", "FERRITIN_CONTAINER",
+        "FERRITIN_RECONCILE_ATTEMPTS", "FERRITIN_RECONCILE_DELAY_US",
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        const char *old = getenv(keys[i]);
+        const char *current = hemlin_setting(keys[i]);
+        if (old && current && strcmp(old, current) != 0) {
+            fprintf(stderr, "hemlin-nasd: HEMLIN_%s and %s disagree\n",
+                    keys[i] + sizeof("FERRITIN_") - 1, keys[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
 static const char *frt_env(const char *key, const char *fallback) {
-    const char *v = getenv(key);
+    const char *v = frt_setting(key);
     return v && *v ? v : fallback;
 }
 
@@ -644,7 +674,7 @@ static bool valid_name(const char *s, bool digit_first) {
  * created later inherit the label. state_reconcile re-labels the managed
  * disks on start, healing disks labelled before this existed. */
 static bool label_selinux(const char *path, char **out, int *code) {
-    const char *ctx = getenv("FERRITIN_SELINUX_CONTEXT");
+    const char *ctx = frt_setting("FERRITIN_SELINUX_CONTEXT");
     *out = NULL;
     *code = 0;
     if (!ctx || !*ctx) return true;
@@ -982,7 +1012,7 @@ static bool mountpoint_active(const char *mp) { return mount_matches(mp, NULL); 
 
 static bool disk_ready(const Disk *d) {
 #ifdef __linux__
-    if (!getenv("FERRITIN_MOUNTS")) {
+    if (!frt_setting("FERRITIN_MOUNTS")) {
         /* The service may see propagated mounts under a different device
          * spelling, or multiple rows for a single target. Verify the
          * filesystem actually visible at the target against the loop node. */
@@ -999,6 +1029,7 @@ static bool disk_ready(const Disk *d) {
 
 /* Offline diagnostics use exactly the same snapshot as the portal. */
 uint8_t frt_srv_inventory(void) {
+    if (!compatible_settings()) return 1;
     Resp r;
     resp_init(&r, -1);
     route_inventory(&r);
@@ -1600,7 +1631,7 @@ static bool write_fragment(const char *dir, const char *file, const JBuf *j,
 
 static bool publish_fragment(const char *env, const char *file, const JBuf *j,
                              char **argv) {
-    const char *dir = getenv(env);
+    const char *dir = frt_setting(env);
     if (!dir || !*dir) return true;
     if (*dir != '/' || !write_fragment(dir, file, j, true)) return false;
     int code = -1;
@@ -1611,7 +1642,7 @@ static bool publish_fragment(const char *env, const char *file, const JBuf *j,
 static bool publication_ok;
 
 static bool apply_share_acl(char *path, char **out) {
-    const char *group = getenv("FERRITIN_ACL_GROUP");
+    const char *group = frt_setting("FERRITIN_ACL_GROUP");
     if (!group || !*group) return true;
     if (!valid_name(group, false)) return false;
     char acl[128];
@@ -1892,7 +1923,7 @@ static bool STOPPED = false;
 static char *WEB_HTML = NULL;
 
 static char *web_load(void) {
-    const char *cands[] = {getenv("FERRITIN_WEB"), "web/index.html",
+    const char *cands[] = {frt_setting("FERRITIN_WEB"), "web/index.html",
                            "/usr/share/hemlin/web/index.html",
                            "/usr/share/ferritin/web/index.html"};
     for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
@@ -2081,6 +2112,7 @@ static void state_reconcile(void) {
 }
 
 uint64_t frt_srv_start(int port) {
+    if (!compatible_settings()) return 0;
     signal(SIGPIPE, SIG_IGN);
     if (!mkdir_p(state_dir())) { perror("ferritin: state directory"); return 0; }
     if (!state_load()) {
@@ -2099,7 +2131,7 @@ uint64_t frt_srv_start(int port) {
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = getenv("FERRITIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
+    sa.sin_addr.s_addr = frt_setting("FERRITIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
     sa.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
