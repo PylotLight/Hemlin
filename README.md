@@ -17,6 +17,8 @@ fresh boot showing squashfs mounted as `/` before the hardware trial.
 
 The source rename and compatibility contracts are tracked in the
 [naming design](docs/hemlin-rename.md) and [work queue](docs/next-queue.md).
+The [targeted verification](docs/ci.md#hemlin-source-rename-verification)
+records the local passes and the remaining live gates.
 
 Start with the [milestone status](docs/status.md), the
 [fleet architecture and evidence](docs/ferritin-fleet.md),
