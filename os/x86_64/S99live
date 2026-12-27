@@ -14,6 +14,7 @@ echo "Ferritin OS live $(uname -mr) pid1=$(cat /proc/1/comm)"
 # Read-only disk report on whatever hardware this is.
 for d in /sys/block/*; do
     [ -e "$d/size" ] || continue
+    case "${d##*/}" in loop*) continue ;; esac
     echo "disk ${d##*/} sectors=$(cat "$d/size") ro=$(cat "$d/ro")"
 done
 for n in /sys/class/net/*; do
@@ -27,14 +28,20 @@ grep -q squashfs /proc/mounts && exit 0
 
 mnt=$(mktemp -d /mnt-live.XXXXXX)
 mkdir -p /newroot
-# Every block device, whatever the controller calls it: sd*/vd*/sr*/nvme*.
+# Every real block device, whatever the controller calls it: sd*/vd*/sr*/
+# nvme*. The loop devices are ours (the squashfs gets one below), never a
+# source.
 for d in /sys/block/*; do
     [ -e "$d/dev" ] || continue
     c="/dev/${d##*/}"
+    case "$c" in /dev/loop*) continue ;; esac
     [ -b "$c" ] || continue
     mount -r -t iso9660 "$c" "$mnt" 2>/dev/null || continue
     [ -e "$mnt/rootfs.squashfs" ] || { umount "$mnt"; continue; }
-    dev=$(losetup -f --show "$mnt/rootfs.squashfs")
+    # BusyBox losetup: -f prints the free device, then associate.
+    dev=$(losetup -f)
+    [ -n "$dev" ] || { echo "S99live: no free loop device" >&2; exit 1; }
+    losetup -r "$dev" "$mnt/rootfs.squashfs"
     mount -t squashfs -o ro "$dev" /newroot
     echo FERRITIN_X86_64_LIVE_OK
     umount "$mnt" 2>/dev/null || true

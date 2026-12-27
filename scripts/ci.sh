@@ -69,6 +69,12 @@ k3s_ready() {
   guest_up && [[ -f "$HOME/.ferritin-lima-v2/ferritin/kubeconfig" ]]
 }
 
+# The gate-4 reference instance serves when its supervisor is running.
+native_up() {
+  curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:28199/api/health 2>/dev/null |
+    grep -F '"name":"ferritin"' >/dev/null
+}
+
 seed=${FERRITIN_SEED:-$HOME/repos/Personal/bloodos/sdcard.img.gz}
 firmware=${FERRITIN_FIRMWARE:-/opt/homebrew/share/qemu/edk2-aarch64-code.fd}
 agent_archive=${FERRITIN_GUESTAGENT:-/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz}
@@ -389,6 +395,16 @@ if want e2e; then
     run e2e bash tests/e2e.sh
   else
     skip e2e "guest ferritin/k3s not ready"
+  fi
+fi
+
+# Gate 4 — the Fedora-free cutover: the four profile checks against the
+# running reference instance (docs/native-vm.md "Cutover gates").
+if want cutover; then
+  if native_up; then
+    run cutover bash scripts/cutover.sh gates
+  else
+    skip cutover "native reference instance not running"
   fi
 fi
 
