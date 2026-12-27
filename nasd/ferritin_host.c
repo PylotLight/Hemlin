@@ -1571,23 +1571,28 @@ static bool reserved_share(const char *name) {
            !strcasecmp(name, "printers");
 }
 
-static bool write_fragment(const char *dir, const char *file, const JBuf *j) {
+/* The published copies must be world-readable: mkstemp's 0600 hides them
+ * from smbd's root-side readers — samba-dcerpcd (the srvsvc pipe) runs
+ * under an SELinux domain without dac_override, and its config load dies
+ * on a 0600 include, leaving `smbclient -L` empty. The private copies in
+ * the state directory keep 0600: only the daemon (owner) reads them. */
+static bool write_fragment(const char *dir, const char *file, const JBuf *j,
+                           bool published) {
     char path[1024], tmp[1040];
     int n = snprintf(path, sizeof(path), "%s/%s", dir, file);
     if (n < 0 || (size_t)n >= sizeof(path)) return false;
     snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path);
     int fd = mkstemp(tmp);
     if (fd < 0) return false;
-    /* mkstemp's 0600 hides the published copy from smbd's root-side
-     * readers: samba-dcerpcd (the srvsvc pipe) runs under an SELinux
-     * domain without dac_override, and its config load dies on a 0600
-     * include, leaving `smbclient -L` empty. 0644 serves every reader. */
-    fchmod(fd, 0644);
-    FILE *f = fdopen(fd, "wb");
-    bool ok = f && fwrite(j->buf, 1, j->len, f) == j->len &&
-              fflush(f) == 0 && fsync(fd) == 0;
+    bool ok = true;
+    if (published && fchmod(fd, 0644) != 0) ok = false;
+    FILE *f = ok ? fdopen(fd, "wb") : NULL;
     if (!f) close(fd);
-    else if (fclose(f) != 0) ok = false;
+    else {
+        ok = fwrite(j->buf, 1, j->len, f) == j->len &&
+             fflush(f) == 0 && fsync(fd) == 0;
+        if (fclose(f) != 0) ok = false;
+    }
     if (ok && rename(tmp, path) == 0) return true;
     unlink(tmp);
     return false;
@@ -1597,7 +1602,7 @@ static bool publish_fragment(const char *env, const char *file, const JBuf *j,
                              char **argv) {
     const char *dir = getenv(env);
     if (!dir || !*dir) return true;
-    if (*dir != '/' || !write_fragment(dir, file, j)) return false;
+    if (*dir != '/' || !write_fragment(dir, file, j, true)) return false;
     int code = -1;
     free(argv_capture(argv, &code));
     return code == 0;
@@ -1661,9 +1666,9 @@ static char *exports_apply(bool reconcile) {
     }
     char *exportfs[] = {"exportfs", "-r", NULL};
     char *reload[] = {"smbcontrol", "smbd", "reload-config", NULL};
-    bool a = write_fragment(dir, "ferritin.exports", &nfs) &&
+    bool a = write_fragment(dir, "ferritin.exports", &nfs, false) &&
              publish_fragment("FERRITIN_NFS_DIR", "ferritin.exports", &nfs, exportfs);
-    bool b = smb_valid && write_fragment(dir, "ferritin.conf", &smb) &&
+    bool b = smb_valid && write_fragment(dir, "ferritin.conf", &smb, false) &&
              publish_fragment("FERRITIN_SAMBA_DIR", "ferritin.conf", &smb, reload);
     free(nfs.buf);
     free(smb.buf);

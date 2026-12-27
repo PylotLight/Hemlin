@@ -504,6 +504,17 @@ int main(int argc, char **argv) {
     assert(count_in_log("setfacl -m") == 3);
     snprintf(expect, sizeof(expect), "setfacl -m g:staff:rwx,d:g:staff:rwx -- %s/mnt/data0/data\n", dir);
     assert(strstr(read_log(), expect));
+    /* published fragments are world-readable (the srvsvc pipe reads them
+     * without dac_override); the private state copies stay owner-only */
+    struct stat fst;
+    snprintf(path, sizeof(path), "%s/exports/ferritin.exports", dir);
+    assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0600);
+    snprintf(path, sizeof(path), "%s/exports/ferritin.conf", dir);
+    assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0600);
+    snprintf(path, sizeof(path), "%s/ferritin.exports", dir);
+    assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0644);
+    snprintf(path, sizeof(path), "%s/ferritin.conf", dir);
+    assert(!stat(path, &fst) && (fst.st_mode & 0777) == 0644);
     for (int pass = 0; pass < 2; pass++) {
         if (pass) check("DELETE /api/shares/data HTTP/1.1\r\n\r\n", "200 OK", "\"state\":\"done\"");
         assert(count_in_log("exportfs -r\n") == pass + 2);
