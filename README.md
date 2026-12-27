@@ -21,8 +21,8 @@ The source rename and compatibility contracts are tracked in the
 Start with the [milestone status](docs/status.md), the
 [fleet architecture and evidence](docs/ferritin-fleet.md),
 the [bare-metal safety gates](docs/nas.md) and the
-[OS core map](docs/os-core.md) — three deployment targets (NAS,
-embedded, minimal base) on one tree class.
+[OS core map](docs/os-core.md). The repo split follows N1 and release
+qualification. [Repository ownership and release sequence](docs/repo-split.md)
 
 Earlier design research
 [Ferritin report](docs/ferritin-report.md) ·
