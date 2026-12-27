@@ -18,9 +18,20 @@ CONFIG_NETFILTER_XT_MATCH_COMMENT=y
 # ip6tables-legacy saw "Table does not exist". Pin the advanced netfilter
 # menu and the legacy ip6tables tables built-in too.
 CONFIG_NETFILTER_ADVANCED=y
+CONFIG_IP6_NF_IPTABLES=y
 CONFIG_IP6_NF_IPTABLES_LEGACY=y
 CONFIG_IP6_NF_FILTER=y
 CONFIG_IP6_NF_RAW=y
+# The leaves above are not enough on their own: the base config sets none
+# of the netfilter roots and runtime.fragment only lists leaves, so at
+# the olddefconfig regen step NETFILTER/NF_CONNTRACK/IP_NF_IPTABLES are
+# unset, the IPv6 netfilter menu and the `if IP_NF_IPTABLES` gate are
+# invisible, and every leaf is silently dropped (LEGACY then falls back
+# to `default m`, and nothing modprobes it). Pin the roots so the leaves
+# resolve; docker-engine's fixups force the v4 side later anyway.
+CONFIG_NETFILTER=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_IP_NF_IPTABLES=y
 # Kernel-clock timestamps on the serial log: the perf pass reads the
 # kernel time at the init marker from them (docs/perf.md).
 CONFIG_PRINTK_TIME=y
