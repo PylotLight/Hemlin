@@ -253,6 +253,11 @@ forwarding and boot selection. Stock 0.3.5 is a v1 regression gate only.
 
 ## 6. First implementation slice and stop conditions
 
+**A2 update:** [signed static ARM64 delivery](thorn-delivery.md) passed
+with two k3s versions, a killed writer and seedless reboot on a disposable
+root. Reuse this importer in the v2 Buildroot/HemVM integration below.
+The test header and PID 1 are fixtures; release rights remain blocked.
+
 **First PR: prove one pinned ARM64 output from setup through reboot.**
 Use k3s as a delivery fixture, without enabling the cluster capability.
 Keep the v1 images as controls. In `tools/guestbuilder.blood`,

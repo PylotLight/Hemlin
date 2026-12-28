@@ -58,6 +58,9 @@ Three results are easy to conflate.
 
 ### Package follow-ups
 
+**29 December:** [A2 results and remaining gates by session](thorn-delivery.md#reproduction-and-a39-disposition).
+The following table records the original exit criteria.
+
 | Session and owner | State and risk | Proposed fix and exit test |
 |---|---|---|
 | T1 · Loader and mount · OS + VM · M | A static manager can list a working profile while jq lacks `/lib64/ld-linux-x86-64.so.2`. The console workaround mounts over `/lib`. That could hide the shared musl loader on the GUI build or expose privileged processes to user-controlled libraries. | After mounting an explicitly selected persistent volume, check journalled ext4 and probe exchange in scratch directories. Never format or silently migrate it. Have init prepare an idempotent, package-scoped loader view using the verified libc record for the selected profile. Keep user-writable links out of the system loader path. Refresh on first install and rollback. Boot twice, run jq and make without manual links, and confirm missing or ambiguous libc disables package launch while login, SSH and Weston remain usable. |

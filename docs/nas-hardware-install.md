@@ -4,6 +4,10 @@
 **Status:** H0 selects a read-only USB trial. H1–H3 remain open.
 **Unlocks:** item 19's parked "NAS untouched" hardware gates
 
+[A2 delivery](thorn-delivery.md) uses an explicitly selected virt disk.
+Hardware needs its own enrolled volume identity and signed platform
+selection before import. The virt `/dev/vdb` convention is not a NAS selector.
+
 The [thin-base kernel plan](thin-base-plan.md#4-install-many-kernels-trial-one)
 uses a separate signed entry per build and a one-shot firmware trial.
 Prove fallback and matched ZFS modules on disposable systems before

@@ -3,6 +3,13 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 A2 DONE — [Thorn delivery](thorn-delivery.md).** HemVM
+`bcf0030` adds SDK lock/update/build/sync, refresh, pack/restore and GC.
+Hemlin `fd6c82d` verified signed ARM64 k3s 1.37.3 → interrupted 1.37.4
+stage → retry → seedless boot of 1.37.4 → offline rollback to 1.37.3.
+The system store is ready for static output integration. Manager and
+registry distribution rights remain unresolved; see T1–T6 for open gates.
+
 **2026-12-29 A0 DONE — [thin-base plan](thin-base-plan.md).** The
 [fresh ARM64 runtime](native-vm.md#runtime-image-fresh-build-qualification-2026-12-29)
 passed VZ qualification and a clean provision/restart. It is the baked
@@ -1223,7 +1230,7 @@ stay for rollback.
      image-swap persistence ✓ (two swaps); ARM64 verdict = upstream issue
      + host-build/cache interim (drafts filed in the doc); compat ✓ (Thorn
      src compiles under Blood 0.0.25 — embed experiment; license
-     adoptable; offline registry mirror proven; libc@2.36 host-agnostic).
+     recheck now blocks redistribution; offline registry mirror proven; libc@2.36 host-agnostic).
      **M2 DONE 2026-12-28** (queue item 28) — `hemvm pkg` verbs over
      Thorn's library API landed (vendored Thorn SDK, static mac +
      linux-x86_64 binaries); host proof + guest proof (push, verbs,

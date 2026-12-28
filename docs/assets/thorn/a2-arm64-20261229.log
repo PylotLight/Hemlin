@@ -1,0 +1,28 @@
+1.37.3 index 80fadaf6e093531fc897ed718d02e10f6427ac13e75d1f7ad926ead170c5d486 generation 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d
+1.37.4 index 13514fc50c2b3eb1d2ab98f6b913b22fb9fc3dbf4b07ca122725b0e558254a40 generation 344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c
+boot 1 /thorn-import [stage 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"","Previous":"","Candidate":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d"}
+/thorn-import [verify 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"","Previous":"","Candidate":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d"}
+/run/state/lib/thorn/system/generations/494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d/k3s/bin/k3s [--version]: k3s version v1.37.3+k3s1 (77c47460)
+go version go1.26.11
+/thorn-import [confirm 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"","Candidate":""}
+/thorn-import [status]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"","Candidate":""}
+/thorn-import [verify 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"","Candidate":""}
+/run/state/lib/thorn/system/generations/494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d/k3s/bin/k3s [--version]: k3s version v1.37.3+k3s1 (77c47460)
+go version go1.26.11
+/thorn-import [stage 344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"","Candidate":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c"}
+/thorn-import [verify 344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"","Candidate":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c"}
+/run/state/lib/thorn/system/generations/344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/thorn-import [confirm 344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c]: {"Active":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c","Previous":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Candidate":""}
+HEMLIN_THORN_ARM64_OK
+[    5.086205] reboot: Power down
+boot 2 /thorn-import [verify 344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c]: {"Active":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c","Previous":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Candidate":""}
+/run/state/lib/thorn/system/generations/344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/thorn-import [rollback 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c","Previous":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Candidate":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d"}
+/thorn-import [verify 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c","Previous":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Candidate":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d"}
+/run/state/lib/thorn/system/generations/494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d/k3s/bin/k3s [--version]: k3s version v1.37.3+k3s1 (77c47460)
+go version go1.26.11
+/thorn-import [confirm 494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d]: {"Active":"494bd69c50f343336b015da485371e2f9763eb2bd53b447ecdd5e9a4a6d2342d","Previous":"344965a9c5834797afc64c63462425d34a2e7b6c99f871c3c9818a9456d93b2c","Candidate":""}
+HEMLIN_THORN_ARM64_OK
+[    2.487551] reboot: Power down

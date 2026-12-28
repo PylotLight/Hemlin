@@ -1,5 +1,10 @@
 # Hemlin package management — Thorn evaluation
 
+**Current verdict · [A2 delivery and license check](thorn-delivery.md).**
+Locked SDK profiles, offline cache replay and two signed static ARM64
+generations passed. Redistribution of the manager and registry remains
+blocked. The historical M1/M2 notes below describe earlier experiments.
+
 Opened 2026-12-28 (user item: "next item for sorting out package mgmt
 situation"). Candidate: [Thorn](https://github.com/anomalyco/thorn) —
 "a package manager and build system with JavaScript recipes, written in
@@ -267,15 +272,10 @@ both live on that volume because the live root is a read-only squashfs.
     stage only misses the SDK's native objects — the documented
     `build.sh --library` + `BLOOD`-override flow supplies them). The
     0.0.19 pin gates Thorn's own build, not Hemlin's embedding.
-  - **License: adoptable; raise the missing LICENSE upstream.** The API
-    reports null and there is no LICENSE file, but `THIRD_PARTY.md`
-    carries an **MIT notice for the Blood runtime and PsychoScript code**
-    (Copyright 2026 Anomaly); the statically linked parts are permissive
-    (Casket, libarchive, libgit2, curl, OpenSSL, zlib/lzma/bzip2/zstd);
-    the runtime archive bundles **unmodified** GNU Bash (GPL-3.0-or-later)
-    and BusyBox (GPL-2.0-only) extracted to the user's data directory
-    with their notices — a clean separate-programs posture. Verdict:
-    adopt; one cheap upstream issue for the LICENSE file.
+  - **License: [rechecked in A2](thorn-delivery.md#m16-distribution-check).**
+    The MIT notice names Blood runtime and PsychoScript only. Neither
+    Thorn nor the registry has a verified project-wide grant. Inventory
+    and source obligations are recorded in the recheck.
   - **Registry mirror: proven.** `THORN_REGISTRY=<thorn-packages
     checkout> THORN_OFFLINE=1 thorn info jq` resolves the full package
     **offline from the local checkout**. The air-gapped NAS story: mirror
@@ -514,9 +514,7 @@ dockerd's NAT chain — Thorn is not qualified against those.
 
 ## Open questions (post-M1 — 2026-12-28)
 
-- ~~License unspecified upstream~~ — **resolved M1.6**: MIT notice in
-  THIRD_PARTY.md covers the Blood/PsychoScript code; adopt; the missing
-  LICENSE file is a cheap upstream issue (draft above).
+- **Open release blocker:** [Thorn and registry grants](thorn-delivery.md#m16-distribution-check).
 - ~~Thorn's pinned Blood release vs our 0.0.25~~ — **resolved M1.6**:
   the pin gates Thorn's maintainer build only; its src compiles cleanly
   under 0.0.25 (embed experiment) — no fork, no wait.

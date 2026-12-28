@@ -147,13 +147,12 @@ The recorded decision surface is
 | Thorn evaluation facts | Done (research) | Immutable store, profiles/rollback, lock pins, signed cache, self-hostable registry, sandboxed builds, OCI `bpack`, Blood library API. |
 | Thorn M1 proof | **Done** (a34, 2026-12-28) | All six verdicts measured and recorded in [package-management.md](package-management.md) §evaluation: host ✓, x86-64 guest ✓ after one image rebuild (the live kernel had zero namespaces and no AF_UNIX), e2e ✓, image-swap ✓, ARM64 = upstream issue + host-build/cache interim, compat ✓ (Thorn's src compiles under Blood 0.0.25; MIT notice in THIRD_PARTY.md; `THORN_REGISTRY` offline mirror proven; libc@2.36 = Debian 12). |
 | Layered architecture | Decided (shape) | Buildroot versioned image + Thorn store on persistent storage + OCI apps + signed whole-image A/B OS updates; Blood/portal consume Thorn's library API. |
-| `hemvm pkg …` verbs and portal page | **M2 shipped** (a34, 2026-12-28 — v0.3.0) | Vendored Thorn 0.3.12 + a pre-seeded `.cache` so SDK builds run offline; `hemvm pkg` drives the store through the **library API** (no Thorn CLI in the binary, no forked workers). Host proof and the static x86-64 guest proof (install → rollback → a working `make` after remount and reinstall on boot-back) landed at hemvm `0f1319d` + `181fe28`. Hardening open: A39 T1–T6 (loader setup, two working pins on ext4, recovery and GC, cold offline delivery, Linux ARM64, portal jobs), the successful guest upgrade leg, and the reopened M1.6 license check. [package-management.md](package-management.md) §M2, [next-queue.md](next-queue.md) item 28. |
+| `hemvm pkg …` verbs and portal page | **M2 shipped; A2 static delivery proven** | [M2](package-management.md) host and static x86-64 guest proof; [A2](thorn-delivery.md) locked SDK lifecycle, cold cache, signed ARM64 delivery, interruption and seedless rollback. Dynamic x86 launch, portal jobs, bootstrap integration and distribution rights remain. |
 | A/B whole-image update design | Partial | Boot environments and QEMU drill passed; firmware counting, watchdog, signed-release verification and cross-version downgrade open. |
 | Downgrade story | Partial | Same-build rollback proven; distinct-version downgrade with persistent data remains a production gate. |
 
-Thorn risks — **re-checked at the second pass**, four of the five
-carried forward at capture are now answered: upstream license reported
-null → MIT notice in `THIRD_PARTY.md`, adoptable; pinned Blood release
+Thorn risks — **A2 recheck:** the MIT notice covers only Blood runtime
+and PsychoScript; redistribution remains blocked. Pinned Blood release
 versus our 0.0.25 → Thorn's src compiles under 0.0.25 (the embed
 experiment, and `thorn/project.js` now pins `blood-bin@0.0.25` — the
 vendoring seds are settled); glibc ≤2.36 → libc@2.36 = Debian 12,

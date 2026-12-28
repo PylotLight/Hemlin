@@ -1,5 +1,9 @@
 # Hemlin VM and the native Hemlin OS runtime
 
+[A2](thorn-delivery.md) verified two signed k3s outputs on a disposable
+ARM64 QEMU root with the qualified kernel. The VZ reference still needs
+the v2 deployment validator and full runtime health gates.
+
 This is a side-by-side migration target. The Mac launcher uses Apple
 Virtualization.framework directly. It boots an ARM64 Linux kernel with
 a read-only Buildroot root, a separate sparse ext4 state disk, virtio

@@ -10,7 +10,7 @@ Items 28 and 30 follow-up — [ext4 exchange proof](package-management.md)
 and [authoritative version decision](formula-plan.md#the-boundary--cut-2026-12-28-astra).
 
 **Reset-window work list (astra, 03:00/08:00):** [astra-queue.md](astra-queue.md)
-— [A0 thin-base review](thin-base-plan.md) done; A1 tooling finish → A2 Thorn → A3 portal
+— [A0 thin-base review](thin-base-plan.md) and [A2 Thorn](thorn-delivery.md) done; A1 tooling finish → A3 portal
 → A4 reference under the new contract → A5 ISO builder + CI for the
 minimal image → A6 UI/glass pass → A7 OS build-out → A8 close-out. Every
 tick reads it and dispatches the top open item.
@@ -807,13 +807,13 @@ package-management.md §evaluation.
 > (the store rode two whole-image swaps); ARM64 verdict = upstream
 > linux-arm64 issue + host-build/cache interim (issue drafts in the doc);
 > compat ✓ (Thorn's src **compiles under Blood 0.0.25** — the embed
-> experiment; MIT notice in THIRD_PARTY.md → adoptable; `THORN_REGISTRY`
+> experiment; MIT notice limited to runtime/PsychoScript; `THORN_REGISTRY`
 > offline mirror proven; libc@2.36 = Debian 12, host-agnostic via the
 > store loader). New finding: the C-locale static-glibc libarchive failure
 > (upstream issue draft). Evidence: `docs/assets/thorn/`. **M2 = queue
 > item 28.**
 
-## 28. Thorn / pkg mgr — M2 shipped, hardening open
+## 28. Thorn / pkg mgr — M2 shipped, A2 delivery proven
 
 The original target extended M1 to `hemvm pkg` over Thorn's library
 API, persistent guest upgrades and rollback across reboot and image
@@ -830,10 +830,10 @@ swap, Linux ARM64 delivery and a portal surface.
 > The guest make switch exited 1. The gcc locale error occurred during
 > hello installation. A successful guest upgrade remains open.
 
-**A39 follow-up.** [T1–T6](review-a39.md#package-follow-ups) cover
-loader setup, two working pins on ext4, recovery and GC, cold offline
-delivery, Linux ARM64 and portal jobs. Reopen the M1.6 license check
-now. The MIT notice names Blood runtime and PsychoScript only.
+**A39 follow-up.** [A2 results by session](thorn-delivery.md) cover
+ext4 recovery, locked SDK profiles and GC, signed cold offline delivery,
+two working ARM64 pins and the failed M1.6 distribution check. Dynamic
+x86 launch, production bootstrap, release permissions and portal jobs remain.
 
 ## 29. Portal-first live ISO
 

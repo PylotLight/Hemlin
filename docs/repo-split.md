@@ -5,6 +5,10 @@
 > (OS/product + these fleet docs) and `hemvm` (VM/CLI). The three-repo
 > proposal below is retained as the record of the split that landed.
 
+[A2 package ownership](thorn-delivery.md): HemVM owns the vendored
+Thorn SDK, registry and `pkg` verbs. Hemlin owns the locked-output seed,
+guest verifier and disposable ARM64 boot proof.
+
 For the [thin-base rollout](thin-base-plan.md), Hemlin owns the bootstrap,
 guest importer, boot contract and qualification fixtures. HemVM owns the
 host-side Thorn integration, instance selection and native launcher.
