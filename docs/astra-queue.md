@@ -167,6 +167,18 @@ engine across seedless reboot + rollback). Remaining nuance: the
 SBC target's setup path awaits hardware; the virt target is proven.
 Item 3's live-gui build is RUNNING (background, guest-side).
 
+**A5 item 3 — first attempt failed on guest disk (10:0x), retried:**
+the first live-gui run died at "No space left on device" mid kernel
+extraction (guest /home at 91%, 3.1G free). Take-over cleanup: removed
+the failed partials (`hemlin-x86_64/gui` 9.5G + stale `out-live` 3.4G),
+the Dec-28 first-pass outputs (`hemlin-build/out` + `out-daemon`, 9.4G)
+and `rt-qualify-20261228` (9.0G — its 8.1MB build.log preserved to
+`qualification-20261228/rt-qualify-build.log` before deletion). KEPT:
+`rt-build` (the REPORT's documented control), `hemlin-build/buildroot`
++ `bin` (today's live tree), `dl` caches, `out` (the iso producer's
+warm state). Guest /home: **91% → 60% (12G free)**; live-gui retry
+running. If it dies again the next lever is `rt-build` (9G, control).
+
 ## Phase 3 — spare usage
 
 **A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
