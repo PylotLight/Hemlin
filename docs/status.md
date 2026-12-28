@@ -1111,3 +1111,15 @@ colima datadisk + active clones untouched):
   default datadisk 54G (migration pending), the active scratch workspace
   + all 5 runners (every one touched today by the 10-min schedule),
   `~/repos/Personal/hemlin` + homebrew-tap.
+
+**Post-cleanup re-surge audited (same day):** df swung back to 63Gi
+free — *not* detritus. The growth is the VM disks (native
+`state.ext4` + lima `hemlin/disk`, ~32G sparse each, actively written
+by the instance + target boots). The reclaim candidates were audited
+and kept: `nas-cluster-backup` 50G is two *complementary* backups
+(v1 = k3s storage PVCs incl. redis-data, v2 = the system tree) — the
+colima-migration safety net, not a duplicate; `.capy` 5.8G is the
+owner's active workspace; HF models active; colima datadisk is an 80G
+sparse file (56G allocated, unchanged). The only big lever left is the
+50G backup — a migration decision (droppable once the colima default +
+DB PVCs are fully migrated to hemvm), not cleanup.
