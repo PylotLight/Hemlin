@@ -92,7 +92,7 @@ trial, Samba/NFS consumption, ACLs, and the recovery drills.
 | Shares and users | Blood validates desired state, previews diffs and coordinates reloads | Samba, kernel NFS, POSIX ACLs, PAM, native configuration validators |
 | Apps | Blood manages pinned versions, health and maintenance jobs | k3s and its bundled containerd, optional on the OS SSD |
 
-The [Blood audit](../cli/inventory.blood) consumes the current JSON snapshot
+The [Blood audit](https://github.com/PylotLight/hemvm/blob/main/cli/inventory.blood) consumes the current JSON snapshot
 and returns one primary blocking reason per row. For example, a mounted root
 on vda1 returns `system_root` and its parent vda returns `has_dependents`.
 A seemingly unused disk returns `unverified_ownership`. An empty scan

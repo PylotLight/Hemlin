@@ -80,7 +80,7 @@ paired, optical, USB and FAT alone, then requires three fresh captures.
 | `live-drm.png` | HemVM native Mac window, VGA GOP and simpledrm |
 | `live-virtio.png` | Headless QEMU with virtio-vga, Weston DRM and virtio-gpu |
 
-The [guest probe](../tests/live-gui.sh) checks the graphical shell's
+The [guest probe](https://github.com/PylotLight/hemlin-umbrella/blob/main/tests/live-gui.sh) checks the graphical shell's
 PTY, terminal process, `wl_output` and `xdg_wm_base`. It reports elapsed
 time to those checks with one-second polling and process RSS in KiB.
 RSS includes shared pages and should not be summed. Weston captures

@@ -238,7 +238,7 @@ and 403s the writes. The umbrella fast-forwards `origin/main`
    legacy `status`, the upgrade verdict, uninstall byte-identity) in
    [formula-plan.md](formula-plan.md). Blood-at-build prerequisite +
    `HEMVM_VM_LAUNCHER` discovery as decided (hemvm `1d92886`). The
-   umbrella [`formula/hemvm.rb`](../formula/hemvm.rb) tracks the tap
+   umbrella [`formula/hemvm.rb`](https://github.com/PylotLight/homebrew-tap/blob/main/Formula/hemvm.rb) tracks the tap
    copy. Remaining release mechanics: the hemvm v0.2.0 GitHub Release
    object + the wrapper/`libexec` env export.
 5. **Umbrella source shedding.** Keep docs, history, version pins and

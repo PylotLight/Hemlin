@@ -89,7 +89,7 @@ blur. That has no bearing on login or disk inspection.
 | Session and owner | State and risk | Proposed fix and exit test |
 |---|---|---|
 | G1 · Build and capture · OS + integration · L, high | No GUI digest, measured footprint or Wayland screenshot. The shared-musl variant changes both the ABI and media size. | Restore builder SSH and verify a small transfer first. Build `live-gui` separately. Save resolved Kconfig, sizes, boot maps, hashes, paired boot and three standalone proofs. Then use the [full replay](live-gui.md#qualification) with compatible x64 nasd and HTML. Inspect fresh headless, native VGA/simpledrm and virtio-gpu KMS guest PNGs with matching logs. Test typing, pointer, VT return and clean poweroff. Keep a bare console recovery path. |
-| G2 · In-session acceptance · OS UI + integration · M for checks, L for missing UI | The [PTY probe](../tests/live-gui.sh) and [host validator](../tests/live-media.py) exist. Only serial facts were rehearsed. A valid PNG digest permits a blank screen. Eight GETs and a users array do not prove a usable Settings page. | Check the terminal, hostname, read-only root and sr0, offline/zero keys, then DHCP, gateway, one enrolled key, SSH accept/reject, UID 65534, served HTML, and read-only vda with both disk refusal reasons. Retain redacted API results and screenshots alongside serial summaries. Add a rendered Settings surface and a client to exercise Settings, Disks, network and users/keys in the same desktop. No disk or account mutations. Keep v6 open until that interaction is evidenced. |
+| G2 · In-session acceptance · OS UI + integration · M for checks, L for missing UI | The [PTY probe](https://github.com/PylotLight/hemlin-umbrella/blob/main/tests/live-gui.sh) and [host validator](https://github.com/PylotLight/hemlin-umbrella/blob/main/tests/live-media.py) exist. Only serial facts were rehearsed. A valid PNG digest permits a blank screen. Eight GETs and a users array do not prove a usable Settings page. | Check the terminal, hostname, read-only root and sr0, offline/zero keys, then DHCP, gateway, one enrolled key, SSH accept/reject, UID 65534, served HTML, and read-only vda with both disk refusal reasons. Retain redacted API results and screenshots alongside serial summaries. Add a rendered Settings surface and a client to exercise Settings, Disks, network and users/keys in the same desktop. No disk or account mutations. Keep v6 open until that interaction is evidenced. |
 | G3 · Compare · OS graphics · L, high, one build per candidate | Neither Hyprland nor Wayfire is measured here. Buildroot integration, GL and scanout may dominate. | First prove seat ownership, input, buffer allocation, KMS presentation and Mesa/llvmpipe on virtio-gpu. Pin each candidate's own backend and dependencies. Repeat the same 1280×800 workload on fixed CPU/RAM with effects off and on. Record image delta, time to usable terminal, memory, idle and active CPU, frame times, input lag, blur behavior, recovery and build maintenance. Compare to G1. |
 | G4 · Adopt · OS + integration · M, medium | A lighter idle process can still miss frames or lose an output. | Require G2, usable effects and recovery first. Among passers prefer the smaller image and lower measured resource cost at comparable responsiveness. Retain Weston for qualification and fallback, repeat the boot/capture matrix and record the decision. |
 | G5 · Custom · OS + owner · S decision only, high ongoing cost | A custom shell inherits backend, input, capture and maintenance work. It cannot repair missing driver support. | Only if both fail, isolate shared driver faults first. Keep Weston and document the unmet requirement and cost before considering a bounded TinyWL experiment. No custom implementation is proposed now. |
@@ -171,7 +171,7 @@ blur. That has no bearing on login or disk inspection.
   sweep. The VM workflow's seven stages do not run this job.
 - **C3 · P7 ownership · integration + children, M audit then S owner decision.**
   Green child workflows leave duplicate sources and unique tests at risk.
-  For example, the [umbrella e2e](../tests/e2e.sh) points to a cleanup
+  For example, the [umbrella e2e](https://github.com/PylotLight/hemvm/blob/main/tests/e2e.sh) points to a cleanup
   script only present in HemVM. Map each difference, fixture and consumer
   to its owner, port unique behavior and run integration against pinned
   child SHAs without the duplicate paths. Only after that proof and the
@@ -181,7 +181,7 @@ blur. That has no bearing on login or disk inspection.
   is complete at the console boundary. CLI `8f6bf1d`, OS bytes from
   `555bbc2` tagged at `d27734f`, tap `3a901d3` and [by-name install](assets/n4-pin030-by-name-20261228.log)
   supersede the older 0.2.0 pin in [formula notes](formula-plan.md).
-  The [formula](../formula/hemvm.rb) installs a helper under libexec
+  The [formula](https://github.com/PylotLight/homebrew-tap/blob/main/Formula/hemvm.rb) installs a helper under libexec
   without exporting its path. Its caveat promises more than local digest
   checks enforce. Test from an unrelated directory with a short scratch
   HOME, no launcher override and explicit images. Resolve libexec reliably,

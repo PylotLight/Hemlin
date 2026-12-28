@@ -282,7 +282,7 @@ If blocked by live work, a conflicting public slug, missing authorization, a non
   unchanged), lint clean; ci stages blood-cli, native-vm,
   cli-lifecycle, cutover, docker-mock, blood-boot PASS; fresh /
   legacy-only / primary / conflicting instance-env cases exercised.
-- **N4 skeleton:** [`formula/hemvm.rb`](../formula/hemvm.rb) +
+- **N4 skeleton:** [`formula/hemvm.rb`](https://github.com/PylotLight/homebrew-tap/blob/main/Formula/hemvm.rb) +
   [formula-plan.md](formula-plan.md) in the umbrella — draft only;
   wiring (tap, Blood-at-build, launcher discovery) rides item 20.
 - **Absorption note:** the umbrella's own `cli/`+`scripts/` copies are

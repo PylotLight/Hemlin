@@ -6,7 +6,7 @@ See [the boundary](#the-boundary--cut-2026-12-28-astra) and
 
 **Historical status:** wired at 0.2.0 (2026-12-28) and the install path proven by
 name from a clean tap. The tap repo `PylotLight/homebrew-tap` carries
-`Formula/hemvm.rb`; the umbrella copy [`formula/hemvm.rb`](../formula/hemvm.rb)
+`Formula/hemvm.rb`; the umbrella copy [`formula/hemvm.rb`](https://github.com/PylotLight/homebrew-tap/blob/main/Formula/hemvm.rb)
 is the tracked draft mirror — the tap is canonical. The N4 gate evidence
 (the clean-tap + by-name fixture loop) is at the bottom of this file.
 
@@ -25,7 +25,7 @@ executable (`hemvm`), no second public name.
 
 ## The formula file
 
-[`formula/hemvm.rb`](../formula/hemvm.rb) — the tracked mirror of the
+[`formula/hemvm.rb`](https://github.com/PylotLight/homebrew-tap/blob/main/Formula/hemvm.rb) — the tracked mirror of the
 published tap formula (the tap is canonical): tarball url + sha256,
 license SPDX and `OS_PIN_VERSION` filled at the 0.2.0 release. The
 released copy is `Formula/hemvm.rb` in `PylotLight/homebrew-tap`.
