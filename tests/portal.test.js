@@ -95,7 +95,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const reports={
     session,
     "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
-      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true},pool:"tank",connection:"lan"},
+      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true},pool:"tank",connection:"lan"},
     "nas/pools":{output:"tank\t100\t20\t80\tONLINE\n"},
     "nas/datasets":{output:"tank/photos\t42\t58\t/photos\n"},
     "nas/snapshots":{output:"tank/photos@before\t10\t1\n"},
@@ -154,6 +154,19 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(overview.root.text()).toContain("37%");
   expect(overview.root.text()).toContain("93% full");
   expect(overview.root.text()).toContain("57 °C");
+});
+
+test("recursive ACL edits preserve the reviewed principal and permissions",async()=>{
+  const {root,body,actions}=await nasPanel("shares","");
+  expect(root.text()).toContain("Import existing directory");
+  const form=root.all().find(x=>x.tag==="form" && x.text().includes("Edit ACL recursively"));
+  const fields=form.all().filter(x=>x.tag==="select");
+  fields[1].value="default";
+  fields[3].value="r-x";
+  form.onsubmit({preventDefault(){}});
+  fields[3].value="rwx";
+  await body.all().find(x=>x.tag==="form").onsubmit({preventDefault(){}});
+  expect(JSON.parse(actions[0].body)).toEqual({action:"acl-tree",target:"photos",value:"d:u:alice:r-x"});
 });
 
 test("SMB credentials require confirmation and stay out of labels and URLs",async()=>{

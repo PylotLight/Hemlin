@@ -54,9 +54,11 @@ repos; commit `tools/`; replace superseded sh entry points; wire
 `ci.blood` into `.github/workflows/ci.yml`; docs updated. **Blocks A5** —
 the ISO builder uses the new tooling.
 
-**A2. Thorn hardening (item 28)** — A39 T1–T6; M1.6 license check; Thorn
-fully working as the package layer the thin base depends on. *(User
-priority #1; prerequisite for the kernel-as-package story.)*
+**A2. DONE · 2026-12-29 — [Thorn hardening (item 28)](thorn-delivery.md).**
+HemVM `bcf0030` and Hemlin `fd6c82d`: locked profiles and GC, registry
+mirror, signed cold cache, two ARM64 k3s pins across interrupted import,
+seedless reboot and rollback. T1–T6 recorded. M1.6 blocks redistribution
+pending grants. A4 needs the v2 bootstrap and service qualification.
 
 **A3. Portal completion** — the two worker-path gaps the portal child
 found; storage inspection + recovery controls; then the backlog in
@@ -70,6 +72,8 @@ ranges).
   recovery and local config backup/restore landed. Guest reboot still open.
 - A3.2: named admin/viewer sign-in, sessions and mandatory TOTP; 11 portal
   tests / 82 assertions. Linux/TLS integration pending.
+- A3.3: import/unshare, pinned folder ownership and recursive POSIX ACLs.
+  12 portal tests / 85 assertions. Linux ACL tools absent on Mac.
 
 **A4. Reference + fleet under the new contract** — minimal base + pinned
 engine/k3s and nasd/portal. [Qualify and migrate](thin-base-plan.md#5-reference-migration-and-release-gates)
@@ -111,9 +115,10 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
-- **A2 — RUNNING** (Thorn hardening; harness subagent
-  `ses_d4295717dffeRQDi9wW0QdCC2A`).
-- **A3 remainder — RUNNING** (ACLs → ZFS recovery → dashboard; harness subagent
+- **Next unassigned astra: A4** — build on [A2 delivery](thorn-delivery.md)
+  and the [A0 gates](thin-base-plan.md). Resolve release rights before
+  distributing the SDK/registry. Keep the v1 fleet as the control.
+- **A3 remainder — RUNNING** (ZFS recovery → dashboard; harness subagent
   `ses_d4292e554ffeNR3ic0UjNv5pmy`).
 - **A1 — in flight (qwen):** tooling migration final wave (vm-repo
   compile-pass fixes being applied).

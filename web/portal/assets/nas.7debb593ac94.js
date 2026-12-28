@@ -146,11 +146,11 @@ function protectIslandWrites() {
 }
 function action(panel, label, op, target, value, explanation) {
   if (!caps.admin || !window.isSecureContext) return;
-  if (!["permission","config-backup","config-restore"].includes(op) && (caps.worker==="disconnected" ||
+  if (!["permission","import","config-backup","config-restore"].includes(op) && (caps.worker==="disconnected" ||
       (caps.worker==="connected" && !caps.actions.split(",").includes(op)))) return;
   const form = el("form", null, "rowform");
   const controls = [target,value].filter(v => typeof v !== "string");
-  for (const c of controls) form.append(c.wrap);
+  for (const c of controls) form.append(...(c.fields || [c]).map(x=>x.wrap));
   const submit = el("button",label,"pill primary");
   const status = el("div",null,"policy");
   status.setAttribute("role","status");
@@ -158,13 +158,13 @@ function action(panel, label, op, target, value, explanation) {
   panel.append(form,status);
   form.onsubmit = event => {
     event.preventDefault();
-    const read = x => typeof x === "string" ? x : x.input.value;
-    const name = read(target);
+    const read = x => typeof x === "string" ? x : x.fields ? x.encode(...x.fields.map(read)) : x.input.value;
+    const name = read(target), argument=read(value);
     const dialog = el("dialog",null,"nas-dialog");
     const token = field("Administrator token","Host token","password");
     const confirm = el("button","Confirm","pill primary");
     const review = el("form",null,"rowform");
-    const details = op === "password" ? "" : read(value) ? " · "+read(value) :
+    const details = op === "password" ? "" : argument ? " · "+argument :
       op === "permission" ? " · Any authenticated user" : "";
     dialog.append(el("h3",label),note(name + details),note(explanation));
     if (!session.required) review.append(token.wrap);
@@ -177,7 +177,7 @@ function action(panel, label, op, target, value, explanation) {
       e.preventDefault();
       const headers = {"Content-Type":"application/json"};
       if (!session.required) headers.Authorization="Bearer "+token.input.value;
-      const body = JSON.stringify({action:op,target:name,value:read(value)});
+      const body = JSON.stringify({action:op,target:name,value:argument});
       if (op === "password") value.input.value = "";
       dialog.close();
       submit.disabled=true;
@@ -332,6 +332,33 @@ async function access() {
   const ready=shares.filter(x=>x.ready).map(x=>x.name);
   if (ready.length && (names.length || shares.some(x=>x.smb_group)))
     action(s,"Set access","permission",field("Share",ready),field("Allowed group",[...names,""]),"Replace this share’s SMB group restriction. An unrestricted share permits all authenticated users subject to filesystem permissions.");
+  const folders=card("Folder ownership and POSIX ACLs");
+  const disks=(await api("disks")).disks.filter(x=>x.mounted).map(x=>x.name);
+  if (disks.length) action(folders,"Import existing directory","import",field("Top-level directory","photos"),
+    field("Volume",disks),"Publish this directory under its existing name. SMB starts read only. Enabled NFS exports are writable. Removing the share keeps the directory.");
+  if (!ready.length) {folders.append(note("A mounted share is required to edit permissions."));return;}
+  if (caps.tools.getfacl) {
+    const share=field("Share",ready),output=el("pre");
+    folders.append(share.wrap,button("Read ACL",async()=>{
+      try {output.textContent=await report("acl/"+encodeURIComponent(share.input.value));}
+      catch (err) {output.textContent=err.message;}
+    }),output);
+  }
+  const principals=[...users.map(x=>"u:"+x),...names.map(x=>"g:"+x)];
+  for (const tree of [false,true]) {
+    const suffix=tree?"-tree":"",scope=tree?" recursively":"";
+    const warning=tree?" Includes files and subdirectories. Default ACLs affect directories only. Links, special files or traversal limits stop the job; earlier changes may already apply.":" Applies to the selected directory.";
+    if (users.length && names.length)
+      action(folders,"Change owner"+scope,"owner"+suffix,field("Share",ready),{
+        fields:[field("Owner",users),field("Group",names)],encode:(u,g)=>u+":"+g
+      },"Replace owner and group."+warning);
+    if (caps.tools.setfacl && principals.length)
+      action(folders,"Edit ACL"+scope,"acl"+suffix,field("Share",ready),{
+        fields:[field("Type",["access","default"]),field("User / group",principals),
+          field("Permissions",["r--","rw-","r-x","rwx","--x","-w-","-wx","---","remove"])],
+        encode:(type,who,mode)=>(type==="default"?"d:":"")+who+":"+mode
+      },"Set or remove a named POSIX ACL entry. The ACL mask can change for other entries."+warning);
+  }
 }
 
 function configuration() {

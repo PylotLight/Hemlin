@@ -351,6 +351,10 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         if (!strcmp(tool, "lsblk")) return fixture(argc, argv);
         record(tool, argc, argv);
+        if (!strcmp(tool,"setfacl") && !strncmp(argv[argc-1],"/dev/fd/",8)) {
+            struct stat st;
+            assert(!stat(argv[argc-1],&st));
+        }
         if (!strcmp(tool,"smartctl")) puts("{\"smart_status\":{\"passed\":true},\"temperature\":{\"current\":36}}");
         if (!strcmp(tool,"zpool") && !strcmp(argv[1],"list")) puts("tank\t100\t30\t70\tONLINE");
         if (!strcmp(tool,"smbpasswd") && strcmp(argv[1],"-d") && strcmp(argv[1],"-e")) {
@@ -730,6 +734,48 @@ int main(int argc, char **argv) {
     char token_file[512];
     snprintf(token_file,sizeof token_file,"%s/token",dir);
     setenv("HEMLIN_ADMIN_TOKEN_FILE",token_file,1);
+    char folder[768],child[800],acltool[600],aclpath[2048];
+    snprintf(folder,sizeof folder,"%s/photos",data0mnt);
+    snprintf(child,sizeof child,"%s/item",folder);
+    assert(!mkdir(folder,0700));
+    assert(!symlink(folder,strcat(strcpy(acltool,dir),"/mnt/data0/alias")));
+    check(ACTION("import","alias","data0"),"200 OK","\"state\":\"error\"");
+    assert(!unlink(acltool));
+    check(ACTION("import","photos","data0"),"200 OK","done");
+    check(shares_get,"200 OK","\"imported\":true");
+    snprintf(acltool,sizeof acltool,"%s/setfacl",dir);
+    assert(!symlink(argv[0],acltool));
+    char *saved_path=strdup(getenv("PATH"));
+    snprintf(aclpath,sizeof aclpath,"%s:%s",dir,saved_path);
+    setenv("PATH",aclpath,1);
+    setenv("HEMLIN_BROKER_FOLDER",folder,1);
+    setenv("HEMLIN_BROKER_ACTIONS","acl,acl-tree,owner",1);
+    setenv("HEMLIN_BROKER_USERS","alice:1001",1);
+    broker_spawn();
+    check(ACTION("acl","data","u:alice:rwx"),"403","outside host policy");
+    check(ACTION("acl","photos","u:root:rwx"),"200 OK","\"state\":\"error\"");
+    check(ACTION("owner","photos","alice:wheel"),"200 OK","\"state\":\"error\"");
+    check(ACTION("acl","photos","u:alice:rwx,g:wheel:rwx"),"200 OK","\"state\":\"error\"");
+    assert(!symlink("/etc",child));
+    check(ACTION("acl-tree","photos","u:alice:rwx"),"200 OK","partial changes");
+    assert(!unlink(child));
+    assert(!close(open(child,O_WRONLY|O_CREAT|O_EXCL,0600)));
+    check(ACTION("acl-tree","photos","u:alice:rwx"),"200 OK","done");
+    assert(count_in_log("setfacl -m u:1001:rwx -- /dev/fd/")==2);
+    check(ACTION("acl-tree","photos","d:u:alice:remove"),"200 OK","done");
+    assert(count_in_log("setfacl -x d:u:1001 -- /dev/fd/")==1);
+    close(broker_fd);
+    assert(waitpid(broker_pid,NULL,0)==broker_pid);
+    broker_fd=-1;
+    unsetenv("HEMLIN_BROKER_FOLDER");
+    unsetenv("HEMLIN_BROKER_ACTIONS");
+    unsetenv("HEMLIN_BROKER_USERS");
+    setenv("PATH",saved_path,1);
+    free(saved_path);
+    assert(!unlink(acltool) && !unlink(child));
+    check("DELETE /api/shares/photos HTTP/1.1\r\nAuthorization: Bearer " TEST_TOKEN "\r\n\r\n","200 OK","done");
+    assert(!rmdir(folder)); /* imported directories survive unsharing */
+    reset_log();
     check(ACTION("permission","data","wheel"),"400","Invalid");
     check(ACTION("permission","data","nas_team"),"200 OK","done");
     check(ACTION("config-backup","portal",""),"200 OK","done");

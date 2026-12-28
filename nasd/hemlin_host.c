@@ -19,11 +19,14 @@
  */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <arpa/inet.h>
 #include <pwd.h>
 #include <grp.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <linux/openat2.h>
 #include <dlfcn.h>
 #elif defined(__APPLE__)
 #include <CommonCrypto/CommonHMAC.h>
@@ -451,6 +454,7 @@ typedef struct {
     char name[40];
     char disk[40];
     bool smb_ro;
+    bool imported;
     char group[40];
 } Share;
 
@@ -626,6 +630,7 @@ static bool state_write(const char *name) {
         jb_add(&j, ",\"disk\":");
         jb_str(&j, s->disk);
         jb_add(&j, ",\"smb_read_only\":%s", s->smb_ro ? "true" : "false");
+        jb_add(&j, ",\"imported\":%s", s->imported ? "true" : "false");
         jb_add(&j, ",\"smb_group\":");
         jb_str(&j, s->group);
         jb_add(&j, "}");
@@ -703,6 +708,9 @@ static bool state_load(const char *filename) {
             const JV *ro = jv_get(s, "smb_read_only");
             if (ro && ro->type != JV_BOOL) { jv_free(jv); return false; }
             share->smb_ro = ro && ro->flag;
+            const JV *imported=jv_get(s,"imported");
+            if (imported && imported->type!=JV_BOOL) { jv_free(jv); return false; }
+            share->imported=imported && imported->flag;
             const char *group = jv_str(s, "smb_group");
             if (jv_get(s,"smb_group") && (!group || (*group && !nas_group(group)))) {
                 jv_free(jv); return false;
@@ -1955,13 +1963,40 @@ static bool publishing(void) {
     return *hemlin_env("HEMLIN_NFS_DIR", "") || *hemlin_env("HEMLIN_SAMBA_DIR", "");
 }
 
+/* Walk one component at a time, never following links or nested mounts. */
+static int open_child(int dir,const char *name,bool directory) {
+    struct stat parent,st;
+    if (fstat(dir,&parent) || fstatat(dir,name,&st,AT_SYMLINK_NOFOLLOW) ||
+        st.st_dev!=parent.st_dev || (!S_ISDIR(st.st_mode) &&
+        (directory || !S_ISREG(st.st_mode) || st.st_nlink!=1))) return -1;
+    int flags=O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC|(S_ISDIR(st.st_mode)?O_DIRECTORY:0);
+#ifdef __linux__
+    struct open_how how={.flags=(uint64_t)flags,.resolve=RESOLVE_NO_XDEV|RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH};
+    int fd=(int)syscall(SYS_openat2,dir,name,&how,sizeof how);
+#else
+    int fd=openat(dir,name,flags);
+#endif
+    struct stat opened;
+    if (fd>=0 && (fstat(fd,&opened) || st.st_dev!=opened.st_dev || st.st_ino!=opened.st_ino ||
+        (S_ISREG(opened.st_mode) && opened.st_nlink!=1))) { close(fd); return -1; }
+    return fd;
+}
+
+static int share_open(const Share *share) {
+    int di=disk_index(share->disk);
+    if (di<0 || !disk_ready(&STATE.disk[di])) return -1;
+    int dir=open(STATE.disk[di].mountpoint,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if (dir<0) return -1;
+    int fd=open_child(dir,share->name,true);
+    close(dir);
+    return fd;
+}
+
 static bool share_ready(const Share *share) {
-    int di = disk_index(share->disk);
-    if (di < 0 || !disk_ready(&STATE.disk[di])) return false;
-    char path[600];
-    struct stat st;
-    snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, share->name);
-    return !lstat(path, &st) && S_ISDIR(st.st_mode);
+    int fd=share_open(share);
+    if (fd<0) return false;
+    close(fd);
+    return true;
 }
 
 /* Desired state is committed before publication. Always attempt both services. */
@@ -1980,7 +2015,7 @@ static char *exports_apply(bool reconcile) {
         int di = disk_index(s->disk);
         if (!share_ready(s)) { complete = false; continue; }
         const char *mount = STATE.disk[di].mountpoint;
-        if (reconcile) {
+        if (reconcile && !s->imported) {
             char path[600], *out = NULL;
             snprintf(path, sizeof(path), "%s/%s", mount, s->name);
             bool ok = apply_share_acl(path, &out);
@@ -2020,6 +2055,7 @@ static void route_shares(Resp *r) {
         jb_str(&r->body, s->name);
         jb_add(&r->body, ",\"disk\":");
         jb_str(&r->body, s->disk);
+        jb_add(&r->body,",\"imported\":%s",s->imported?"true":"false");
         jb_add(&r->body,",\"smb_group\":");
         jb_str(&r->body,s->group);
         jb_add(&r->body, ",\"smb_read_only\":%s,\"ready\":%s,\"smb_status\":\"%s\"",
@@ -2039,7 +2075,7 @@ static void route_shares(Resp *r) {
     jb_add(&r->body, "]}");
 }
 
-static void route_share_add(Resp *r, const char *body) {
+static void route_share_add(Resp *r, const char *body, bool importing) {
     JV *jv = jv_parse(body);
     const char *name = jv ? jv_str(jv, "name") : NULL;
     const char *disk = jv ? jv_str(jv, "disk") : NULL;
@@ -2102,7 +2138,7 @@ static void route_share_add(Resp *r, const char *body) {
         jv_free(jv);
         return;
     }
-    bool smb_ro = mode && mode->flag;
+    bool smb_ro = importing || (mode && mode->flag);
     char *owned = strdup(name);
     char *diskcopy = strdup(disk);
     jv_free(jv);
@@ -2116,29 +2152,29 @@ static void route_share_add(Resp *r, const char *body) {
     char path[600];
     snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, owned);
 
-    Job *job = begin_job(r,"share-add",owned);
+    Job *job = begin_job(r,importing?"share-import":"share-add",owned);
     if (!job) { free(owned); free(diskcopy); return; }
     char step[32] = "mkdir";
     char *out = NULL;
     int code = -1;
-    bool created = mkdir(path, 0755) == 0;
-    bool ok = created;
-    if (ok) {
+    Share *share = &STATE.share[STATE.n_shares];
+    *share=(Share){.smb_ro=smb_ro,.imported=importing};
+    strcpy(share->name,owned);
+    strcpy(share->disk,diskcopy);
+    bool created = !importing && mkdir(path, 0755) == 0;
+    if (importing) strcpy(step,"verify existing directory");
+    bool ok = importing ? share_ready(share) : created;
+    if (ok && !importing) {
         strcpy(step, "setfacl");
         ok = apply_share_acl(path, &out);
     }
-    if (ok) {
+    if (ok && !importing) {
         strcpy(step, "label");
         free(out);
         ok = label_selinux(path, &out, &code);
     }
     if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
-        Share *share = &STATE.share[STATE.n_shares];
-        share->smb_ro = smb_ro;
-        share->group[0] = 0;
-        snprintf(share->name, sizeof(share->name), "%s", owned);
-        snprintf(share->disk, sizeof(share->disk), "%s", diskcopy);
         STATE.n_shares++;
         if (!state_save()) {
             STATE.n_shares--;
@@ -2207,7 +2243,7 @@ static void route_share_remove(Resp *r, const char *name) {
     char step[32] = "rmdir";
     char *out = NULL;
     bool ok = true;
-    if (path[0] && rmdir(path) != 0 && errno != ENOENT) ok = false;
+    if (!saved.imported && path[0] && rmdir(path) != 0 && errno != ENOENT) ok = false;
     if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
         for (int i = idx; i < STATE.n_shares - 1; i++) STATE.share[i] = STATE.share[i + 1];
@@ -2622,7 +2658,7 @@ static void nas_capabilities(Resp *r) {
     const char *tools[] = {"smartctl","lsblk","findmnt","zpool","zfs","ip","nmcli","systemctl",
         "udisksctl","groupadd","gpasswd","smbpasswd","getent","smbd","usermod",
         "timedatectl","hostnamectl","journalctl","upsc","syncoid","certbot","systemd-inhibit",
-        "wipefs","sfdisk","e2fsck","rsync","testparm","smbstatus","zfs-auto-snapshot"};
+        "wipefs","sfdisk","e2fsck","rsync","testparm","smbstatus","zfs-auto-snapshot","getfacl","setfacl"};
     jb_add(&r->body, "{\"admin\":%s,\"accounts\":%s,\"tools\":{",
            administrator(NULL) ? "true":"false", local_setup() ? "false":"true");
     for (size_t i=0; i<sizeof tools / sizeof tools[0]; i++)
@@ -2685,6 +2721,27 @@ static void nas_smart(Resp *r, const char *name) {
     free(raw);
 }
 
+static int folder_fd(const char *name) {
+    int i=valid_name(name,false) ? share_index(name) : -1;
+    return i<0 ? -1 : share_open(&STATE.share[i]);
+}
+
+/* The adapter inherits a duplicate of the checked inode, never a pathname
+ * supplied by a client or a directory entry that could have been replaced. */
+static char *acl_tool(int fd,const char *mode,char *entry) {
+    int copy=fcntl(fd,F_DUPFD,3);
+    if (copy<0) return NULL;
+    char path[64];
+    snprintf(path,sizeof path,"/dev/fd/%d",copy);
+    char *get[]={"getfacl","-p","--",path,NULL};
+    char *set[]={"setfacl",(char *)mode,entry,"--",path,NULL};
+    int code=-1;
+    char *out=capture_with_timeout(mode ? set : get,&code,5);
+    close(copy);
+    if (code) { free(out); return NULL; }
+    return out;
+}
+
 static void nas_report(Resp *r, const char *report) {
     static const struct { const char *key; char *argv[10]; } reports[] = {
         {"storage", {"lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,RO,WWN,SERIAL,MODEL,PARTUUID,TRAN"}},
@@ -2708,6 +2765,19 @@ static void nas_report(Resp *r, const char *report) {
         {"connections", {"nmcli","-t","-f","UUID,TYPE,DEVICE","connection","show"}},
     };
     if (!strcmp(report,"capabilities")) { nas_capabilities(r); return; }
+    if (!strncmp(report,"acl/",4)) {
+        int fd=folder_fd(report+4);
+        char *out=fd<0 ? NULL : acl_tool(fd,NULL,NULL);
+        if (fd>=0) close(fd);
+        if (!out) nas_error(r,503,"Folder or ACL unavailable");
+        else {
+            jb_add(&r->body,"{\"output\":");
+            jb_str(&r->body,out);
+            jb_add(&r->body,"}");
+            free(out);
+        }
+        return;
+    }
     if (!strcmp(report,"signatures") || !strcmp(report,"partitions")) {
         const char *disk=hemlin_env("HEMLIN_DISK_ID","");
         if (!safe_id(disk)) { nas_error(r,404,"No approved disk ID"); return; }
@@ -2821,10 +2891,113 @@ static bool approved_mount(const char *unit) {
         !strcmp(hemlin_env("HEMLIN_MOUNT_UNIT",""),unit);
 }
 
+static bool policy_has(const char *,const char *);
+static bool folder_op(const char *op) {
+    return !strcmp(op,"owner") || !strcmp(op,"owner-tree") ||
+        !strcmp(op,"acl") || !strcmp(op,"acl-tree");
+}
+typedef struct {
+    bool owner,defaults,recursive,remove;
+    unsigned count;
+    uid_t uid;
+    gid_t gid;
+    char entry[96];
+} FolderChange;
+
+static long folder_identity(const char *name,bool group) {
+    long id;
+    if (group) {
+        if (!nas_group(name)) return -1;
+        struct group *g=getgrnam(name);
+        if (!g) return -1;
+        id=g->gr_gid;
+    } else {
+        if (!nas_user(name)) return -1;
+        PasswdFact f=passwd_lookup(name);
+        if (!f.found) return -1;
+        id=f.uid;
+    }
+    if (id<1000 || id==65534 || id>=UINT32_MAX) return -1;
+    char pin[64];
+    snprintf(pin,sizeof pin,"%s:%ld",name,id);
+    if (broker_worker && !policy_has(group?"HEMLIN_BROKER_GIDS":"HEMLIN_BROKER_USERS",pin)) return -1;
+    return id;
+}
+
+static bool folder_change(FolderChange *c,const char *op,char *value) {
+    c->recursive=strstr(op,"-tree")!=NULL;
+    c->owner=!strncmp(op,"owner",5);
+    char *part=value;
+    if (c->owner) {
+        char *user=strsep(&part,":");
+        if (!part) return false;
+        long uid=folder_identity(user,false),gid=folder_identity(part,true);
+        if (uid<0 || gid<0) return false;
+        c->uid=(uid_t)uid;
+        c->gid=(gid_t)gid;
+        return true;
+    }
+    c->defaults=!strncmp(part,"d:",2);
+    if (c->defaults) part+=2;
+    char *kind=strsep(&part,":"),*name=strsep(&part,":");
+    if (!part || (strcmp(kind,"u") && strcmp(kind,"g"))) return false;
+    long id=folder_identity(name,*kind=='g');
+    if (id<0) return false;
+    c->remove=!strcmp(part,"remove");
+    if (!c->remove && (strlen(part)!=3 || !strchr("r-",part[0]) ||
+        !strchr("w-",part[1]) || !strchr("x-",part[2]))) return false;
+    snprintf(c->entry,sizeof c->entry,"%s%s:%ld%s%s",c->defaults?"d:":"",kind,id,
+             c->remove?"":":",c->remove?"":part);
+    return true;
+}
+
+static bool change_inode(int fd,FolderChange *c,unsigned depth) {
+    struct stat st;
+    if (fstat(fd,&st) || depth>32 || ++c->count>1024) return false;
+    if (S_ISDIR(st.st_mode) && c->recursive) {
+        int copy=openat(fd,".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        DIR *dir=copy<0 ? NULL : fdopendir(copy);
+        if (!dir) { if (copy>=0) close(copy); return false; }
+        bool ok=true;
+        while (ok) {
+            errno=0;
+            struct dirent *e=readdir(dir);
+            if (!e) { ok=!errno; break; }
+            if (!strcmp(e->d_name,".") || !strcmp(e->d_name,"..")) continue;
+            int child=open_child(fd,e->d_name,false);
+            ok=child>=0 && change_inode(child,c,depth+1);
+            if (child>=0) close(child);
+        }
+        closedir(dir);
+        if (!ok) return false;
+    }
+    if (c->owner) return !fchown(fd,c->uid,c->gid);
+    if (c->defaults && !S_ISDIR(st.st_mode)) return true;
+    char *out=acl_tool(fd,c->remove?"-x":"-m",c->entry);
+    if (!out) return false;
+    free(out);
+    return true;
+}
+
+static int pinned_folder=-1;
 static void nas_execute(Resp *r, const char *op, char *target, char *value) {
     char *args[16]={0}, path[256];
     const char *pool=hemlin_env("HEMLIN_ZFS_POOL","");
     if (!op || !target || !value || !*target) goto invalid;
+    if (folder_op(op)) {
+        FolderChange change={0};
+        if (!folder_change(&change,op,value)) goto invalid;
+        int fd=broker_worker ? dup(pinned_folder) : folder_fd(target);
+        if (fd<0) goto invalid;
+        Job *j=begin_job(r,op,target);
+        if (j) {
+            bool ok=change_inode(fd,&change,0);
+            job_finish(j,ok ? NULL : strdup("Permission change failed; inspect for partial changes"),ok);
+            job_reply(r,j);
+        }
+        close(fd);
+        return;
+    }
     if (!strcmp(op,"automount") && approved_mount(target) &&
         (!strcmp(value,"enable") || !strcmp(value,"disable"))) {
         args[0]="systemctl"; args[1]="--no-ask-password"; args[2]=value; args[3]=target;
@@ -2951,6 +3124,8 @@ done:
  * Nothing listens on a filesystem path or TCP port as root. */
 typedef struct {
     char op[24], target[192], value[256];
+    dev_t device;
+    ino_t inode;
 } NasRequest;
 
 typedef struct {
@@ -2977,6 +3152,13 @@ static bool broker_policy(const NasRequest *q) {
     /* Never let the worker consume the portal's writable state, including
      * share paths. Privileged accounts require an independent name:uid pin. */
     if (!strcmp(q->op,"permission")) return false;
+    if (folder_op(q->op)) {
+        struct stat st;
+        const char *path=hemlin_env("HEMLIN_BROKER_FOLDER","");
+        const char *leaf=strrchr(path,'/');
+        return leaf && !strcmp(leaf+1,q->target) && !fstat(pinned_folder,&st) &&
+            st.st_nlink && st.st_dev==q->device && st.st_ino==q->inode;
+    }
     if (!strcmp(q->op,"password") || !strcmp(q->op,"join") || !strcmp(q->op,"leave") ||
         !strcmp(q->op,"lock") || !strcmp(q->op,"unlock") || !strcmp(q->op,"comment")) {
         if (local_setup() || !valid_name(q->target,false)) return false;
@@ -3040,6 +3222,15 @@ static bool broker_audit(const NasRequest *q, unsigned status) {
 static void broker_loop(int fd) {
     NasRequest q;
     broker_worker=true;
+    const char *folder=hemlin_env("HEMLIN_BROKER_FOLDER","");
+    if (*folder=='/') {
+#ifdef __linux__
+        struct open_how how={.flags=O_RDONLY|O_DIRECTORY|O_CLOEXEC,.resolve=RESOLVE_NO_SYMLINKS};
+        pinned_folder=(int)syscall(SYS_openat2,AT_FDCWD,folder,&how,sizeof how);
+#else
+        pinned_folder=open(folder,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+#endif
+    }
     while (read_exact(fd,&q,sizeof q)) {
         unsigned char status=1;
         NasReply reply={2,0};
@@ -3070,6 +3261,7 @@ static void broker_loop(int fd) {
         memset(&q,0,sizeof q);
     }
     close(fd);
+    if (pinned_folder>=0) close(pinned_folder);
 }
 
 /* Called only from the explicit --managed entry point before HTTP starts. */
@@ -3158,6 +3350,10 @@ static void nas_action(Resp *r, const char *req, const char *body) {
     if (!op || !target || !value || !*target || strlen(op)>=sizeof q.op ||
         strlen(target)>=sizeof q.target || strlen(value)>=sizeof q.value) {
         nas_error(r,400,"Invalid management request");
+    } else if (!strcmp(op,"import") && valid_name(target,false) && valid_name(value,true)) {
+        char share[160];
+        snprintf(share,sizeof share,"{\"name\":\"%s\",\"disk\":\"%s\"}",target,value);
+        route_share_add(r,share,true);
     } else if ((!strcmp(op,"config-backup") || !strcmp(op,"config-restore")) &&
                !strcmp(target,"portal") && !*value) {
         config_job(r,op);
@@ -3169,6 +3365,15 @@ static void nas_action(Resp *r, const char *req, const char *body) {
         strcpy(q.op,op);
         strcpy(q.target,target);
         strcpy(q.value,value);
+        if (folder_op(op)) {
+            int fd=folder_fd(target);
+            struct stat st;
+            bool ok=fd>=0 && !fstat(fd,&st);
+            if (fd>=0) close(fd);
+            if (!ok) { nas_error(r,409,"Share unavailable"); jv_free(j); return; }
+            q.device=st.st_dev;
+            q.inode=st.st_ino;
+        }
         Job *job=begin_job(r,op,target);
         if (!job) { jv_free(j); return; }
         NasReply reply;
@@ -3285,7 +3490,7 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_shares(&r);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/shares") == 0) {
         /* body: {"name":"data","disk":"data0"} */
-        route_share_add(&r, body);
+        route_share_add(&r, body,false);
     } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/shares/", 12) == 0) {
         route_share_remove(&r, path + 12);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/onboarding") == 0) {

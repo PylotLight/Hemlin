@@ -134,8 +134,8 @@ and the configured HTTP account. It forks the worker before dropping real
 and effective UID/GID and setting no-new-privileges. The worker keeps root
 but receives a fixed-size operation record over a private socket, never a
 shell command. It has a fixed search path and never reads portal state or
-arbitrary paths. Share permission changes remain an explicit local-mode
-operation. A disconnected worker returns an error instead of escalating
+arbitrary paths. SMB policy is applied locally. A disconnected worker
+returns an error instead of escalating
 or silently repeating a possibly completed command.
 
 ### Managed startup and recovery
@@ -263,6 +263,28 @@ Keep root privileges out of the HTTP process.
 Protect the portal with authenticated transport and scoped authorisation
 before exposing it beyond loopback. Bounded job history cannot replace
 the independent worker audit.
+
+### Existing folders and POSIX permissions
+
+Shares and Host controls → Access can import a single existing top-level
+directory by its share-safe name on a verified volume. Imported shares
+start SMB read-only. Enabled NFS exports are **read/write**. Unsharing
+an import keeps the directory, and boot skips the creation ACL on imports.
+
+Use `getfacl` and `setfacl` for inspection and named access/default ACL
+entries. `owner` changes both Unix owner and group. Managed mode requires
+an explicit `acl`, `acl-tree`, `owner` or `owner-tree` worker grant, plus
+`HEMLIN_BROKER_FOLDER` (one absolute, already mounted, trusted directory
+ending in the share name), `HEMLIN_BROKER_USERS` (`name:uid`) and/or
+`HEMLIN_BROKER_GIDS` (`nas_name:gid`). Restart after changing the pin.
+The worker opens the directory at startup and checks its device/inode
+against the live share. Linux requires `openat2` and `/dev/fd`.
+
+Tree operations apply to at most 1024 entries, depth 32, on one mount.
+They stop on links, special files or errors; earlier changes may have
+applied. Quiesce clients and review ACL masks and effective rights after
+editing. Default entries affect directories only. Ownership requires
+appropriate host privileges.
 
 ## Release gates in order
 

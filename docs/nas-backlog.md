@@ -24,7 +24,8 @@ workflow is verified. Record partial support and deployment gaps separately.
 3. [ ] ZFS pools — creation, mirrors, RAIDZ, replacement, expansion, import and export.
 4. [ ] Recovery — snapshot browsing, rollback, cloning, retention and replication.
 5. [ ] SMB — global configuration, workgroup, protocols, recycle bin, guest access and Time Machine.
-6. [ ] Shared folders — existing directories, ownership, recursion and POSIX ACL editing.
+6. [~] Shared folders — import/unshare, pinned ownership and recursive
+   named access/default POSIX ACL editing. Linux ACL and client drill pending.
 7. [ ] Accounts — edit, disable, reset passwords, manage SSH keys and quotas.
 8. [~] Portal authentication — named login, expiring sessions, admin/viewer
    roles and replay-protected TOTP tested in host and portal fixtures;
