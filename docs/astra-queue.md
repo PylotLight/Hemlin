@@ -105,6 +105,8 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## Rules
 
+- The tick contract (the replacement for the schedule task's stale
+  stored prompt, until the credential re-attaches): [tick-prompt.md](tick-prompt.md).
 - One astra child per phase item at a time; no over-spawning (owner:
   *"way too many what are you doing"*).
 - PylotLight commit identity per repo; path-limited commits; push.
