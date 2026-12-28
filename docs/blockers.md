@@ -121,11 +121,11 @@ known pieces are folded here instead:
 | # | Open item | State / best answer |
 |---|---|---|
 | v1 | Which VM shows a framebuffer console for an x86_64 ISO | **closed for the current trial:** QEMU runs the x86_64 kernel while HemVM's native Mac app owns the window; raw Cocoa remains the fallback. VZ remains the ARM64 path. [§7.1](nas-hardware-install.md#71-runbook--the-integration-childs-verbs-hemvm-era) |
-| v2 | Graphics scope | **Decided.** [Weston desktop and terminal](live-gui.md) with Pixman on simpledrm, virtio-gpu KMS or a headless output. **Refined 2026-12-28 (user):** Weston is the *gate* stack (correctness on measured outputs; no `ext-background-effect-v1`, so no app-requested blur — wrong tool for liquid glass). The modern/glass look is a separate adoption decision: measure **Hyprland vs Wayfire** (blur/animation ecosystems; wlroots path expected to work on virtio-gpu KMS + Mesa/llvmpipe — de.md's EACCES was the dumb/fbdev fallback; sekyuraj/wlroots fork eases Buildroot udev) and adopt the lighter winner for the desktop feel; KWin too heavy, Waffle/Cage/Sedna kiosk-tier, custom compositor (TinyWL start) only if neither fits. Owner: a39's glass pass. The [compositor review](compositor-review.md) ranks the field and proposes the lock-in. |
+| v2 | Graphics scope | **Closed as superseded.** [Portal-first appliance](compositor-review.md#7-owner-decision), with console and SSH for recovery. |
 | v3 | Console login | **landed** (c28 finding closed): the live hook appends `tty1::respawn:/sbin/getty -L tty1 0 vt100` beside the serial console getty (hemlin-os `9f2805c`; the rebuilt inittab carries both — evidence in [nas-hardware-install.md §7.1](nas-hardware-install.md#71-runbook--the-integration-childs-verbs-hemvm-era)) |
 | v4 | Standalone ISO + single-USB boot proofs | Passed on the 0.2.0 export with SHA-256 prefix `7142849e`. Repeat for each rebuild. |
 | v5 | hemvm CLI to drive it all | landed (blocker 2, `d2cac33`); the x86-64 ISO load verb landed as `hemvm load iso` (hemvm `06652b3`) with `hemvm load native` fronting the ARM64 surface; §7.1 names the verb, §7 QEMU stays as the documented fallback |
-| v6 | GUI from inside the live env | **Open.** Builder SSH denied the transfer. Qualify the new media and capture the actual Wayland sessions. Test the temporary portal payload concurrently. |
+| v6 | Portal from the live environment | **Open.** Ship the portal and verify host access after a TTY boot. The temporary payload is a rehearsal. |
 
 ## Recorded gaps — decisions, not bugs
 

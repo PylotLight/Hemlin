@@ -30,7 +30,7 @@ thread's board.
 > times on the board). **Item 14 Phase A DONE** (overnight shift: the
 > multi-instance CLI — profiles/clone/list, per-guest homes + drift
 > refusal; `52f470f`…`be33745`, [instances.md](instances.md); the GUI
-> and graphics-attach phases stay queued). **Item 15 DONE** — the
+> phase stays queued and graphics attach is parked). **Item 15 DONE** — the
 > direct Linux builds confirmed on 2026-12-27 (container ARM64
 > `917330e4` = the in-guest rebuild = `bin/ferritin-nasd`; AMD64
 > `0bdc7014`; the upgrade doc's final section).
@@ -243,30 +243,10 @@ Surffish uses.
 
 ## 10. Full Linux graphics DE inside the guest
 
-> **Done 2026-12-27 (`178e7d1`, `17c5098`):** "Full Linux on Mac" runs
-> inside the guest. `video.display: vz` in `vm/lima.yaml` gives the guest
-> a virtio-gpu DRM device (card0 + renderD128 + fb scanout) and opens the
-> lima window on the mac — one restart, k3s/ferritin/docker return via
-> systemd. The session is Xorg (modesetting, software shadow) + openbox +
-> xterm on `/dev/fb0`, mirrored by the window; headless labwc+foot is the
-> Wayland fallback. `scripts/de.sh` (install/start/stop/shot/window/
-> status) + `docs/de.md` carry the investigation (lima 2.3.2 value
-> matrix; the no-dumb-bo wall that kills wlroots/weston DRM backends;
-> the master/VT/seat permission path), measured footprints (~90 MB X
-> session, ~54 MB wayland, against 2 GiB shared with k3s) and honest
-> perf notes (HVF not TCG; no GPU passthrough; no virtio-input).
-> Evidence: four shots in `docs/assets/de-*.png`.
-
-"Full Linux on Mac": run a real Linux desktop environment inside the
-ferritin guest and use it to test Linux GUI apps.
-
-- Investigate how lima/VZ exposes display (virtio-gpu? a window? headless +
-  screenshot?), then install a light DE/WM in the Fedora guest (2GiB shared
-  with k3s — labwc/weston/XFCE territory, not GNOME).
-- Launch a GUI app (terminal + something visible), capture evidence
-  (screenshot to file, or serial/portal report).
-- Deliver: `scripts/de.sh` or `docs/de.md` + evidence; note perf (TCG, no
-  GPU passthrough) honestly.
+**Superseded and parked, 28 December 2026.** The [owner decision](compositor-review.md#7-owner-decision)
+keeps HemVM console and SSH access. [The Fedora/VZ investigation](de.md)
+and its captures remain historical evidence. Guest desktop support and
+item 14 Phase C are outside the appliance plan.
 
 ## 11. NAS OS research (feature support)
 
@@ -341,7 +321,7 @@ Measure, then shrink:
 > (alpha started through the full chain, beta config-only) — the
 > evidence, the verb surface and the limits (host-port first-come,
 > serialized lifecycle) are in [instances.md](instances.md). Phase B
-> (GUI) + Phase C (graphics attach) stay queued.
+> (GUI) remains queued. Phase C is parked.
 
 > **Queued 2026-12-27 (user, morning):** Colima's product layer gets
 > replaced by our own: **a full CLI that creates and manages instances
@@ -378,12 +358,7 @@ Phase B — GUI (the ferritin-host app; [ui-plan](ui-plan.md) paths 1/1b):
   benefits from P3/P4 but does not block on them (lima status + guest
   metrics cover the MVP).
 
-Phase C — graphics attach (optional, not a priority):
-
-- Attach a display window to a running guest — c11 proved the pattern
-  (lima `video: display: vz` mirrors the scanout); with ferritin-vm,
-  attach/detach at will, so GNOME/KDE-class desktops become a user
-  choice rather than a build step.
+Phase C — graphics attach is parked under the [portal decision](compositor-review.md#7-owner-decision).
 
 Ordering: after P2 (OS core) and P3 (VM layer solidify); Phase A is
 independent of ferritin-vm (rides lima).
@@ -735,7 +710,7 @@ cleanup out of the gate into a retrying job; H1 work remains the
 rest of the punch list.
 
 4. **Unscheduled · user hardware + astra · hemlin.** Wait for local
-   GUI qualification and the user to raise the
+   portal and console qualification and the user to raise the
    [single-stick trial](nas-hardware-install.md#4-h2--read-only-usb-qualification).
    No media preparation or downtime is planned. Keep recovery control
    off luxai.
@@ -854,31 +829,21 @@ loader setup, two working pins on ext4, recovery and GC, cold offline
 delivery, Linux ARM64 and portal jobs. Reopen the M1.6 license check
 now. The MIT notice names Blood runtime and PsychoScript only.
 
-## 29. GUI hemvm — the live ISO in a GUI env
+## 29. Portal-first live ISO
 
-**A39 review.** [G1–G5](review-a39.md#graphics-and-compositor) keep
-Weston as the gate. The in-session assertions exist, with serial-only
-rehearsals so far. After local acceptance, compare Hyprland and Wayfire
-on virtio-gpu with llvmpipe and adopt the lighter qualifying candidate.
-Defer custom compositor work.
+**Open, redefined 28 December 2026.** [The owner decision](compositor-review.md#7-owner-decision)
+closes the a40 compositor work as superseded. Boot to tty1 and serial,
+keep key-only SSH and serve the portal from the live guest. No desktop
+session or streamed framebuffer is needed.
 
-**a38 follow-up, 28 December 2026.** [Live Wayland](live-gui.md)
-is open. The OS candidate and capture harness are committed. Restore
-builder access, run `live-gui`, retain its paired and three single-device
-logs and run the Mac replay with `--gui` and a compatible NAS payload.
-Validate Settings, Disks, networking and users/keys inside the running
-desktop. Save in-session screenshots and serial/API logs. The
-[surface audit](live-gui.md#settings-disks-and-portal-acceptance)
-records the missing Settings UI. Test keyboard, pointer and console
-recovery. **This must pass before any NAS testing.** Hardware work
-remains outside the plan until the owner raises it.
-
-User priority: the GUI hemvm side so we can test the ISO in a live env
-with GUI. The native ISO console landed (vm `59aae0d`) and both Mac
-display modes are proven on the ISO (a33); finish the live-GUI path:
-`hemvm` launches the live ISO in the native window, GUI boot and login
-visible, screenshot + serial evidence in docs/assets. Owner a32 after
-the e2e fold.
+- Ship compatible x86-64 nasd and HTML, start unprivileged after the
+  read-only root switch and provide a local, authenticated access path.
+- Recheck paired and three single-medium boots with `tests/live-media.py`.
+  Verify portal health and HTML, inventory, disk safety, users and key
+  enrollment from the host. Preserve the serial and HTTP evidence.
+- The 0.3.0 console release passed the four boots again. Its temporary
+  payload test does not establish a self-contained portal ISO. Physical
+  NAS work remains unscheduled.
 
 > **Console window done 2026-12-28 on the purged artifact.** The post-N5 live build
 > (hemlin-os `0f87d7c`, `liveproof: 3/3 passed`) booted through

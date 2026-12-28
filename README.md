@@ -49,7 +49,7 @@ hemvm start
 | **One image family, every target** | ARM64 virtual-machine images and x86_64 images for PCs and NAS hardware, all from the same Buildroot tree and the same release process. |
 | **Read-only system, persistent data** | The OS root filesystem is read-only and reproducible; your users, disks and shares persist on a separate writable disk. Replacing the system image never takes your data with it. |
 | **Web portal for setup & day-to-day use** | First-boot onboarding (admin user → data disk → share) plus a control panel for managed users, disks, shares, jobs and a live system inventory. Served locally by the guest itself. |
-| **Console-first, GUI in progress** | Boots to a dependable text console with an experimental graphical live session in development — the portal stays the supported management surface. |
+| **Console and web portal** | Use the console for setup and recovery. Manage the running appliance in your browser. |
 | **Verified artifacts** | Every release ships a MANIFEST with SHA-256 checksums per artifact. [HemVM](https://github.com/PylotLight/hemvm) verifies the MANIFEST before first boot and refuses a mismatched image. |
 | **Update-ready image contract** | A documented boot contract (direct kernel boot, EFI boot, A/B slots) shared with HemVM, so images can be qualified once and run everywhere. |
 | **No account, no cloud** | Runs entirely on your machine or network. State lives on your disk under `/var/lib/hemlin`; there is no Hemlin service to sign up for. |
@@ -93,7 +93,7 @@ Downloads are on [GitHub Releases](https://github.com/PylotLight/hemlin/releases
 
 <br>
 
-Not yet. Hemlin boots to a console and is managed through its local web portal. An experimental graphical live session is in development (see [docs/live-gui.md](docs/live-gui.md)), but the console + portal are the supported experience today.
+Hemlin boots to a text console. The [web portal](docs/compositor-review.md#7-owner-decision) is its management UI. The 0.3.0 live ISO provides console and SSH access only.
 
 </details>
 
@@ -137,7 +137,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 
 - [Status & qualification](docs/status.md) · [Blockers](docs/blockers.md) · [Next queue](docs/next-queue.md)
 - [x86_64 build & storage](docs/x86_64.md) · [OS core map](docs/os-core.md) · [NAS hardware install runbook](docs/nas-hardware-install.md)
-- [Live GUI (experimental)](docs/live-gui.md) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
+- [Portal decision](docs/compositor-review.md#7-owner-decision) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
 - [HemVM](https://github.com/PylotLight/hemvm) — the macOS VM manager that runs Hemlin by default
 
 <sub>Development: you need Blood 0.0.25 (`blood toolchain install 0.0.25`), then `bash scripts/ci.sh --strict host-c portal blood-boot blood-nasd native-daemon onboard` for the offline gate and `bash scripts/build-os.sh` / `bash scripts/x86_64.sh live` for images. Build matrices, repo-split and naming records live in [docs/](docs/) ([CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md), [agent rules](docs/agent-rules.md)).</sub>

@@ -51,21 +51,19 @@ lint clean; the from-`~` sweep covers every verb including the
 mutating/slow ones (cluster-up, onboard, smoke, benchmark, start,
 stop, restart, delete, clone, boot, efi, slots, native, load, perf).
 
-## Live GUI qualification, 28 December 2026
+## Portal-first appliance, 28 December 2026
 
-**Local GUI validation gates all NAS testing.** The OS now has an
-isolated `live-gui` candidate with Weston, Pixman and a Wayland terminal.
-The [release probe](assets/live-a38-baseline-20261228.log) saw an EFI
-framebuffer even on virtio-vga. Four release media boots passed and
-the GUI gate correctly rejected the console image. Builder SSH failed
-before transfer. [The GUI replay](live-gui.md) still needs new image
-digests, the three single-medium proofs, native and headless captures
-and a concurrent portal check. Validate Settings, Disks, network and
-users/keys from the running graphical session, retaining in-session
-screenshots and serial/API logs. The [surface audit](live-gui.md#settings-disks-and-portal-acceptance)
-records the missing Settings page and browser. The gate remains open.
-The NAS trial is outside the current plan, even after the GUI passes,
-until the owner raises it.
+The [owner decision](compositor-review.md#7-owner-decision) closes a40
+and parks the guest desktop. The web portal manages the appliance.
+HemVM provides console access and SSH. No Weston or glass qualification
+is required. Hardware trials still wait for the owner.
+
+Restored the serial and portal replay from the archived umbrella in
+`f699e56`. The 0.3.0 release passed paired, optical, USB and FAT-only
+boots through login and clean poweroff. It lacks a bundled portal.
+Item 29 requires an unprivileged nasd and HTML on the ISO, reachable
+from the host. The [earlier temporary payload](assets/live-media-nas-030-20261228.log)
+is separate evidence.
 
 **2026-12-28 follow-up.** The [version decision](formula-plan.md#the-boundary--cut-2026-12-28-astra)
 stands. HemVM `43f7063` unifies version output. OS `91e95df` passed

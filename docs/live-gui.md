@@ -1,5 +1,11 @@
 # Live x86-64 graphics
 
+**Parked by the [owner decision](compositor-review.md#7-owner-decision).**
+The following is the historical experiment. For the current console
+and portal replay run `uv run tests/live-media.py HEMVM LIVE.iso OVMF_CODE.fd`
+from the OS repo. Append `NASD HTML` for the temporary payload test.
+The optional `--gui` path is outside release qualification.
+
 **28 December 2026 · v2 decided, v6 unproven.** Use Weston 16 with the
 desktop shell, its terminal and Pixman software rendering. The OS candidate
 is in hemlin-os through `a8bb5e5`. The builder denied the SSH

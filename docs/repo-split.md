@@ -5,9 +5,9 @@
 > (OS/product + these fleet docs) and `hemvm` (VM/CLI). The three-repo
 > proposal below is retained as the record of the split that landed.
 
-The [live GUI candidate](live-gui.md) belongs to hemlin-os at
-`33b45dc`. The umbrella owns the cross-repository replay
-and evidence. HemVM keeps its existing VGA launch contract.
+The OS repo now owns [serial and portal replay](../tests/live-media.py)
+(restored from the umbrella in `f699e56`). HemVM owns the console and SSH
+path. The [desktop experiment](live-gui.md) is parked.
 
 The x86 fixture and its [exchange test](x86_64.md#the-storage-path-s98storage)
 live in hemlin-os (`91e95df`) with an integration copy here. The version

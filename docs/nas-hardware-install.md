@@ -257,11 +257,9 @@ The ISO backs the loop mount throughout the session. Leave it attached.
 
 Use Mac QEMU TCG for x86-64 on Apple Silicon. Native VZ runs the ARM64
 guest. The nested builder captures serial only. Release 0.3.0 supports
-GOP → efifb → fbcon, USB keyboard and tty1 login. Before any hardware
-trial, qualify the [live Weston session](live-gui.md) locally. When
-the owner raises the trial, record the actual panel mode and DRM driver,
-exercise keyboard and pointer, capture the desktop and return to tty1.
-No hardware trial is scheduled.
+GOP → efifb → fbcon, USB keyboard and tty1 login. Qualify console access,
+key enrollment and the portal locally. The [owner decision](compositor-review.md#7-owner-decision)
+retires the desktop gate. No hardware trial is scheduled.
 
 Before qualifying, check the **resolved** kernel for FB_EFI, VT_CONSOLE,
 FRAMEBUFFER_CONSOLE, USB_XHCI_HCD/PCI, USB_HID, USB_STORAGE, BLK_DEV_SD/SR,
@@ -542,7 +540,7 @@ Require: `tty` reports `/dev/tty1`, the root is a read-only squashfs
 staged by `S99live`, DHCP came up via `S41live`, and the boot log
 carries the identity lines, `HEMLIN_X86_64_LIVE_OK` (sentinel kept
 deliberately) and Dropbear started **after** staging. These checks
-cover the console. The [desktop gate](live-gui.md) follows separately.
+cover the console. Step 4 covers the portal.
 
 **Step 3 — enroll a key at the console, then connect by SSH.**
 Dropbear in the live image is key-only
@@ -569,7 +567,7 @@ conflate the two.
 
 **Step 4 — console vs portal, from inside the live env.**
 Neither live variant includes the portal daemon. The
-[GUI replay](live-gui.md) can attach a temporary read-only NAS payload
+[serial replay](../tests/live-media.py) can attach a temporary read-only NAS payload
 to check loopback health during the session. The deployed portal path
 belongs to the *installed* image (`nasd` serving on the hemvm native
 instance, `http://127.0.0.1:28199` after `hemvm native run`), which

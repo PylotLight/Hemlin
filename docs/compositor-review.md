@@ -1,4 +1,7 @@
-# Compositor review — locking the live GUI stack
+# Compositor review — historical evaluation
+
+**Closed as superseded on 28 December 2026.** [Section 7](#7-owner-decision)
+records the owner's decision. Sections 0–6 document the earlier proposal.
 
 Status: **2026-12-28 · docs-only review, no new measurements.**
 Addendum the same day (~12:5x): [§5 scores how guest graphics reach the
@@ -324,3 +327,18 @@ motion is ever needed, and the WASM/WebGPU compositor stays parked until
 after the glass decision. Accept to lock this proposal as-is; veto to
 reorder the glass ranking, promote KWin before measurement, or make the
 browser the primary path now.**
+
+## 7. Owner decision
+
+On 28 December 2026 the owner chose a small Linux appliance with the
+web portal as its management UI. The browser loads HTML and calls nasd
+through the local connection. This closes a40 and supersedes the Weston
+gates, glass comparison and native desktop preference in §§5–6. No
+compositor was adopted. VNC and WASM/WebGPU remain parked.
+
+HemVM retains console and SSH access for boot, key enrollment and recovery.
+The native ARM64 instance already serves the portal. The x86 live ISO
+still needs to ship and start its own payload. Keep serial boot, login
+and shutdown checks, then verify portal health, HTML and API responses
+on the same boot. A temporary payload only proves integration. See
+[items 29 and 32](next-queue.md).

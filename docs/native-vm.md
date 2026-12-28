@@ -9,8 +9,9 @@ until the new one has passed workload and data checks.
 
 ## Boot checks
 
-The [x86 live GUI](live-gui.md) uses the HemVM Mac window with QEMU.
-It leaves the ARM64 reference VM headless and its disks untouched.
+The x86 ISO uses the HemVM Mac window for console access. The
+[portal decision](compositor-review.md#7-owner-decision) keeps management
+in the browser. The ARM64 reference VM stays headless.
 
 The [x86 ext4 exchange proof](x86_64.md#the-storage-path-s98storage)
 uses disposable QEMU disks. It leaves the native state disk untouched
