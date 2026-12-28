@@ -706,6 +706,26 @@ unaffected — the legacy six-check is served by the `hemlin` lima guest
 and the native by the native instance; colima was the dormant
 fallback.
 
+**Restore attempted (2026-12-28 ~21:4x, owner: "attempt to restore").**
+Colima is back as a running fallback: `colima start --cpu 8 --memory 14
+--disk 50 --kubernetes` (node Ready, v1.35.0+k3s1), the e2e + base
+image family pulled in (mongo / postgres / valkey / clickhouse /
+busybox / nginx / pause), k3s contributed its own system images
+(coredns / traefik / klipper-lb / metrics-server / local-path-provisioner
+/ klipper-helm), and the litellm-pattern app rebuilt (busybox httpd,
+registry-free) — **16 images, 3 kube-system pods running**, and
+`kubectl --context colima` answers from the Mac.
+
+**Honest residual against the old 30 / 13 / 5:** the five e2e workloads
+actually ran on the `hemlin` guest (`e2e.sh` hardcodes
+`LIMA_HOME=$HOME/.hemlin-lima-hemlin`, `--context hemlin`), *not*
+colima — so colima's 13 containers were ~6 **litellm** workloads + the
+k3s system, and those six litellm images were local builds never pushed
+(contents uncertain; `Inkfish/…/litellm-models.json` is the lead). The
+five volumes' data went with the datadisk + backup. So colima is
+restored as a running fallback carrying its image family + k3s system +
+the litellm pattern — **not** a byte-faithful 13-container cluster.
+
 Three separate things had to happen, and only the first was a bug.
 
 - **Native `workloads` failed before dockerd.** The instance had been
