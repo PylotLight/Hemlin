@@ -94,7 +94,15 @@ item 29.)*
 
 **A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
 portal (zimaos direction); live browser verification when loopback
-permits.
+permits. **Prep notes (06:4x take-over glance, :8199 live serve):** the
+Host controls page renders sectioned (Storage/ZFS/Network/Access/
+Configuration) with capability-honest empty states ("lsblk unavailable",
+"smartctl unavailable") and admin-gated copy; the dashboard carries the
+CPU gauge, history and notifications; the WORKSPACE/MANAGEMENT nav
+grouping reads well. Polish targets: long container paths in the mount
+table (truncate/tooltip), table-header alignment, iconography + softer
+surfaces for the empty states, and a **pixel-level** glass review — the
+DOM-text glance cannot judge translucency.
 
 **A7. OS build-out sweep** — whatever the checklist (item 30) +
 full-stack inventory still list as open; bootloader deep-dive (queue 25 /
