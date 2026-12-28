@@ -108,9 +108,9 @@ checked_stage() {
   esac
   case $1 in
     boot-image|guestagent)
-      bin/hemlin-boot boot --check-kernel bin/os || return 1 ;;
+      bin/hemlin-boot boot --check-kernel bin/cloud-base || return 1 ;;
     boot-image-daemon|efi|slots|hemlin-in-hemlin)
-      bin/hemlin-boot boot --check-kernel bin/os-daemon || return 1 ;;
+      bin/hemlin-boot boot --check-kernel bin/nas-full || return 1 ;;
   esac
   shift
   "$@"
@@ -180,6 +180,14 @@ if want blood-boot; then
     skip blood-boot "no blood or toolchain 0.0.25 not installed"
   fi
 fi
+if want blood-reconcile; then
+  if blood_ok; then
+    run blood-reconcile bash -c "cd os/reconcile && blood test && blood lint &&
+      blood build --release ${blood_flags} -o ../../bin/hemlin-reconcile-native"
+  else
+    skip blood-reconcile "need Blood 0.0.25"
+  fi
+fi
 if want blood-nasd; then
   if blood_ok && [[ -d nasd ]]; then
     run blood-nasd bash -c "cd nasd && blood test && blood lint &&
@@ -230,11 +238,11 @@ fi
 
 if want native-qemu; then
   if [[ -d cli ]] && have qemu-system-aarch64 && have ssh-keygen &&
-    [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/os-daemon &&
-    [[ -f bin/os-daemon/MANIFEST ]]; then
-    run native-qemu bin/hemlin native test-qemu --images bin/os-daemon
+    [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/nas-full &&
+    [[ -f bin/nas-full/MANIFEST ]]; then
+    run native-qemu bin/hemlin native test-qemu --images bin/nas-full
   else
-    skip native-qemu "need the lifecycle CLI + qemu + ssh-keygen + e2fsprogs + bin/os-daemon with manifest"
+    skip native-qemu "need the lifecycle CLI + qemu + ssh-keygen + e2fsprogs + bin/nas-full with manifest"
   fi
 fi
 
@@ -299,53 +307,46 @@ if want boot-seed-daemon; then
 fi
 
 if want boot-image; then
-  if have qemu-system-aarch64 && images_ok bin/os; then
-    run boot-image bin/hemlin-boot boot --images bin/os
+  if have qemu-system-aarch64 && images_ok bin/cloud-base; then
+    run boot-image bin/hemlin-boot boot --images bin/cloud-base
   else
-    skip boot-image "need qemu-system-aarch64 + bin/os images"
+    skip boot-image "need qemu-system-aarch64 + bin/cloud-base images"
   fi
 fi
 
-boot_daemon() {
-  # Boot what ships before overlaying today's binary on a private copy.
-  bin/hemlin-boot boot --images bin/os-daemon --require-blood || return 1
-  bin/hemlin-boot boot --images bin/os-daemon --daemon bin/hemlin-nasd
-}
-
 if want boot-image-daemon; then
-  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon &&
-    daemon_ok; then
-    run boot-image-daemon boot_daemon
+  if have qemu-system-aarch64 && images_ok bin/nas-full; then
+    run boot-image-daemon bin/hemlin-boot boot --images bin/nas-full --require-blood
   else
-    skip boot-image-daemon "need qemu + debugfs + bin/os-daemon + bin/hemlin-nasd"
+    skip boot-image-daemon "need qemu and bin/nas-full"
   fi
 fi
 
 # EFI stub boot, read-only root, virtio net, persisted state over SSH.
 if want efi; then
   if have qemu-system-aarch64 && [[ -n $(mke2fs_path) ]] && have ssh-keygen &&
-    have ssh && [[ -f $firmware ]] && images_ok bin/os-daemon; then
-    run efi bin/hemlin-boot efi --images bin/os-daemon --firmware "$firmware"
+    have ssh && [[ -f $firmware ]] && images_ok bin/nas-full; then
+    run efi bin/hemlin-boot efi --images bin/nas-full --firmware "$firmware"
   else
-    skip efi "need qemu + EDK II firmware + mke2fs + bin/os-daemon images"
+    skip efi "need qemu + EDK II firmware + mke2fs + bin/nas-full images"
   fi
 fi
 
 if want slots; then
-  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/os-daemon; then
+  if have qemu-system-aarch64 && [[ -n $(debugfs_path) ]] && images_ok bin/nas-full; then
     # The slots suite lives in the boot package's test batch (it drives
     # bin/hemlin-boot against the daemon images).
     run slots bash -c "cd boot && BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots"
   else
-    skip slots "need qemu + debugfs + bin/os-daemon images"
+    skip slots "need qemu + debugfs + bin/nas-full images"
   fi
 fi
 
 if want guestagent; then
-  if have bun && have qemu-system-aarch64 && [[ -n $(debugfs_path) && -f $agent_archive ]] && images_ok bin/os; then
+  if have bun && have qemu-system-aarch64 && [[ -n $(debugfs_path) && -f $agent_archive ]] && images_ok bin/cloud-base; then
     run guestagent bun run tests/guestagent.ts "$agent_archive"
   else
-    skip guestagent "need bun + qemu + debugfs + bin/os images + Lima guest agent archive"
+    skip guestagent "need bun + qemu + debugfs + bin/cloud-base images + Lima guest agent archive"
   fi
 fi
 
@@ -381,10 +382,10 @@ fi
 
 # The ARM64 hemlin-os image booting inside the Fedora guest.
 if want hemlin-in-hemlin; then
-  if guest_up && images_ok bin/os-daemon; then
+  if guest_up && images_ok bin/nas-full; then
     run hemlin-in-hemlin bash tests/hemlin-in-hemlin.sh
   else
-    skip hemlin-in-hemlin "need running guest + bin/os-daemon images"
+    skip hemlin-in-hemlin "need running guest + bin/nas-full images"
   fi
 fi
 

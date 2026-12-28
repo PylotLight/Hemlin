@@ -1,0 +1,131 @@
+namespace hemlin.reconcile
+
+// The rootfs contains only the target and payload portion of the deploy
+// manifest. Never source a manifest or a kernel argument as shell code.
+priv fn plan(manifest: str, cmdline: str) -> str {
+    let target = ""
+    let payload = ""
+    for line in manifest.lines() {
+        if line.starts_with("target=") && target == "" { target = line.clone() }
+        else if line.starts_with("payload=") && payload == "" { payload = line.clone() }
+        else { return "invalid" }
+    }
+    if payload.ends_with("+thorn") { payload = payload.strip_suffix("+thorn") ?? "" }
+    let role = ""
+    if target == "target=sbc-minimal" && payload == "payload=kernel+rootfs" { role = "sbc-minimal" }
+    if target == "target=cloud-base" && payload == "payload=kernel+rootfs+ssh" { role = "cloud-base" }
+    if target == "target=nas-full" {
+        if payload == "payload=kernel+rootfs+ssh+nasd+portal" { role = "nas-full" }
+        if payload == "payload=kernel+rootfs+ssh+nasd+portal+docker+k3s" { role = "runtime" }
+    }
+    if role == "" { return "invalid" }
+    let host = false
+    let selftest = false
+    let qualify = false
+    let requested = ""
+    for arg in cmdline.trim().split(" ") {
+        if arg == "--" { break }
+        if arg == "hemlin_host" || arg == "hemlin_host=1" {
+            if host { return "invalid" }
+            host = true
+        } else if arg.starts_with("hemlin_host=") { return "invalid" }
+        else if arg == "hemlin_qualify" || arg.starts_with("hemlin_qualify=") { qualify = true }
+        else if arg == "hemlin_selftest" || arg == "hemlin_selftest=1" { selftest = true }
+        else if arg.starts_with("hemlin_role=") {
+            if requested != "" { return "invalid" }
+            requested = arg.strip_prefix("hemlin_role=") ?? ""
+            if requested == "" { return "invalid" }
+        }
+    }
+    if !host { return "off" }
+    if qualify { return "invalid" }
+    // A boot override can only remove services present in this image.
+    if requested != "" && requested != role {
+        if requested == "sbc-minimal" { role = requested.clone() }
+        else if requested == "cloud-base" && role != "sbc-minimal" { role = requested.clone() }
+        else if requested == "nas-full" && role == "runtime" { role = requested.clone() }
+        else { return "invalid" }
+    }
+    if selftest && role == "runtime" { return "nas-full" }
+    role
+}
+
+// Invoked as the unprivileged profile owner after /var/lib is mounted.
+// Keep profile scripts and their bin directory out of root's search path.
+priv fn sync_profile(role: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if role != "sbc-minimal" && role != "cloud-base" && role != "nas-full" && role != "runtime" { return 2u8 }
+    let home = "/var/lib/thorn/$role"
+    let project = "$home/project"
+    if !std.sys.Fs.exists(project)? { return 0u8 }
+    if !std.sys.Fs.exists("$project/thorn.lock")? || !std.sys.Fs.exists("$project/project.js")? {
+        std.sys.Stdio.eprintln("Incomplete locked Thorn project in $project")
+        return 1u8
+    }
+    let cmd = std.sys.command("/usr/bin/thorn")
+    std.sys.arg(mut cmd, "sync")
+    cmd.env = .Some(["PATH=/usr/bin:/bin", "HOME=$home", "THORN_HOME=$home/store", "THORN_OFFLINE=1"])
+    std.sys.in_dir(mut cmd, project)
+    std.sys.timeout(mut cmd, 120000000000u64)
+    let result = std.sys.Process.run_status(cmd)?
+    if result.timed_out || result.status != (std.sys.Exit.Code { code: 0 }) {
+        std.sys.Stdio.eprintln("Offline Thorn sync failed for $role")
+        return 1u8
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            if args.len() == 2 && args[0] == "sync" { return sync_profile(args[1])? }
+            let manifest = "/usr/share/hemlin/MANIFEST"
+            let cmdline = "/proc/cmdline"
+            if args.len() == 3 && args[0] == "check" {
+                manifest = args[1].clone()
+                cmdline = args[2].clone()
+            } else if args.len() != 0 { return 2u8 }
+            let role = plan(std.sys.Fs.read_text(manifest)?, std.sys.Fs.read_text(cmdline)?)
+            if role == "invalid" {
+                std.sys.Stdio.eprintln("Invalid Hemlin target, payload or boot role")
+                return 1u8
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str("$role\n"))?
+            0u8
+        } catch {
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Reconcile I/O error at $path"); 1u8 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Malformed boot metadata"); 1u8 },
+        }
+    }
+}
+
+test "require explicit host boot and keep the qualification fixture separate" {
+    let nas = "target=nas-full\npayload=kernel+rootfs+ssh+nasd+portal\n"
+    assert plan(nas, "hemlin_host=1") == "nas-full"
+    assert plan(nas, "hemlin_qualify") == "off"
+    assert plan(nas, "quiet -- hemlin_host") == "off"
+    assert plan(nas, "hemlin_host hemlin_qualify") == "invalid"
+    assert plan(nas, "hemlin_host=0") == "invalid"
+    assert plan(nas, "hemlin_host hemlin_role=runtime") == "invalid"
+    assert plan(nas, "hemlin_host hemlin_role=cloud-base hemlin_role=nas-full") == "invalid"
+    assert plan(nas, "hemlin_host hemlin_role=cloud-base") == "cloud-base"
+}
+
+test "reject inconsistent images and service escalation" {
+    let sbc = "target=sbc-minimal\npayload=kernel+rootfs"
+    let cloud = "target=cloud-base\npayload=kernel+rootfs+ssh"
+    assert plan(sbc, "hemlin_host") == "sbc-minimal"
+    assert plan(sbc, "hemlin_host hemlin_role=cloud-base") == "invalid"
+    assert plan(cloud, "hemlin_host hemlin_role=nas-full") == "invalid"
+    assert plan(cloud, "hemlin_host hemlin_role=sbc-minimal") == "sbc-minimal"
+    assert plan("$cloud+thorn", "hemlin_host") == "cloud-base"
+    assert plan("$cloud\ntarget=cloud-base", "hemlin_host") == "invalid"
+    assert plan("$cloud+nasd", "hemlin_host") == "invalid"
+}
+
+test "runtime starts workloads only outside a selftest" {
+    let runtime = "target=nas-full\npayload=kernel+rootfs+ssh+nasd+portal+docker+k3s"
+    assert plan(runtime, "hemlin_host") == "runtime"
+    assert plan(runtime, "hemlin_host=1 hemlin_selftest=1") == "nas-full"
+    assert plan(runtime, "hemlin_host hemlin_role=nas-full") == "nas-full"
+}

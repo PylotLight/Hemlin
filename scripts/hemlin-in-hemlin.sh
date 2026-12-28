@@ -6,10 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LIMA_HOME="$HOME/.hemlin-lima-hemlin"
 instance() { limactl shell --workdir=/ hemlin "$@"; }
-images=${IMAGES:-bin/os-daemon}
-# EDK II files live beside the base image. An explicit IMAGES directory
+images=${IMAGES:-bin/nas-full}
+# EDK II files live beside the cloud image. An explicit IMAGES directory
 # still supplies the complete bundle, including firmware.
-firmware=${IMAGES:-bin/os}
+firmware=${IMAGES:-bin/cloud-base}
 mode=base
 case "${1:-}" in
   "") ;;
@@ -26,7 +26,7 @@ for name in "${names[@]}"; do
   [[ -f $images/$name && -s $images/$name && ! -L $images/$name ]] || missing+=("$name")
 done
 if [[ ${#missing[@]} != 0 ]]; then
-  echo "Missing ${missing[*]} in $images. Run bash scripts/build-os.sh --with-daemon first." >&2
+  echo "Missing ${missing[*]} in $images. Run bash scripts/build-os.sh --target nas-full first." >&2
   exit 1
 fi
 archive=(-C "$images" "${names[@]}")

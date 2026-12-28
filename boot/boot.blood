@@ -138,7 +138,7 @@ pub fn boot_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pro
     }
     if args[0] == "efi" {
         require(daemon.is_empty() && archive.is_empty(), "efi accepts --images and --firmware")?
-        if images.is_empty() { images = "bin/os-daemon" }
+        if images.is_empty() { images = "bin/nas-full" }
         efi_boot(images, firmware)?
         return
     }

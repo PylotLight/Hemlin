@@ -1,0 +1,6 @@
+# Size-oriented virt reference. Physical boards need their own DT and boot chain.
+CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+# CONFIG_DRM is not set
+# CONFIG_FB is not set
+# CONFIG_VIRTIO_INPUT is not set
+CONFIG_PRINTK_TIME=y

@@ -7,6 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 
+const images = process.env.IMAGES ?? "bin/cloud-base";
 const archive = process.argv[2] ?? "/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz";
 const agent = gunzipSync(await Bun.file(archive).arrayBuffer());
 assert.equal(createHash("sha256").update(agent).digest("hex"),
@@ -14,7 +15,7 @@ assert.equal(createHash("sha256").update(agent).digest("hex"),
 const work = mkdtempSync(tmpdir() + "/hemlin-ga-");
 const disk = work + "/rootfs";
 try {
-  copyFileSync("bin/os/rootfs.ext2", disk);
+  copyFileSync(`${images}/rootfs.ext2`, disk);
   writeFileSync(work + "/agent", agent);
   const debugfs = Bun.which("debugfs") ?? "/opt/homebrew/opt/e2fsprogs/sbin/debugfs";
   for (const [src, dest] of [
@@ -31,7 +32,7 @@ try {
   }
   const vm = Bun.spawn(["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
     "-accel", "tcg", "-m", "512", "-nic", "none", "-nographic", "-monitor", "none",
-    "-no-reboot", "-device", "virtio-rng-pci", "-kernel", "bin/os/Image",
+    "-no-reboot", "-device", "virtio-rng-pci", "-kernel", `${images}/Image`,
     "-drive", `file=${disk},format=raw,if=virtio,readonly=on`,
     "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1 quiet",
     "-device", "virtio-serial-pci", "-serial", "file:" + work + "/console", "-chardev", "stdio,id=ga",

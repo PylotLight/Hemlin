@@ -1,45 +1,65 @@
-# BusyBox init runs the check last. Do not need executable mode in the checkout.
+# The same two lines go into the immutable root and the deploy manifest.
+# Build only the service set selected by the target. Fail before publication
+# if a required executable is absent or built for the wrong architecture.
+HEMLIN_PAYLOAD = kernel+rootfs
+ifeq ($(HEMLIN_TARGET),cloud-base)
+HEMLIN_PAYLOAD += ssh
+else ifeq ($(HEMLIN_TARGET),nas-full)
+HEMLIN_PAYLOAD += ssh nasd portal
+ifneq ($(strip $(HEMLIN_K3S)),)
+HEMLIN_PAYLOAD += docker k3s
+endif
+endif
+ifneq ($(strip $(HEMLIN_THORN)),)
+HEMLIN_PAYLOAD += thorn
+endif
+
 define HEMLIN_INSTALL_VIRT
-	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S99hemlin)
-	$(RM) $(TARGET_DIR)/usr/bin/hemlin-nasd $(TARGET_DIR)/usr/share/hemlin/web/index.html
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S98qualify \
-		$(TARGET_DIR)/etc/init.d/S98qualify
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S99hemlin \
-		$(TARGET_DIR)/etc/init.d/S99hemlin
+	test "$(HEMLIN_TARGET)" = sbc-minimal || test "$(HEMLIN_TARGET)" = cloud-base || test "$(HEMLIN_TARGET)" = nas-full
+	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S60dockerd S98qualify)
+	$(RM) $(addprefix $(TARGET_DIR)/usr/bin/,hemlin-nasd k3s thorn)
+	$(RM) $(TARGET_DIR)/usr/share/hemlin/web/index.html $(TARGET_DIR)/usr/libexec/hemlin-workloads
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S99hemlin $(TARGET_DIR)/etc/init.d/S99hemlin
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S96host $(TARGET_DIR)/etc/init.d/S96host
+	LC_ALL=C $(TARGET_READELF) -h "$(HEMLIN_RECONCILE)" | grep -Eq 'Machine: +AArch64'
+	$(INSTALL) -D -m 0755 "$(HEMLIN_RECONCILE)" $(TARGET_DIR)/usr/libexec/hemlin-reconcile
+	mkdir -p $(TARGET_DIR)/usr/share/hemlin
+	printf 'target=%s\npayload=%s\n' "$(HEMLIN_TARGET)" "$(subst $(space),+,$(strip $(HEMLIN_PAYLOAD)))" > $(TARGET_DIR)/usr/share/hemlin/MANIFEST
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_VIRT
 
-# Optional payload for ABI testing. Never start an HTTP service as root.
-ifneq ($(strip $(HEMLIN_NASD)),)
+ifeq ($(BR2_PACKAGE_DROPBEAR),y)
+define HEMLIN_INSTALL_QUALIFY
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S98qualify $(TARGET_DIR)/etc/init.d/S98qualify
+endef
+TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_QUALIFY
+endif
+
+ifeq ($(HEMLIN_TARGET),nas-full)
 define HEMLIN_INSTALL_NASD
 	LC_ALL=C $(TARGET_READELF) -h "$(HEMLIN_NASD)" | grep -Eq 'Machine: +AArch64'
 	$(INSTALL) -D -m 0755 "$(HEMLIN_NASD)" $(TARGET_DIR)/usr/bin/hemlin-nasd
-	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_PATH)/../web/index.html \
-		$(TARGET_DIR)/usr/share/hemlin/web/index.html
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_PATH)/../web/index.html $(TARGET_DIR)/usr/share/hemlin/web/index.html
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/restore-nas $(TARGET_DIR)/usr/libexec/hemlin-restore-nas
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/losetup $(TARGET_DIR)/usr/libexec/hemlin-nas/losetup
 endef
-else
-define HEMLIN_INSTALL_NASD
-	$(RM) $(TARGET_DIR)/usr/bin/hemlin-nasd $(TARGET_DIR)/usr/share/hemlin/web/index.html
-endef
-endif
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_NASD
-
-# The runtime has its own build directory. Start Docker only after the
-# persistent disk, writable configuration and cgroup hierarchy are ready.
 ifneq ($(strip $(HEMLIN_K3S)),)
 define HEMLIN_INSTALL_RUNTIME
-	$(RM) $(TARGET_DIR)/etc/init.d/S60dockerd
+	test -x $(TARGET_DIR)/usr/bin/dockerd
 	$(INSTALL) -D -m 0755 "$(HEMLIN_K3S)" $(TARGET_DIR)/usr/bin/k3s
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S96host \
-		$(TARGET_DIR)/etc/init.d/S96host
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/restore-nas \
-		$(TARGET_DIR)/usr/libexec/hemlin-restore-nas
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/losetup \
-		$(TARGET_DIR)/usr/libexec/hemlin-nas/losetup
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/workloads \
-		$(TARGET_DIR)/usr/libexec/hemlin-workloads
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/workloads $(TARGET_DIR)/usr/libexec/hemlin-workloads
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_RUNTIME
+endif
+endif
+
+ifneq ($(strip $(HEMLIN_THORN)),)
+define HEMLIN_INSTALL_THORN
+	LC_ALL=C $(TARGET_READELF) -h "$(HEMLIN_THORN)" | grep -Eq 'Machine: +AArch64'
+	$(INSTALL) -D -m 0755 "$(HEMLIN_THORN)" $(TARGET_DIR)/usr/bin/thorn
+endef
+TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_THORN
 endif
 
 # The virtual appliance has no writable persistent seed store. Never use

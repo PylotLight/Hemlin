@@ -59,7 +59,7 @@ pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pr
             "slots ROOT stage|boot|rollback|status [--images DIR]")?
     let root = args[1]
     let op = args[2]
-    let source = if args.len() == 5 { args[4].clone() } else { "bin/os-daemon" }
+    let source = if args.len() == 5 { args[4].clone() } else { "bin/nas-full" }
     require(!root.is_empty() && !root.starts_with("-"), "Invalid slot root")?
     std.sys.Fs.make_dir_all(root)?
     let lock = std.sys.Fs.lock_path("$root/.lock")?

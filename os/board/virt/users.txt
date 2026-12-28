@@ -1,1 +1,2 @@
 probe 1050 probe 1050 * /run/probe /bin/sh - Hemlin QEMU test
+thorn 1051 thorn 1051 * - /bin/false - Hemlin offline profile sync

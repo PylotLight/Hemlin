@@ -28,7 +28,7 @@ priv fn execute(args: Vec<str>, env: Vec<str>, code: u8) -> std.sys.Output needs
 }
 
 priv fn slot(dir: str, op: str, error: str) -> State needs { std.sys.Process } fails { std.sys.IoError } {
-    let images = if op == "candidate" { "$dir/candidate" } else { "../bin/os-daemon" }
+    let images = if op == "candidate" { "$dir/candidate" } else { "../bin/nas-full" }
     let action = if op == "candidate" { "stage" } else { op.clone() }
     let args: Vec<str> = ["../bin/hemlin-boot", "slots", dir.clone(), action, "--images", images]
     let out = execute(args, [], if error.is_empty() { 0 } else { 1 })?
@@ -51,7 +51,7 @@ priv fn slots(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails
     expect(slot(dir, "boot", "")?.active == .Some("A"), "confirm rollback")?
     let candidate = "$dir/candidate"
     std.sys.Fs.create_dir(candidate)?
-    for file in ["Image", "rootfs.ext2"] { std.sys.Fs.copy_file("../bin/os-daemon/$file", "$candidate/$file")? }
+    for file in ["Image", "rootfs.ext2"] { std.sys.Fs.copy_file("../bin/nas-full/$file", "$candidate/$file")? }
     let debugfs = std.sys.which("debugfs", .BinaryOnly) ?? "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
     execute([debugfs.clone(), "-w", "-R", "rm /usr/bin/hemlin-nasd", "$candidate/rootfs.ext2"], [], 0)?
     execute([debugfs, "-w", "-R", "rm /usr/bin/hemlin-nasd", "$candidate/rootfs.ext2"], [], 0)?

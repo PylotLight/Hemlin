@@ -29,7 +29,7 @@ jobs:
             ~/.cache/blood
             ~/Library/Caches/blood
             ~/.blood
-          key: ${{ runner.os }}-blood-${{ hashFiles('workspace.blood', 'boot/package.blood', 'nasd/package.blood', 'tests/package.blood', '.github/workflows/ci.yml') }}
+          key: ${{ runner.os }}-blood-${{ hashFiles('workspace.blood', 'boot/package.blood', 'nasd/package.blood', 'os/reconcile/package.blood', 'tests/package.blood', '.github/workflows/ci.yml') }}
           restore-keys: |
             ${{ runner.os }}-blood-
 
@@ -52,7 +52,7 @@ jobs:
         # deleted umbrella's full-matrix ci.yml named cli/lifecycle and
         # live-guest stages whose scripts live in hemvm, so it does not
         # transplant verbatim.
-        run: bash scripts/ci.sh --strict host-c portal blood-boot blood-nasd native-daemon onboard lima-offline
+        run: bash scripts/ci.sh --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline
 
       - name: Prune Blood cache
         # Keep the saved cache small enough to upload promptly; the build

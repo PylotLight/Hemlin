@@ -1,7 +1,12 @@
 #!/bin/sh
 # Long-running Hemlin OS host. Only enabled by our direct boot loader.
 set -eu
-grep -qw hemlin_host /proc/cmdline || exit 0
+role=$(/usr/libexec/hemlin-reconcile)
+case "$role" in
+    off) exit 0 ;;
+    sbc-minimal|cloud-base|nas-full|runtime) ;;
+    *) exit 1 ;;
+esac
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 nasd=hemlin-nasd
 if [ "$1" = stop ]; then
@@ -18,24 +23,40 @@ if [ "$1" = stop ]; then
     exit 0
 fi
 [ "$1" = start ] || exit 0
+echo "HEMLIN_ROLE $role"
 umask 077
 mkdir -p /run/state
 mount -t ext4 -o nodev,nosuid /dev/vdb /run/state
 cd /run/state
 grep -qx hemlin-host-v1 format
-grep -q '^ssh-ed25519 ' client.pub
+[ "$role" = sbc-minimal ] || grep -q '^ssh-ed25519 ' client.pub
 chmod 700 .
 [ ! -L lib ]
 mkdir -p lib /run/probe/.ssh
 chmod 755 lib
 mount -o bind lib /var/lib
-[ ! -L /var/lib/hemlin ]
-mkdir -p /var/lib/hemlin
-chown nobody:nobody /var/lib/hemlin
+if [ -x /usr/bin/thorn ]; then
+    [ ! -L /var/lib/thorn ]
+    mkdir -p /var/lib/thorn
+    chmod 755 /var/lib/thorn
+    [ ! -L "/var/lib/thorn/$role" ]
+    mkdir -p "/var/lib/thorn/$role"
+    chown thorn:thorn "/var/lib/thorn/$role"
+    start-stop-daemon -S -c thorn -x /usr/libexec/hemlin-reconcile -- sync "$role"
+fi
+if [ "$role" = sbc-minimal ]; then
+    echo HEMLIN_STATE_READY
+    exit 0
+fi
 mkdir -p /run/etc-upper /run/etc-work
 chmod 755 /run/etc-upper
 mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
-/usr/libexec/hemlin-restore-nas
+if [ "$role" != cloud-base ]; then
+    [ ! -L /var/lib/hemlin ]
+    mkdir -p /var/lib/hemlin
+    chown nobody:nobody /var/lib/hemlin
+    /usr/libexec/hemlin-restore-nas
+fi
 cp client.pub /run/probe/.ssh/authorized_keys
 chown -R probe:probe /run/probe
 if [ ! -f hostkey ]; then
@@ -48,6 +69,11 @@ ip=$(ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}
 test -n "$ip"
 dropbear -E -s -w -k -r /run/state/hostkey -p "$ip:22"
 cd /
+dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "HEMLIN_HOSTKEY", $1, $2}'
+if [ "$role" = cloud-base ]; then
+    echo "HEMLIN_SSH_READY $ip"
+    exit 0
+fi
 PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
     -x "/usr/bin/$nasd"
 for attempt in $(seq 1 20); do
@@ -58,7 +84,6 @@ for attempt in $(seq 1 20); do
 done
 wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'
 wget -qO- http://127.0.0.1:8199/ | grep -Fq '<title>Hemlin — Blood NAS</title>'
-dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "HEMLIN_HOSTKEY", $1, $2}'
 echo "HEMLIN_HOST_READY $ip"
 if grep -qw hemlin_selftest /proc/cmdline; then
     if [ -f /run/state/boot-proof ]; then
@@ -79,7 +104,7 @@ fi
         fi
     done
 ) </dev/hvc0 &
-if [ -x /usr/libexec/hemlin-workloads ] && ! grep -qw hemlin_selftest /proc/cmdline; then
+if [ "$role" = runtime ]; then
     /usr/libexec/hemlin-workloads || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
 fi
 echo "S96host: workloads done pid=$$" >>/run/workloads.log
