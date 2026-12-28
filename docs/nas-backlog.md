@@ -6,7 +6,16 @@ workflow is verified. Record partial support and deployment gaps separately.
 
 ## Foundation
 
-- [ ] Separate privileged management from the HTTP daemon. Enforce authorization, policy, validated operations, persistent state and recovery.
+- [~] Separate privileged management from the HTTP daemon. The opt-in
+  `--managed` entry point starts a root worker over a private socket, then
+  drops the HTTP process to its configured account. Actions must appear in
+  the configured allowlist; account changes also require a name:UID pin,
+  and group changes a group allowlist. The worker cannot consume portal
+  state or arbitrary paths, and a disconnected worker does not fall back
+  to local writes. Replies and optional append-only audit records now
+  reach the HTTP process. Share-state mutations remain local to the HTTP
+  process; full boot integration, durable job history and recovery still
+  need qualification. See [the operator contract](nas.md#privileged-worker).
 
 ## Critical
 

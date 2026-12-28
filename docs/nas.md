@@ -80,6 +80,47 @@ support depend on the deployment. The pinned Buildroot OpenZFS package
 does not support the current 7.3.11 kernel and requires udev. No raw
 format, pool creation, destroy, rollback or forced unmount is exposed.
 
+### Privileged worker
+
+The default daemon retains its existing permissions. Launch the same
+binary with `--managed` to opt into the split between the root worker
+and the unprivileged HTTP process.
+
+| Setting | Purpose |
+| --- | --- |
+| `HEMLIN_WEB_USER` | HTTP account to assume after startup; defaults to `hemlin`. Use the image's `nobody` account where appropriate |
+| `HEMLIN_BROKER_ACTIONS` | Comma-separated operation allowlist, checked again by the worker |
+| `HEMLIN_BROKER_USERS` | Exact `name:uid` pins for account operations |
+| `HEMLIN_BROKER_GROUPS` | Exact group allowlist for membership changes and group creation |
+| `HEMLIN_BROKER_AUDIT` | Optional absolute JSONL path for UTC operation, target and outcome; does not store passwords |
+| `HEMLIN_DISK_ID` | Identifier under `/dev/disk/by-id` for signature and partition inspection |
+| `HEMLIN_MOUNT_UNIT` | Approved systemd mount unit for startup enable/disable |
+| `HEMLIN_REPLICA_POOL`, `HEMLIN_REPLICA_SOURCE`, `HEMLIN_REPLICA_DATASET` | Approved source and destination datasets for snapshot replication |
+
+Managed startup requires root, the NAS role, an administrator token file
+and the configured HTTP account. It forks the worker before dropping real
+and effective UID/GID and setting no-new-privileges. The worker keeps root
+but receives a fixed-size operation record over a private socket, never a
+shell command. It has a fixed search path and never reads portal state or
+arbitrary paths. Share permission changes remain an explicit local-mode
+operation. A disconnected worker returns an error instead of escalating
+or silently repeating a possibly completed command.
+
+The worker returns its result to the HTTP job ring. An audit write failure
+is reported as an operation failure; inspect the host before retrying.
+The audit records outcomes, not a complete command transcript. The job
+ring remains in memory, and the worker's boot integration is not yet
+qualified in the image.
+
+The UI hides actions missing from the worker allowlist. Tool visibility
+still comes from the HTTP process's environment, so a split deployment
+must keep the two search paths consistent. Newly exposed controls include
+startup mount configuration, non-destructive ext checks, pool import in
+read-only mode, non-forced export, dataset quotas, snapshot holds,
+unmounted recovery clones, scoped replication and Samba account locking.
+Snapshot rollback, deletion, retention automation and raw disk formatting
+remain outstanding; these controls do not complete the ZFS or disk MVP.
+
 ## First vertical slice
 
 Run `bash scripts/test-host.sh` on the development host. The test builds a

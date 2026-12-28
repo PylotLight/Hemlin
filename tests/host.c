@@ -91,7 +91,7 @@ static void check(const char *request, const char *status, const char *body) {
     buf[n] = 0;
     fclose(response);
     if (!strstr(buf, status) || !strstr(buf, body)) {
-        fprintf(stderr, "check failed for %.60s\nexpected: %s / %s\ngot:\n%s\n",
+        fprintf(stderr, "check failed for %s\nexpected: %s / %s\ngot:\n%s\n",
                 request, status, body, buf);
     }
     assert(strstr(buf, status) && strstr(buf, body));
@@ -126,8 +126,23 @@ static void check_asset(const char *prefix, const char *mime) {
 #define ACTION(op,name,arg) "POST /api/nas/action HTTP/1.1\r\nAuthorization: Bearer " TEST_TOKEN \
     "\r\n\r\n{\"action\":\"" op "\",\"target\":\"" name "\",\"value\":\"" arg "\"}"
 
+static pid_t broker_pid;
+static void broker_spawn(void) {
+    int pair[2];
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    broker_pid=fork();
+    assert(broker_pid>=0);
+    if (!broker_pid) {
+        close(pair[0]);
+        broker_loop(pair[1]);
+        _exit(0);
+    }
+    close(pair[1]);
+    broker_fd=pair[0];
+}
+
 static void admin_fixture(const char *dir, const char *self) {
-    const char *tools[]={"smartctl","zfs","zpool","nmcli","systemctl","udisksctl","smbpasswd","groupadd","gpasswd"};
+    const char *tools[]={"smartctl","zfs","zpool","nmcli","systemctl","udisksctl","smbpasswd","groupadd","gpasswd","usermod","syncoid","e2fsck","wipefs","sfdisk"};
     char path[1024], token[512];
     char *old=strdup(getenv("PATH"));
     for (size_t i=0; i<sizeof tools/sizeof tools[0]; i++) {
@@ -147,31 +162,95 @@ static void admin_fixture(const char *dir, const char *self) {
     setenv("HEMLIN_VOLUME_UUID","abcd-1234",1);
     setenv("HEMLIN_CONNECTION_UUID","profile1",1);
     /* No host privileges: the same IPC protocol drives private PATH fixtures. */
-    int pair[2];
-    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
-    setenv("HEMLIN_BROKER_ACTIONS","scrub,snapshot",1);
-    pid_t broker=fork();
-    assert(broker>=0);
-    if (!broker) {
-        close(pair[0]);
-        broker_loop(pair[1]);
-        _exit(0);
-    }
-    close(pair[1]);
-    broker_fd=pair[0];
+    setenv("HEMLIN_BROKER_ACTIONS","scrub,snapshot,comment,lock,unlock,join,leave,group,password,permission,replicate,quota,checkfs,pool-import,pool-export,clone,hold,release,automount",1);
+    setenv("HEMLIN_BROKER_USERS","alice:1001",1);
+    setenv("HEMLIN_BROKER_GROUPS","nas_family,nas_team",1);
+    snprintf(path,sizeof path,"%s/broker-audit.jsonl",dir);
+    setenv("HEMLIN_BROKER_AUDIT",path,1);
+    broker_spawn();
     check(ACTION("service","smartd.service","start"),"403","outside host policy");
-    check(ACTION("scrub","wrong",""),"200 OK","error");
+    check(ACTION("scrub","wrong",""),"200 OK","\"state\":\"error\"");
     check(ACTION("scrub","tank",""),"200 OK","done");
     assert(count_in_log("zpool scrub tank\n")==1);
     assert(!strstr(read_log(),"wrong"));
+    /* The worker checks live passwd facts, not a name accepted by HTTP. */
+    check(ACTION("comment","alice","Storage keeper"),"200 OK","done");
+    assert(strstr(read_log(),"usermod -c Storage keeper alice\n"));
+    check(ACTION("comment","admin","Storage keeper"),"403","outside host policy");
+    check(ACTION("lock","alice",""),"200 OK","done");
+    check(ACTION("unlock","alice",""),"200 OK","done");
+    check(ACTION("join","alice","nas_family"),"200 OK","done");
+    check(ACTION("leave","alice","nas_family"),"200 OK","done");
+    check(ACTION("join","alice","wheel"),"403","outside host policy");
+    check(ACTION("group","nas_family",""),"200 OK","done");
+    check(ACTION("group","wheel",""),"403","outside host policy");
+    close(broker_fd);
+    int worker_status;
+    assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    setenv("HEMLIN_BROKER_USERS","alice:9999",1);
+    broker_spawn();
+    check(ACTION("comment","alice","Renamed identity"),"403","outside host policy");
+    setenv("HEMLIN_BROKER_USERS","alice:1001",1);
+    setenv("HEMLIN_MOUNT_UNIT","var-lib-hemlin.mount",1);
+    close(broker_fd);
+    assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    broker_spawn();
+    check(ACTION("automount","var-lib-hemlin.mount","enable"),"200 OK","done");
+    assert(strstr(read_log(),"systemctl --no-ask-password enable var-lib-hemlin.mount\n"));
+    check(ACTION("automount","var-lib-hemlin.mount","disable"),"200 OK","done");
+    check(ACTION("automount","other.mount","enable"),"200 OK","\"state\":\"error\"");
+    check(ACTION("checkfs","abcd-1234",""),"200 OK","done");
+    assert(strstr(read_log(),"e2fsck -fn /dev/disk/by-uuid/abcd-1234\n"));
+    setenv("HEMLIN_REPLICA_POOL","backup",1);
+    setenv("HEMLIN_REPLICA_SOURCE","tank/photos",1);
+    setenv("HEMLIN_REPLICA_DATASET","backup/photos",1);
+    close(broker_fd);
+    assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    broker_spawn();
+    check(ACTION("replicate","tank/photos","backup/photos"),"200 OK","done");
+    assert(strstr(read_log(),"syncoid --no-rollback --no-sync-snap tank/photos backup/photos\n"));
+    check(ACTION("replicate","tank/photos","backup/wrong"),"200 OK","\"state\":\"error\"");
+    check(ACTION("quota","tank/photos","100"),"200 OK","done");
+    assert(strstr(read_log(),"zfs set quota=100G tank/photos\n"));
+    check(ACTION("quota","tank","100"),"200 OK","\"state\":\"error\"");
+    check(ACTION("quota","tank/photos","-1"),"200 OK","\"state\":\"error\"");
+    check(ACTION("pool-import","tank",""),"200 OK","done");
+    assert(strstr(read_log(),"zpool import -N -o readonly=on -o cachefile=none tank\n"));
+    check(ACTION("pool-export","tank",""),"200 OK","done");
+    assert(strstr(read_log(),"zpool export tank\n"));
+    check(ACTION("clone","tank/photos@before","recovery"),"200 OK","done");
+    assert(strstr(read_log(),"zfs clone -o mountpoint=none -o canmount=off tank/photos@before tank/recovery\n"));
+    check(ACTION("hold","tank/photos@before",""),"200 OK","done");
+    check(ACTION("release","tank/photos@before",""),"200 OK","done");
+    check(ACTION("clone","tank/photos@before","--help"),"200 OK","\"state\":\"error\"");
+    close(broker_fd);
+    assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    setenv("FAIL_TOOL","usermod",1);
+    broker_spawn();
+    check(ACTION("comment","alice","Failure fixture"),"200 OK","\"state\":\"error\"");
+    unsetenv("FAIL_TOOL");
     close(broker_fd);
     broker_fd=-2;
     check(ACTION("scrub","tank",""),"503","unavailable");
     assert(count_in_log("zpool scrub tank\n")==1);
-    int worker_status;
-    assert(waitpid(broker,&worker_status,0)==broker && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    FILE *audit=fopen(getenv("HEMLIN_BROKER_AUDIT"),"r");
+    if (!audit) fprintf(stderr,"audit unavailable: %s\n",getenv("HEMLIN_BROKER_AUDIT"));
+    assert(audit);
+    char record[65536];
+    size_t an=fread(record,1,sizeof record-1,audit);
+    fclose(audit);
+    record[an]=0;
+    assert(strstr(record,"\"action\":\"scrub\",\"target\":\"tank\",\"result\":0}"));
+    assert(strstr(record,"\"action\":\"comment\",\"target\":\"alice\",\"result\":1}"));
+    assert(strstr(record,"\"action\":\"comment\",\"target\":\"alice\",\"result\":2}"));
+    assert(!strstr(record,"Storage keeper"));
+    assert(!unlink(getenv("HEMLIN_BROKER_AUDIT")));
     broker_fd=-1;
-    unsetenv("HEMLIN_BROKER_ACTIONS");
+    const char *broker_keys[]={"HEMLIN_BROKER_ACTIONS","HEMLIN_BROKER_USERS","HEMLIN_BROKER_GROUPS",
+        "HEMLIN_BROKER_AUDIT","HEMLIN_MOUNT_UNIT","HEMLIN_REPLICA_POOL","HEMLIN_REPLICA_SOURCE",
+        "HEMLIN_REPLICA_DATASET"};
+    for (size_t k=0; k<sizeof broker_keys/sizeof broker_keys[0]; k++) unsetenv(broker_keys[k]);
     setenv("FIXTURE","ok",1);
     check("GET /api/nas/capabilities HTTP/1.1\r\n\r\n","200 OK","\"admin\":true");
     check("GET /api/nas/smart/vda HTTP/1.1\r\n\r\n","200 OK","\"health\":\"passed\",\"temperature\":36");
@@ -231,7 +310,7 @@ int main(int argc, char **argv) {
         record(tool, argc, argv);
         if (!strcmp(tool,"smartctl")) puts("{\"smart_status\":{\"passed\":true},\"temperature\":{\"current\":36}}");
         if (!strcmp(tool,"zpool") && !strcmp(argv[1],"list")) puts("tank\t100\t30\t70\tONLINE");
-        if (!strcmp(tool,"smbpasswd")) {
+        if (!strcmp(tool,"smbpasswd") && strcmp(argv[1],"-d") && strcmp(argv[1],"-e")) {
             char input[100];
             for (int i=0;i<2;i++) assert(fgets(input,sizeof input,stdin) && !strcmp(input,"fixture-password\n"));
         }
@@ -812,7 +891,7 @@ int main(int argc, char **argv) {
     check("GET /portal/jobs HTTP/1.1\r\n\r\n", "200 OK", "Run a diagnostic");
     setenv("HEMLIN_ROLE", "cloud-base", 1);
     check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"writes_allowed\":false");
-    check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"lsblk\":true,\"zfs\":false,\"smbd\":false");
+    check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"lsblk\":true");
     check(JOB("lsblk"), "403", "Read-only");
     setenv("HEMLIN_ROLE", "unrecognized", 1);
     check(JOB("lsblk"), "403", "Read-only");
@@ -821,6 +900,10 @@ int main(int argc, char **argv) {
     setenv("HEMLIN_ROLE", "sbc-minimal", 1);
     check("DELETE /api/users/admin HTTP/1.1\r\n\r\n", "403", "Read-only");
     unsetenv("HEMLIN_ROLE");
+    /* Keep the tool fixture's view stable when the development host has
+     * Samba or other optional tools installed. */
+    snprintf(path,sizeof path,"%s:%s",dir,getenv("PATH"));
+    setenv("PATH",path,1);
     check("GET /portal/index.html HTTP/1.1\r\n\r\n", "200 OK", "text/html");
     check("GET /portal/assets/nope.js HTTP/1.1\r\n\r\n", "404", "not found");
     check("GET /portal/../web/index.html HTTP/1.1\r\n\r\n", "404", "not found");

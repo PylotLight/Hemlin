@@ -2471,7 +2471,11 @@ static bool zfs_snapshot_id(char *s, const char *pool) {
 
 static bool approved_mount(const char *unit) {
     size_t n=strlen(unit);
-    return safe_id(unit) && n>6 && !strcmp(unit+n-6,".mount") &&
+    size_t stem=n-6;
+    bool valid=stem>0 && isalnum((unsigned char)unit[0]);
+    for (size_t i=1; valid && i<n; i++)
+        valid=isalnum((unsigned char)unit[i]) || unit[i]=='_' || unit[i]=='-' || unit[i]=='.';
+    return valid && !strcmp(unit+stem,".mount") &&
         !strcmp(hemlin_env("HEMLIN_MOUNT_UNIT",""),unit);
 }
 
@@ -2604,6 +2608,10 @@ typedef struct {
     char op[24], target[192], value[256];
 } NasRequest;
 
+typedef struct {
+    uint8_t status;
+    uint32_t length;
+} NasReply;
 
 static bool policy_has(const char *key, const char *item) {
     const char *p = hemlin_env(key,"");
@@ -2627,10 +2635,10 @@ static bool broker_policy(const NasRequest *q) {
     if (!strcmp(q->op,"password") || !strcmp(q->op,"join") || !strcmp(q->op,"leave") ||
         !strcmp(q->op,"lock") || !strcmp(q->op,"unlock") || !strcmp(q->op,"comment")) {
         if (local_setup() || !valid_name(q->target,false)) return false;
-        struct passwd *pw = getpwnam(q->target);
-        if (!pw || pw->pw_uid < 1000 || pw->pw_uid == 65534) return false;
+        PasswdFact fact = passwd_lookup(q->target);
+        if (!fact.found || fact.uid < 1000 || fact.uid == 65534) return false;
         char pin[64];
-        snprintf(pin,sizeof pin,"%s:%lu",q->target,(unsigned long)pw->pw_uid);
+        snprintf(pin,sizeof pin,"%s:%ld",q->target,fact.uid);
         if (!policy_has("HEMLIN_BROKER_USERS",pin)) return false;
     }
     if ((!strcmp(q->op,"join") || !strcmp(q->op,"leave")) &&
@@ -2651,23 +2659,63 @@ static bool read_exact(int fd, void *buf, size_t n) {
     return true;
 }
 
+/* A bounded, append-only audit trail on the worker's filesystem. The
+ * operator supplies the path; no request can choose a path or clear it. */
+static bool broker_audit(const NasRequest *q, unsigned status) {
+    const char *path=hemlin_env("HEMLIN_BROKER_AUDIT","");
+    if (!*path) return true;
+    if (path[0] != '/') return false;
+    struct stat file;
+    if (stat(path,&file)==0 && !S_ISREG(file.st_mode)) return false;
+    int fd=open(path,O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC,0600);
+    if (fd<0) perror("hemlin: audit open");
+    if (fd<0) return false;
+    time_t now=time(NULL);
+    struct tm stamp;
+    char clock[40];
+    if (!gmtime_r(&now,&stamp)) { close(fd); return false; }
+    int written=snprintf(clock,sizeof clock,"%04d-%02d-%02dT%02d:%02d:%02dZ",
+        stamp.tm_year+1900,stamp.tm_mon+1,stamp.tm_mday,
+        stamp.tm_hour,stamp.tm_min,stamp.tm_sec);
+    if (written<=0 || (size_t)written>=sizeof clock) { close(fd); return false; }
+    char line[640];
+    int n=snprintf(line,sizeof line,"{\"time\":\"%s\",\"action\":\"%s\",\"target\":\"%s\",\"result\":%u}\n",
+                   clock,q->op,q->target,status);
+    bool ok=n>0 && (size_t)n<sizeof line && send_bytes(fd,line,(size_t)n);
+    if (ok && fsync(fd)!=0) { perror("hemlin: audit fsync"); ok=false; }
+    if (close(fd)!=0) ok=false;
+    return ok;
+}
+
 static void broker_loop(int fd) {
     NasRequest q;
     broker_worker=true;
     while (read_exact(fd,&q,sizeof q)) {
         unsigned char status=1;
-        if (broker_policy(&q)) {
+        NasReply reply={2,0};
+        bool allowed=broker_policy(&q);
+        if (allowed) {
             Resp response;
             resp_init(&response,-1);
             int before=JOB_NEXT;
             nas_execute(&response,q.op,q.target,q.value);
-            status=response.status==200 && JOB_NEXT==before+1 &&
-                !strcmp(JOBS[(before-1)%MAX_JOBS].state,"done") ? 0 : 2;
+            bool done=response.status==200 && JOB_NEXT==before+1 &&
+                !strcmp(JOBS[(before-1)%MAX_JOBS].state,"done");
+            status=done ? 0 : 2;
+            reply.status=status;
+            reply.length=(uint32_t)response.body.len;
+            if (!broker_audit(&q,status) || !send_bytes(fd,(char *)&reply,sizeof reply) ||
+                (reply.length && !send_bytes(fd,response.body.buf,reply.length))) break;
             resp_free(&response);
             fprintf(stderr,"hemlin management action %.23s result %u\n",q.op,status);
+        } else if (!broker_audit(&q,status)) {
+            perror("hemlin: management audit");
+            break;
+        } else {
+            reply.status=status;
+            if (!send_bytes(fd,(char *)&reply,sizeof reply)) break;
         }
         memset(&q,0,sizeof q);
-        if (!send_bytes(fd,(char *)&status,1)) break;
     }
     close(fd);
 }
@@ -2724,16 +2772,22 @@ static void nas_action(Resp *r, const char *req, const char *body) {
         strcpy(q.op,op);
         strcpy(q.target,target);
         strcpy(q.value,value);
-        unsigned char status;
-        if (!send_bytes(broker_fd,(char *)&q,sizeof q) || !read_exact(broker_fd,&status,1)) {
+        NasReply reply;
+        memset(&reply,0,sizeof reply);
+        if (!send_bytes(broker_fd,(char *)&q,sizeof q) || !read_exact(broker_fd,&reply,sizeof reply) ||
+            reply.length>OUT_BUF) {
             close(broker_fd);
             broker_fd=-2;
             nas_error(r,503,"Worker disconnected. Inspect host state before retrying.");
-        } else if (status==1) {
+        } else if (reply.status==1) {
             nas_error(r,403,"Operation outside host policy");
         } else {
+            char *output=reply.length ? malloc(reply.length+1) : NULL;
+            bool complete=reply.length==0 || read_exact(broker_fd,output,reply.length);
+
+            if (complete && output) output[reply.length]=0;
             Job *job=job_start(op);
-            job_finish(job,NULL,status==0);
+            job_finish(job,complete ? output : NULL,reply.status==0);
             job_reply(r,job);
         }
     }
