@@ -3,6 +3,23 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 morning (08:2x–09:4x) — dispatch, usage cap, take-over.**
+The 08:03 window dispatched all four fronts (A4 continuation, A1
+close-out, A2, A3); the usage cap swept them within minutes (resume
+13:03). Take-over checkpoints landed and were verified green (portal
+14/14 · 105 assertions, host suite, native offline): vm `d421b5d`
+(HemVM Blood workspace bootstrap + host-script retirement) and hemlin
+`0af7ae5` (A1 tooling sweep), `caacc6b` (A4 bootstrap fragments +
+device policy), `e53401a` (A3 dashboard panels + regenerated assets).
+**A5 lane landed:** the `minimal-base` producer stage + the workflow
+production leg (`e48c517`) — the guest builds and QEMU-proves the ISO,
+the published image is exactly 16 MiB (sha256 `f916537b…`, manifest
+verified) and the `minimal-vm` consumer PASSes
+(`docs/assets/a5-minimal-lane-20261229.log`); item 4 verified
+host-side (`fd885ca` — thorn Go tests + blood-reconcile green, import
+proven by A2/A4.1); item 3's live-gui build runs, mac-proof evidence
+follows. The live host portal serve stays up on :8199 (`b602408`).
+
 **2026-12-29 A4.1 DONE — [ARM64 engine delivery](thorn-delivery.md#a4-engine-delivery).**
 Four Docker 29.10.1 daemon pings passed across two signed selections,
 seedless reboot and rollback on a disposable guest. The k3s check was
