@@ -88,7 +88,18 @@ config/deps at setup ("somehow? when?" — A0's guide answers: setup time,
 online, lockfile-pinned; nix-like but ours). Scale: **embedded SBC ↔
 minimal base VM ↔ NAS** — one base, per-device layers. Built with the
 Blood tooling from A1. *(Covers user priority #2: the GUI hemvm live ISO —
-item 29.)*
+item 29.)* **Prep (07:2x take-over recon): the ISO builder already
+exists.** `os/x86_64/` carries the full recipe set — `mkiso.sh`,
+`isoboot.sh`, `mkisolive.sh`, `liveboot.sh`, `liveproof.sh`,
+`build-installer.sh`, `build-live.sh` — plus the GUI live assets
+(`gui-shell`, `hemlin-gui`, `weston.ini`, `live-gui.fragment`,
+`live-overlay`) that item 29 needs, and the tools verbs
+`x86_64 iso|live|live-gui` + `mac-proof <idecd|usbstick>` are wired to
+them (ci.blood already gates the live-guest stage on "run x86_64 iso").
+So A5's real scope: (1) the CI lane producing the minimal base image,
+(2) running live-gui end-to-end + a mac-proof idecd/usbstick pass as the
+item-29 evidence, (3) per-target setup pulls against the pinned
+lockfiles — no new ISO machinery to write.
 
 ## Phase 3 — spare usage
 
