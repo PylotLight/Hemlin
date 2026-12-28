@@ -1,0 +1,164 @@
+// Package thorn is the static-output boundary of the Hemlin system store.
+// It never resolves a recipe, unpacks an archive or runs a package.
+package thorn
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"debug/elf"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"regexp"
+	"strings"
+)
+
+const (
+	MaxLock  = 4 << 20
+	MaxBytes = 8 << 30
+)
+
+type Lock struct {
+	Schema                                                   int
+	Platform, Base, Registry, Project, ThornLock, CacheIndex string
+	Packages                                                 []Package
+}
+
+type Package struct {
+	Name, Version, Record string
+	Requires              []string // exact records in topological order
+	Files                 []File
+}
+
+type File struct {
+	Path, SHA256 string
+	Size         int64
+	Mode         fs.FileMode
+}
+
+var (
+	digest  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	commit  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	name    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$`)
+	version = regexp.MustCompile(`^v?[0-9][0-9a-zA-Z.+_-]{0,127}$`)
+)
+
+func SHA(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+// Round-tripping rejects duplicate/unknown/missing fields, even nested ones.
+func decode(data []byte, v any) error {
+	if err := json.Unmarshal(data, v); err != nil {
+		return err
+	}
+	canonical, err := json.Marshal(v)
+	if err != nil || !bytes.Equal(data, canonical) {
+		return errors.New("noncanonical record")
+	}
+	return nil
+}
+
+func (l Lock) Validate() error {
+	if l.Schema != 1 || l.Platform != "linux-arm64" || !commit.MatchString(l.Registry) || len(l.Packages) == 0 {
+		return errors.New("unsupported system package set")
+	}
+	for _, d := range []string{l.Base, l.Project, l.ThornLock, l.CacheIndex} {
+		if !digest.MatchString(d) {
+			return errors.New("missing or invalid pin")
+		}
+	}
+	var total int64
+	seen, records := map[string]bool{}, map[string]bool{}
+	for _, p := range l.Packages {
+		if !name.MatchString(p.Name) || seen[p.Name] || !version.MatchString(p.Version) ||
+			!digest.MatchString(p.Record) || records[p.Record] || len(p.Files) == 0 || p.Requires == nil {
+			return fmt.Errorf("invalid package %q", p.Name)
+		}
+		deps := map[string]bool{}
+		for _, r := range p.Requires {
+			if !records[r] || deps[r] {
+				return fmt.Errorf("missing or repeated dependency: %s", r)
+			}
+			deps[r] = true
+		}
+		seen[p.Name], records[p.Record] = true, true
+		paths := map[string]bool{}
+		for _, f := range p.Files {
+			if !fs.ValidPath(f.Path) || f.Path == "." || strings.ContainsAny(f.Path, "\\\x00\r\n") ||
+				paths[f.Path] || !digest.MatchString(f.SHA256) || f.Size < 0 || f.Size > MaxBytes-total ||
+				(f.Mode != 0444 && f.Mode != 0555) {
+				return fmt.Errorf("invalid file: %q", f.Path)
+			}
+			paths[f.Path] = true
+			total += f.Size
+		}
+	}
+	return nil
+}
+
+type Trust struct {
+	Base string
+	Key  ed25519.PublicKey
+}
+
+func (t Trust) authenticate(id string, data, sig []byte) (Lock, error) {
+	var l Lock
+	if len(data) > MaxLock || SHA(data) != id || len(t.Key) != ed25519.PublicKeySize || !ed25519.Verify(t.Key, data, sig) {
+		return l, errors.New("untrusted deployment.lock")
+	}
+	if err := decode(data, &l); err != nil {
+		return l, err
+	}
+	if l.Base != t.Base {
+		return l, errors.New("wrong base manifest")
+	}
+	return l, l.Validate()
+}
+
+// No loader overlays: accept only static AArch64 executables. Data assets
+// (including kernel images) are non-executable here, never boot-authorized.
+func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
+	var result File
+	st, err := file.Stat()
+	if err != nil {
+		return result, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > MaxBytes {
+		return result, errors.New("expected bounded regular file")
+	}
+	if mode == 0555 {
+		bin, err := elf.NewFile(file)
+		if err != nil {
+			return result, err
+		}
+		defer bin.Close()
+		if bin.Machine != elf.EM_AARCH64 || bin.Class != elf.ELFCLASS64 || bin.Data != elf.ELFDATA2LSB || bin.Type != elf.ET_EXEC {
+			return result, errors.New("expected ARM64 ELF executable")
+		}
+		load := false
+		for _, ph := range bin.Progs {
+			if ph.Type == elf.PT_INTERP || ph.Type == elf.PT_DYNAMIC {
+				return result, errors.New("dynamic executable not supported")
+			}
+			if ph.Type == elf.PT_LOAD && ph.Flags&elf.PF_X != 0 {
+				load = true
+			}
+		}
+		if !load {
+			return result, errors.New("no executable segment")
+		}
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, h), io.LimitReader(file, st.Size()+1))
+	if err != nil {
+		return result, err
+	}
+	if n != st.Size() {
+		return result, errors.New("file changed during copy")
+	}
+	return File{Mode: mode, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}

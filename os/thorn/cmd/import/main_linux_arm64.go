@@ -1,0 +1,169 @@
+// The virt bootstrap installs only this command. No private key, network,
+// shell, recipe engine, filesystem initialization or arbitrary destination.
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"hemlin/thorn"
+)
+
+const (
+	root = "/run/state/lib/thorn/system"
+	seed = "/run/seed"
+)
+
+func checkMount(importing bool) error {
+	b, err := os.ReadFile("/proc/self/mounts")
+	if err != nil {
+		return err
+	}
+	stateOK, seedOK := false, !importing
+	for line := range strings.SplitSeq(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		opts := strings.Split(f[3], ",")
+		if !slices.Contains(opts, "nodev") || !slices.Contains(opts, "nosuid") {
+			continue
+		}
+		if f[1] == seed && slices.Contains(opts, "ro") && slices.Contains(opts, "noexec") {
+			seedOK = true
+		}
+		if f[0] == "/dev/vdb" && f[1] == "/run/state" && f[2] == "ext4" && slices.Contains(opts, "rw") &&
+			!slices.Contains(opts, "noload") && !slices.Contains(opts, "norecovery") && !slices.Contains(opts, "noexec") {
+			stateOK = true
+		}
+	}
+	if !stateOK || !seedOK {
+		return errors.New("expected selected ext4 state and read-only seed for stage")
+	}
+	dev, err := os.Open("/dev/vdb")
+	if err != nil {
+		return err
+	}
+	defer dev.Close()
+	var sb [96]byte
+	if _, err = dev.ReadAt(sb[:], 1024); err != nil {
+		return err
+	}
+	if sb[56] != 0x53 || sb[57] != 0xef || sb[92]&4 == 0 {
+		return errors.New("journalled ext4 required")
+	}
+	return nil
+}
+
+func prepare() error {
+	var device uint64
+	for _, path := range []string{"/run/state", "/run/state/lib", "/run/state/lib/thorn", root, root + "/generations"} {
+		if path != "/run/state" {
+			err := os.Mkdir(path, 0755)
+			if err != nil && !os.IsExist(err) {
+				return err
+			}
+			if err == nil {
+				parent, err := os.Open(filepath.Dir(path))
+				if err != nil {
+					return err
+				}
+				if err = errors.Join(parent.Sync(), parent.Close()); err != nil {
+					return err
+				}
+			}
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		st := info.Sys().(*syscall.Stat_t)
+		if path == "/run/state" {
+			device = st.Dev
+		}
+		if !info.IsDir() || st.Uid != 0 || st.Dev != device || info.Mode()&0022 != 0 {
+			return fmt.Errorf("unsafe store directory %s", path)
+		}
+	}
+	// Exercise RENAME_EXCHANGE on the real mount, using private scratch names.
+	scratch, err := os.MkdirTemp(root, ".exchange-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	for _, name := range []string{"a", "b"} {
+		if err = os.Mkdir(filepath.Join(scratch, name), 0700); err != nil {
+			return err
+		}
+	}
+	dir, err := os.Open(scratch)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	a, b := [2]byte{'a'}, [2]byte{'b'}
+	_, _, errno := syscall.Syscall6(syscall.SYS_RENAMEAT2, dir.Fd(), uintptr(unsafe.Pointer(&a[0])), dir.Fd(), uintptr(unsafe.Pointer(&b[0])), 2, 0)
+	if errno != 0 {
+		return fmt.Errorf("profile exchange: %w", errno)
+	}
+	return nil
+}
+
+func run(verb, id string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("system installer requires root")
+	}
+	if err := checkMount(verb == "stage"); err != nil {
+		return err
+	}
+	if err := prepare(); err != nil {
+		return err
+	}
+	der, err := os.ReadFile("/usr/share/hemlin/release.der")
+	if err != nil {
+		return err
+	}
+	pub, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return err
+	}
+	key, ok := pub.(ed25519.PublicKey)
+	if !ok {
+		return errors.New("expected Ed25519 key")
+	}
+	base, err := os.ReadFile("/usr/share/hemlin/MANIFEST")
+	if err != nil {
+		return err
+	}
+	store := thorn.Store{Root: root, Trust: thorn.Trust{Key: key, Base: thorn.SHA(base)}}
+	state, err := store.Apply(verb, id, seed)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(state)
+}
+
+func main() {
+	syscall.Umask(0022)
+	a := os.Args[1:]
+	if len(a) == 1 && a[0] == "status" {
+		a = append(a, "")
+	}
+	if len(a) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: thorn-import status | stage|verify|confirm|abort|rollback ID")
+		os.Exit(2)
+	}
+	if err := run(a[0], a[1]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
