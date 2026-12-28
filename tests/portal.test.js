@@ -95,10 +95,12 @@ async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const reports={
     session,
     "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
-      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true},pool:"tank",connection:"lan"},
+      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true},pool:"tank",connection:"lan",
+      recovery:"tank/photos",browse:true},
     "nas/pools":{output:"tank\t100\t20\t80\tONLINE\n"},
     "nas/datasets":{output:"tank/photos\t42\t58\t/photos\n"},
-    "nas/snapshots":{output:"tank/photos@before\t10\t1\n"},
+    "nas/snapshots":{output:"tank/photos@before\t10\t1\t18446744073709551612\t0\t-\n"},
+    "nas/retention":{output:"tank/photos\t7\tno\n"},
     "nas/scrubs":{output:"scrub in progress"},
     "nas/storage":{output:JSON.stringify({blockdevices:[{name:"sda",size:1024,fstype:"ext4"}]})},
     "nas/network":{output:'[{"ifname":"eth0","addr_info":[]}]'},
@@ -154,6 +156,21 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(overview.root.text()).toContain("37%");
   expect(overview.root.text()).toContain("93% full");
   expect(overview.root.text()).toContain("57 °C");
+});
+
+test("ZFS recovery confirms the full snapshot and preserves 64-bit GUIDs",async()=>{
+  const {root,body,actions}=await nasPanel("manage","#ZFS");
+  expect(root.text()).toContain("Rotate snapshots");
+  expect(root.text()).toContain("Browse snapshot");
+  const form=root.all().find(x=>x.tag==="form" && x.text().includes("Roll back dataset"));
+  form.onsubmit({preventDefault(){}});
+  const review=body.all().find(x=>x.tag==="form");
+  await review.onsubmit({preventDefault(){}});
+  expect(actions).toHaveLength(0);
+  const check=review.all().find(x=>x.type==="text");
+  check.value="tank/photos@before";check.oninput();
+  await review.onsubmit({preventDefault(){}});
+  expect(JSON.parse(actions[0].body)).toEqual({action:"rollback",target:"tank/photos@before",value:"18446744073709551612"});
 });
 
 test("recursive ACL edits preserve the reviewed principal and permissions",async()=>{

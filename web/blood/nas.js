@@ -167,6 +167,12 @@ function action(panel, label, op, target, value, explanation) {
     const details = op === "password" ? "" : argument ? " · "+argument :
       op === "permission" ? " · Any authenticated user" : "";
     dialog.append(el("h3",label),note(name + details),note(explanation));
+    if (op==="rollback") {
+      const check=field("Type the full snapshot name to confirm",name);
+      confirm.disabled=true;
+      check.input.oninput=()=>{confirm.disabled=check.input.value!==name;};
+      review.append(check.wrap);
+    }
     if (!session.required) review.append(token.wrap);
     review.append(button("Cancel",()=>dialog.close()),confirm);
     dialog.append(review);
@@ -175,6 +181,7 @@ function action(panel, label, op, target, value, explanation) {
     dialog.showModal();
     review.onsubmit = async e => {
       e.preventDefault();
+      if (confirm.disabled) return;
       const headers = {"Content-Type":"application/json"};
       if (!session.required) headers.Authorization="Bearer "+token.input.value;
       const body = JSON.stringify({action:op,target:name,value:argument});
@@ -239,6 +246,38 @@ function storage() {
   if (caps.tools.smartctl) load(h,async()=>table(["Disk","Model","Size","SMART","Temperature"],await smart()));
   else h.append(note("smartctl unavailable. No disk health readings."));
 }
+function browseSnapshots(panel,snaps) {
+  if (!caps.browse || !caps.admin || !window.isSecureContext) return;
+  const choice=field("Recovery snapshot",snaps);
+  const path=field("Directory","Snapshot root"),output=el("div");
+  path.input.required=false;
+  const token=field("Administrator token","Host token","password");
+  const form=el("form",null,"rowform");
+  form.append(choice.wrap,path.wrap);
+  if (!session.required) form.append(token.wrap);
+  form.append(el("button","Browse snapshot","pill primary"));
+  panel.append(form,output);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const parts=path.input.value?path.input.value.split("/"):[];
+    if (parts.some(x=>!/^[a-z0-9][a-z0-9_.-]{0,79}$/i.test(x))) {
+      output.replaceChildren(note("Use simple relative directory names."));return;
+    }
+    const headers=session.required?{}:{Authorization:"Bearer "+token.input.value};
+    token.input.value="";
+    const snap=choice.input.value.split("@")[1];
+    output.replaceChildren(note("Reading snapshot…"));
+    try {
+      const data=await api("nas/browse/"+[snap,...parts].map(encodeURIComponent).join("/"),
+        {headers,mode:"same-origin",redirect:"error"});
+      output.replaceChildren(table(["Entry","Size"],data.entries.map(x=>[x.name,x.directory?"Directory":bytes(x.size)])));
+      if (data.partial) output.append(note("Partial listing · up to 256 entries."));
+      const go=next=>{path.input.value=next.join("/");if (session.required) form.requestSubmit();};
+      if (parts.length) output.append(button("Up",()=>go(parts.slice(0,-1))));
+      for (const x of data.entries) if (x.directory) output.append(button(x.name+"/",()=>go([...parts,x.name])));
+    } catch (err) {output.replaceChildren(note(err.message));}
+  };
+}
 function zfs() {
   const p=card("ZFS pools");
   if (!caps.tools.zpool) {p.append(note("ZFS pool tools are unavailable.")); return;}
@@ -252,6 +291,18 @@ function zfs() {
   if (caps.pool) action(p,"Start scrub","scrub",caps.pool,"","Verify pool checksums. This can increase disk load.");
   if (!caps.tools.zfs) return;
   const d=card("Datasets and snapshots");
+  if (caps.recovery) {
+    const recovery=card("Recovery · "+caps.recovery);
+    load(recovery,async()=>{
+      const row=lines(await report("retention")).find(x=>x[0]===caps.recovery);
+      if (!row) return note("Recovery dataset unavailable.");
+      action(recovery,"Save retention policy","retention",caps.recovery,field("Keep newest","2–365","number"),
+        "Save the number of managed snapshots to retain. Run rotation separately.");
+      if (/^\d+$/.test(row[1])) action(recovery,"Rotate snapshots","rotate",caps.recovery,row[1],
+        "Take a managed snapshot, then permanently delete older Hemlin snapshots beyond the saved count. Held snapshots can block rotation.");
+      return note("Mounted: "+row[2]+" · Keep: "+row[1]+" · Manual rotation");
+    });
+  }
   load(d,async()=>{
     const rows=lines(await report("datasets"));
     const allowed=rows.map(r=>r[0]).filter(n=>caps.pool && (n===caps.pool || n.startsWith(caps.pool+"/")));
@@ -272,8 +323,21 @@ function zfs() {
       action(d,"Clone snapshot","clone",field("Source",snaps),field("New dataset","recovery"),"Create an unmounted recovery clone under the pool root.");
       action(d,"Protect snapshot","hold",field("Snapshot",snaps),"","Prevent removal using the hemlin-retain hold.");
       action(d,"Release hold","release",field("Snapshot",snaps),"","Remove the Hemlin retention hold without deleting the snapshot.");
+      const candidates=rows.filter(([name,,,guid])=>name.startsWith(caps.recovery+"@") && /^\d+$/.test(guid));
+      if (caps.recovery && candidates.length) {
+        const source=field("Snapshot to restore",candidates.map(r=>r[0]));
+        browseSnapshots(d,candidates.map(r=>r[0]));
+        action(d,"Roll back dataset","rollback",source,{fields:[],encode:()=>candidates.find(r=>r[0]===source.input.value)[3]},
+          "Permanently discard changes since this snapshot. Requires an unmounted dataset and its latest snapshot. Clone first to recover files without replacing current data.");
+      }
     }
-    return table(["Snapshot","Used","Created"],rows.map(([n,u,t])=>[n,bytes(u),new Date(t*1000).toLocaleString()]));
+    const view=el("div"),filter=field("Find snapshots","Dataset or snapshot"),results=el("div");
+    filter.input.required=false;
+    filter.input.oninput=()=>results.replaceChildren(table(["Snapshot","Used","Created","Holds","Clones"],
+      rows.filter(([n])=>n.includes(filter.input.value||"")).map(([n,u,t,,h,c])=>[n,bytes(u),new Date(t*1000).toLocaleString(),h,c])));
+    filter.input.oninput();
+    view.append(filter.wrap,results);
+    return view;
   });
 }
 function network() {

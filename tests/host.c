@@ -205,7 +205,8 @@ static void admin_fixture(const char *dir, const char *self) {
     setenv("HEMLIN_VOLUME_UUID","abcd-1234",1);
     setenv("HEMLIN_CONNECTION_UUID","profile1",1);
     /* No host privileges: the same IPC protocol drives private PATH fixtures. */
-    setenv("HEMLIN_BROKER_ACTIONS","scrub,snapshot,comment,lock,unlock,join,leave,group,password,permission,replicate,quota,checkfs,pool-import,pool-export,clone,hold,release,automount",1);
+    setenv("HEMLIN_BROKER_ACTIONS","scrub,snapshot,comment,lock,unlock,join,leave,group,password,permission,replicate,quota,checkfs,pool-import,pool-export,clone,hold,release,automount,rollback,retention,rotate",1);
+    setenv("HEMLIN_RECOVERY_DATASET","tank/photos",1);
     setenv("HEMLIN_BROKER_USERS","alice:1001",1);
     setenv("HEMLIN_BROKER_GROUPS","nas_family,nas_team",1);
     snprintf(path,sizeof path,"%s/broker-audit.jsonl",dir);
@@ -266,6 +267,17 @@ static void admin_fixture(const char *dir, const char *self) {
     check(ACTION("hold","tank/photos@before",""),"200 OK","done");
     check(ACTION("release","tank/photos@before",""),"200 OK","done");
     check(ACTION("clone","tank/photos@before","--help"),"200 OK","\"state\":\"error\"");
+    check(ACTION("rollback","tank/other@before","123"),"200 OK","\"state\":\"error\"");
+    check(ACTION("rollback","tank/photos@before","456"),"200 OK","\"state\":\"error\"");
+    check(ACTION("rollback","tank/photos@before","123"),"200 OK","done");
+    assert(count_in_log("zfs rollback ")==1 && strstr(read_log(),"zfs rollback tank/photos@before\n"));
+    check(ACTION("retention","tank/photos","1"),"200 OK","\"state\":\"error\"");
+    check(ACTION("retention","tank/photos","2"),"200 OK","done");
+    assert(strstr(read_log(),"zfs set hemlin:keep=2 tank/photos\n"));
+    check(ACTION("rotate","tank/photos","7"),"200 OK","\"state\":\"error\"");
+    check(ACTION("rotate","tank/photos","2"),"200 OK","done");
+    assert(count_in_log("zfs destroy ")==1 && strstr(read_log(),"zfs destroy tank/photos@hemlin-1\n"));
+    unsetenv("HEMLIN_RECOVERY_DATASET");
     close(broker_fd);
     assert(waitpid(broker_pid,&worker_status,0)==broker_pid && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
     setenv("FAIL_TOOL","usermod",1);
@@ -357,6 +369,21 @@ int main(int argc, char **argv) {
         }
         if (!strcmp(tool,"smartctl")) puts("{\"smart_status\":{\"passed\":true},\"temperature\":{\"current\":36}}");
         if (!strcmp(tool,"zpool") && !strcmp(argv[1],"list")) puts("tank\t100\t30\t70\tONLINE");
+        if (!strcmp(tool,"zfs") && !strcmp(argv[1],"get")) {
+            const char *property=argv[argc-2];
+            if (!strcmp(property,"guid")) puts("123");
+            if (!strcmp(property,"mounted")) puts("no");
+            if (!strcmp(property,"hemlin:keep")) puts("2");
+            if (!strcmp(property,"hemlin:managed")) puts("yes");
+        }
+        if (!strcmp(tool,"zfs") && !strcmp(argv[1],"list") && argc>10) {
+            char *snap=strstr(read_log(),"zfs snapshot -o hemlin:managed=yes ");
+            assert(snap);
+            snap+=strlen("zfs snapshot -o hemlin:managed=yes ");
+            snap[strcspn(snap,"\n")]=0;
+            printf("%s\tyes\ntank/photos@hemlin-2\tyes\ntank/photos@hemlin-1\tyes\n",snap);
+            puts("tank/photos/child@hemlin-1\tyes\ntank/photos@hemlin-0\t-\ntank/photos@manual\tyes");
+        }
         if (!strcmp(tool,"smbpasswd") && strcmp(argv[1],"-d") && strcmp(argv[1],"-e")) {
             char input[100];
             for (int i=0;i<2;i++) assert(fgets(input,sizeof input,stdin) && !strcmp(input,"fixture-password\n"));

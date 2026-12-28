@@ -2668,6 +2668,9 @@ static void nas_capabilities(Resp *r) {
     jb_str(&r->body,broker_fd>=0 ? hemlin_env("HEMLIN_BROKER_ACTIONS","") : "");
     jb_add(&r->body, ",\"pool\":");
     jb_str(&r->body, hemlin_env("HEMLIN_ZFS_POOL",""));
+    jb_add(&r->body,",\"recovery\":");
+    jb_str(&r->body,hemlin_env("HEMLIN_RECOVERY_DATASET",""));
+    jb_add(&r->body,",\"browse\":%s",*hemlin_env("HEMLIN_RECOVERY_MOUNT","")?"true":"false");
     jb_add(&r->body, ",\"volume\":");
     jb_str(&r->body, hemlin_env("HEMLIN_VOLUME_UUID",""));
     jb_add(&r->body, ",\"connection\":");
@@ -2742,6 +2745,62 @@ static char *acl_tool(int fd,const char *mode,char *entry) {
     return out;
 }
 
+static bool nas_dataset(const char *,const char *);
+static bool recovery_dataset(const char *name) {
+    const char *pool=hemlin_env("HEMLIN_ZFS_POOL","");
+    return nas_dataset(name,pool) && strcmp(name,pool) &&
+        !strcmp(name,hemlin_env("HEMLIN_RECOVERY_DATASET",""));
+}
+
+/* Directory metadata only. The configured ZFS mount supplies .zfs, never
+ * a client path. The snapshot itself is a mount boundary; descendants
+ * must stay inside it. */
+static void browse_snapshot(Resp *r,char *path) {
+    const char *mount=hemlin_env("HEMLIN_RECOVERY_MOUNT","");
+    const char *dataset=hemlin_env("HEMLIN_RECOVERY_DATASET","");
+    char *name=strsep(&path,"/");
+    if (!safe_id(name) || !recovery_dataset(dataset) || *mount!='/' ||
+        !mount_matches(mount,dataset)) { nas_error(r,409,"Recovery mount unavailable"); return; }
+    int flags=O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC;
+    int fd=open(mount,flags);
+    const char *components[]={".zfs","snapshot",name};
+    for (int i=0;fd>=0 && i<3;i++) {
+        int next=openat(fd,components[i],flags);
+        close(fd);
+        fd=next;
+    }
+    while (fd>=0 && path) {
+        char *part=strsep(&path,"/");
+        int next=safe_id(part) ? open_child(fd,part,true) : -1;
+        close(fd);
+        fd=next;
+    }
+    DIR *dir=fd>=0 ? fdopendir(fd) : NULL;
+    if (!dir) {
+        if (fd>=0) close(fd);
+        nas_error(r,404,"Snapshot directory unavailable");
+        return;
+    }
+    jb_add(&r->body,"{\"entries\":[");
+    int count=0;
+    bool more=false;
+    for (;;) {
+        errno=0;
+        struct dirent *ent=readdir(dir);
+        if (!ent) { more=errno!=0; break; }
+        const char *item=ent->d_name;
+        if (!strcmp(item,".") || !strcmp(item,"..")) continue;
+        struct stat st;
+        if (count>=256 || fstatat(fd,item,&st,AT_SYMLINK_NOFOLLOW)) { more=true; break; }
+        jb_add(&r->body,"%s{\"name\":",count++?",":"");
+        jb_str(&r->body,item);
+        jb_add(&r->body,",\"directory\":%s,\"size\":%lld}",S_ISDIR(st.st_mode) && safe_id(item) ?
+               "true":"false",(long long)st.st_size);
+    }
+    closedir(dir);
+    jb_add(&r->body,"],\"partial\":%s}",more?"true":"false");
+}
+
 static void nas_report(Resp *r, const char *report) {
     static const struct { const char *key; char *argv[10]; } reports[] = {
         {"storage", {"lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,RO,WWN,SERIAL,MODEL,PARTUUID,TRAN"}},
@@ -2757,7 +2816,8 @@ static void nas_report(Resp *r, const char *report) {
         {"filesystems", {"findmnt","-J","--list","-o","TARGET,SOURCE,FSTYPE,SIZE,AVAIL,USE%","--real"}},
         {"pools", {"zpool","list","-H","-p","-o","name,size,alloc,free,health"}},
         {"datasets", {"zfs","list","-H","-p","-o","name,used,avail,mountpoint"}},
-        {"snapshots", {"zfs","list","-H","-p","-t","snapshot","-o","name,used,creation"}},
+        {"snapshots", {"zfs","list","-H","-p","-t","snapshot","-o","name,used,creation,guid,userrefs,clones"}},
+        {"retention", {"zfs","list","-H","-o","name,hemlin:keep,mounted"}},
         {"scrubs", {"zpool","status"}},
         {"network", {"ip","-j","address","show"}},
         {"routes", {"ip","-j","route","show"}},
@@ -2892,6 +2952,67 @@ static bool approved_mount(const char *unit) {
 }
 
 static bool policy_has(const char *,const char *);
+
+static bool decimal_id(const char *s) {
+    return *s && strlen(s)<=20 && strspn(s,"0123456789")==strlen(s);
+}
+
+static bool zfs_property(char *dataset,char *property,const char *expected) {
+    char *args[]={"zfs","get","-Hp","-o","value",property,dataset,NULL};
+    int code=-1;
+    char *raw=capture_with_timeout(args,&code,8);
+    bool ok=raw && !code && !strcmp(trim(raw),expected);
+    free(raw);
+    return ok;
+}
+
+static bool keep_count(const char *n) {
+    return decimal_id(n) && strlen(n)<=3 && *n!='0' && atoi(n)>=2 && atoi(n)<=365;
+}
+
+/* One explicitly requested rotation. Only remove older exact-dataset
+ * snapshots in our reserved namespace bearing a local management tag.
+ * No deferred deletion, recursion, forced unmount or hold release. */
+static bool rotate_snapshots(char *dataset,char *keep) {
+    if (!zfs_property(dataset,"hemlin:keep",keep)) return false;
+    char prefix[192],created[224];
+    snprintf(prefix,sizeof prefix,"%s@hemlin-",dataset);
+    snprintf(created,sizeof created,"%s%lld",prefix,(long long)time(NULL));
+    char *create[]={"zfs","snapshot","-o","hemlin:managed=yes",created,NULL};
+    int code=-1;
+    char *out=capture_with_timeout(create,&code,12);
+    bool ok=out && !code;
+    free(out);
+    if (!ok) return false;
+    char *list[]={"zfs","list","-H","-t","snapshot","-d","1","-S","createtxg",
+                  "-o","name,hemlin:managed",dataset,NULL};
+    out=capture_with_timeout(list,&code,12);
+    if (!out || code) { free(out); return false; }
+    char *cursor=out,*line;
+    int seen=0,limit=atoi(keep);
+    while ((line=strsep(&cursor,"\n"))) {
+        if (strncmp(line,prefix,strlen(prefix))) continue;
+        char *tag=strchr(line,'\t');
+        if (!tag || strcmp(tag+1,"yes")) continue;
+        *tag=0;
+        if (!decimal_id(line+strlen(prefix))) continue;
+        if (!seen && strcmp(line,created)) { ok=false; break; }
+        if (++seen<=limit) continue;
+        if (seen>limit+32) { ok=false; break; }
+        char *verify[]={"zfs","get","-H","-s","local","-o","value","hemlin:managed",line,NULL};
+        char *raw=capture_with_timeout(verify,&code,8);
+        ok=raw && !code && !strcmp(trim(raw),"yes");
+        free(raw);
+        if (!ok) break;
+        char *destroy[]={"zfs","destroy",line,NULL};
+        raw=capture_with_timeout(destroy,&code,12);
+        ok=raw && !code;
+        free(raw);
+        if (!ok) break;
+    }
+    free(out);
+    return ok && seen>0;
+}
 static bool folder_op(const char *op) {
     return !strcmp(op,"owner") || !strcmp(op,"owner-tree") ||
         !strcmp(op,"acl") || !strcmp(op,"acl-tree");
@@ -3010,6 +3131,22 @@ static void nas_execute(Resp *r, const char *op, char *target, char *value) {
         args[4]="readonly=on"; args[5]="-o"; args[6]="cachefile=none"; args[7]=target;
     } else if (!strcmp(op,"pool-export") && safe_id(target) && !strcmp(target,pool)) {
         args[0]="zpool"; args[1]="export"; args[2]=target;
+    } else if (!strcmp(op,"rollback") && zfs_snapshot_id(target,pool) && decimal_id(value)) {
+        char dataset[192];
+        snprintf(dataset,sizeof dataset,"%.*s",(int)strcspn(target,"@"),target);
+        if (!recovery_dataset(dataset) || !zfs_property(dataset,"mounted","no") ||
+            !zfs_property(target,"guid",value)) goto invalid;
+        args[0]="zfs"; args[1]="rollback"; args[2]=target;
+    } else if (!strcmp(op,"retention") && recovery_dataset(target) && keep_count(value)) {
+        snprintf(path,sizeof path,"hemlin:keep=%s",value);
+        args[0]="zfs"; args[1]="set"; args[2]=path; args[3]=target;
+    } else if (!strcmp(op,"rotate") && recovery_dataset(target) && keep_count(value)) {
+        Job *j=begin_job(r,op,target);
+        if (!j) return;
+        bool ok=rotate_snapshots(target,value);
+        job_finish(j,ok ? NULL : strdup("Rotation incomplete. Check snapshots, holds and policy."),ok);
+        job_reply(r,j);
+        return;
     } else if (!strcmp(op,"clone") && zfs_snapshot_id(target,pool) && safe_id(value)) {
         snprintf(path,sizeof path,"%s/%s",pool,value);
         args[0]="zfs"; args[1]="clone"; args[2]="-o"; args[3]="mountpoint=none";
@@ -3109,7 +3246,7 @@ static void nas_execute(Resp *r, const char *op, char *target, char *value) {
     Job *job=begin_job(r,op,target);
     if (!job) goto done;
     int code=-1;
-    char *out=capture_with_timeout(args,&code,12);
+    char *out=capture_with_timeout(args,&code,!strcmp(op,"replicate")?3600:12);
     job_finish(job,out,out && !code);
     job_reply(r,job);
     goto done;
@@ -3441,6 +3578,9 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         else if (*end || id<=0 || id>=JOB_NEXT || JOB_NEXT-id>MAX_JOBS)
             nas_error(&r,404,"Unknown job");
         else job_reply(&r,&JOBS[(id-1)%MAX_JOBS]);
+    } else if (!write && !strncmp(path,"/api/nas/browse/",16)) {
+        if (!administrator(req)) nas_error(&r,403,"NAS administrator authorization required");
+        else browse_snapshot(&r,path+16);
     } else if (!strcmp(method,"GET") && !strncmp(path,"/api/nas/",9)) {
         nas_report(&r,path+9);
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/nas/action")) {
