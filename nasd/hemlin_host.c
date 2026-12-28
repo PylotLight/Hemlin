@@ -33,6 +33,7 @@
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <limits.h>
 #include <sys/file.h>
 #include <netinet/in.h>
@@ -1256,9 +1257,8 @@ static bool portal_tool(const char *name) {
 }
 
 /* Aggregate Linux CPU counters. Exclude guest ticks already included in user. */
-static int cpu_usage(void) {
-    static unsigned long long prev_total, prev_idle;
-    static int last = -1;
+typedef struct { unsigned long long total,idle; int last; } CpuCounters;
+static int cpu_usage(CpuCounters *prev) {
     FILE *f = fopen("/proc/stat", "r");
     if (!f) return -1;
     unsigned long long u,n,s,idle,wait,irq,soft,steal;
@@ -1268,28 +1268,185 @@ static int cpu_usage(void) {
     if (fields != 8) return -1;
     unsigned long long total = u+n+s+idle+wait+irq+soft+steal;
     idle += wait;
-    if (total == prev_total) return last;
-    unsigned long long dt = total - prev_total, di = idle - prev_idle;
-    last = prev_total && total > prev_total && di <= dt ? (int)(100 * (dt-di) / dt) : -1;
-    prev_total = total;
-    prev_idle = idle;
+    if (total == prev->total) return prev->total ? prev->last : -1;
+    unsigned long long dt = total - prev->total, di = idle - prev->idle;
+    int last = prev->total && total > prev->total && di <= dt ? (int)(100 * (dt-di) / dt) : -1;
+    *prev=(CpuCounters){total,idle,last};
     return last;
 }
 
-static void route_system(Resp *r) {
-    long long mem_total = 0, mem_avail = 0;
+static void memory_bytes(long long *total,long long *available) {
     FILE *f = fopen("/proc/meminfo", "r");
     if (f) {
         char l[256];
         while (fgets(l, sizeof(l), f)) {
             long long v;
-            if (sscanf(l, "MemTotal: %lld", &v) == 1) mem_total = v * 1024;
-            else if (sscanf(l, "MemAvailable: %lld", &v) == 1) mem_avail = v * 1024;
+            if (sscanf(l, "MemTotal: %lld", &v) == 1) *total = v * 1024;
+            else if (sscanf(l, "MemAvailable: %lld", &v) == 1) *available = v * 1024;
         }
         fclose(f);
     }
+}
+
+/* History samples are independent of /api/system polling. Only aggregate
+ * rates for identical device sets; hotplug and counter resets leave gaps. */
+typedef struct {
+    char name[64];
+    unsigned long long a,b,ops;
+} Counters;
+typedef struct { Counters row[128]; size_t count; } Devices;
+
+static bool read_counters(FILE *f,bool disk,Devices *devices,const char *block) {
+    char line[1024];
+    while (fgets(line,sizeof line,f)) {
+        Counters c={0};
+        if (disk) {
+            unsigned long long reads,writes;
+            if (sscanf(line,"%*u %*u %63s %llu %*u %llu %*u %llu %*u %llu",
+                       c.name,&reads,&c.a,&writes,&c.b)!=5) return false;
+            char physical[640];
+            snprintf(physical,sizeof physical,"%s/%s/device",block,c.name);
+            if (strchr(c.name,'/') || access(physical,F_OK)) continue;
+            c.ops=reads+writes;
+        } else {
+            if (!strchr(line,':')) continue;
+            if (sscanf(line," %63[^:]: %llu %*s %*s %*s %*s %*s %*s %*s %llu",
+                       c.name,&c.a,&c.b)!=3) return false;
+            if (!strcmp(c.name,"lo")) continue;
+        }
+        if (devices->count>=128) return false;
+        devices->row[devices->count++]=c;
+    }
+    return devices->count && !ferror(f);
+}
+
+static bool rates(const Devices *prev,const Devices *next,long long ms,bool disk,long long *out) {
+    if (ms<=0 || ms>30000 || !next->count || next->count!=prev->count) return false;
+    double a=0,b=0,ops=0;
+    for (size_t i=0;i<next->count;i++) {
+        const Counters *n=&next->row[i],*p=&prev->row[i];
+        if (strcmp(n->name,p->name) || n->a<p->a || n->b<p->b || n->ops<p->ops) return false;
+        a+=n->a-p->a; b+=n->b-p->b; ops+=n->ops-p->ops;
+    }
+    double scale=(disk?512000.:1000.)/ms;
+    if (a*scale>9e15 || b*scale>9e15 || ops*1000./ms>9e15) return false;
+    out[0]=(long long)(a*scale+.5);
+    out[1]=(long long)(b*scale+.5);
+    if (disk) out[2]=(long long)(ops*1000./ms+.5);
+    return true;
+}
+
+static long long sensor_max(const char *pattern,long long limit) {
+    glob_t paths={0};
+    long long max=-1;
+    if (!glob(pattern,GLOB_NOSORT,NULL,&paths)) {
+        for (size_t i=0;i<paths.gl_pathc && i<64;i++) {
+            FILE *f=fopen(paths.gl_pathv[i],"r");
+            if (!f) continue;
+            long long val;
+            if (fscanf(f,"%lld",&val)==1 && val>max && val<=limit) max=val;
+            fclose(f);
+        }
+    }
+    globfree(&paths);
+    return max;
+}
+
+enum { STAMP,CPU,RAM,RX,TX,DISK_READ,DISK_WRITE,IOPS,ARC,TEMP,FAN,METRIC_COUNT };
+static const char *metric_keys[METRIC_COUNT]={"time","cpu","ram","rx","tx","read","write","iops","arc","temp","fan"};
+typedef struct { long long value[METRIC_COUNT]; } Sample;
+static Sample history[360];
+static size_t history_count;
+static bool history_saved;
+static void history_append(Sample s) {
+    size_t drop=0;
+    while (drop<history_count && (history_count-drop>=360 ||
+           history[drop].value[STAMP]<=s.value[STAMP]-3600000)) drop++;
+    history_count-=drop;
+    if (drop) memmove(history,history+drop,history_count*sizeof *history);
+    if (history_count && history[history_count-1].value[STAMP]>=s.value[STAMP]) history_count=0;
+    history[history_count++]=s;
+}
+
+static void history_json(JBuf *out) {
+    jb_add(out,"{\"persistent\":%s,\"samples\":[",history_saved?"true":"false");
+    for (size_t i=0;i<history_count;i++) {
+        jb_add(out,"%s{",i?",":"");
+        for (int k=0;k<METRIC_COUNT;k++) {
+            jb_add(out,"%s\"%s\":",k?",":"",metric_keys[k]);
+            if (history[i].value[k]<0) jb_add(out,"null");
+            else jb_add(out,"%lld",history[i].value[k]);
+        }
+        jb_add(out,"}");
+    }
+    jb_add(out,"]}");
+}
+
+static void history_load(void) {
+    bool missing;
+    JV *j=checkpoint_read("metrics.json",&missing);
+    const JV *rows=jv_get(j,"samples");
+    for (const JV *row=rows && rows->type==JV_ARR ? rows->kid : NULL;row;row=row->next) {
+        Sample s;
+        for (int k=0;k<METRIC_COUNT;k++) {
+            const JV *v=jv_get(row,metric_keys[k]);
+            s.value[k]=v && v->type==JV_NUM && v->num>=0 && v->num<9e15 ? (long long)v->num : -1;
+        }
+        if (s.value[STAMP]>0) history_append(s);
+    }
+    jv_free(j);
+}
+
+static void history_save(void) {
+    if (!durable || !history_count) return;
+    JBuf out={0};
+    history_json(&out);
+    history_saved=checkpoint("metrics.json",&out);
+    free(out.buf);
+}
+
+static void sample_host(void) {
+    static long long last,save_at;
+    static CpuCounters cpu;
+    static Devices prev[2];
+    long long now=now_ms();
+    if (last && now-last<10000) return;
+    Sample sample;
+    long long *v=sample.value,total=0,avail=-1;
+    for (int k=0;k<METRIC_COUNT;k++) v[k]=-1;
+    v[STAMP]=(long long)time(NULL)*1000;
+    v[CPU]=cpu_usage(&cpu);
+    memory_bytes(&total,&avail);
+    if (total>0 && avail>=0 && avail<=total) v[RAM]=(total-avail)*100/total;
+    for (int disk=0;disk<2;disk++) {
+        Devices next={0};
+        FILE *f=fopen(disk?"/proc/diskstats":"/proc/net/dev","r");
+        if (f && read_counters(f,disk,&next,"/sys/block"))
+            rates(&prev[disk],&next,now-last,disk,v+(disk?DISK_READ:RX));
+        else next.count=0;
+        if (f) fclose(f);
+        prev[disk]=next;
+    }
+    FILE *arc=fopen("/proc/spl/kstat/zfs/arcstats","r");
+    if (arc) {
+        char line[256];
+        while (fgets(line,sizeof line,arc))
+            if (sscanf(line,"size %*u %lld",&v[ARC])==1) break;
+        fclose(arc);
+    }
+    v[TEMP]=sensor_max("/sys/class/hwmon/hwmon*/temp*_input",200000);
+    v[FAN]=sensor_max("/sys/class/hwmon/hwmon*/fan*_input",100000);
+    history_append(sample);
+    last=now;
+    if (now>=save_at) { history_save(); save_at=now+60000; }
+}
+
+static void route_system(Resp *r) {
+    static CpuCounters cpu;
+    long long mem_total=0, mem_avail=0;
+    memory_bytes(&mem_total,&mem_avail);
     double up = 0;
-    f = fopen("/proc/uptime", "r");
+    FILE *f = fopen("/proc/uptime", "r");
     if (f) { if (fscanf(f, "%lf", &up) != 1) up = 0; fclose(f); }
     double l1 = 0, l5 = 0, l15 = 0;
     f = fopen("/proc/loadavg", "r");
@@ -1311,7 +1468,7 @@ static void route_system(Resp *r) {
     jb_add(&r->body, ",\"role\":");
     jb_str(&r->body, role);
     jb_add(&r->body, ",\"cpu_percent\":%d,\"cores\":%ld,\"arch\":",
-           cpu_usage(), sysconf(_SC_NPROCESSORS_ONLN));
+           cpu_usage(&cpu), sysconf(_SC_NPROCESSORS_ONLN));
     jb_str(&r->body, un.machine);
     jb_add(&r->body, ",\"writes_allowed\":%s,\"tools\":{\"lsblk\":%s,\"zfs\":%s,\"smbd\":%s,\"hemvm\":%s}",
            portal_readonly() || viewer ? "false" : "true", portal_tool("lsblk") ? "true" : "false",
@@ -2821,10 +2978,11 @@ static void nas_report(Resp *r, const char *report) {
         {"scrubs", {"zpool","status"}},
         {"network", {"ip","-j","address","show"}},
         {"routes", {"ip","-j","route","show"}},
-        {"services", {"systemctl","show","--property=Id,LoadState,ActiveState,SubState","smbd.service","nfs-server.service","smartd.service"}},
+        {"services", {"systemctl","show","--property=Id,LoadState,ActiveState,SubState,CPUUsageNSec,MemoryCurrent,TasksCurrent","smbd.service","nfs-server.service","smartd.service"}},
         {"connections", {"nmcli","-t","-f","UUID,TYPE,DEVICE","connection","show"}},
     };
     if (!strcmp(report,"capabilities")) { nas_capabilities(r); return; }
+    if (!strcmp(report,"history")) { history_json(&r->body); return; }
     if (!strncmp(report,"acl/",4)) {
         int fd=folder_fd(report+4);
         char *out=fd<0 ? NULL : acl_tool(fd,NULL,NULL);
@@ -3779,6 +3937,7 @@ uint64_t hemlin_srv_start(int port) {
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
     LISTEN_FD = fd;
+    if (durable) history_load();
     if (!portal_readonly()) state_reconcile();
     if (!portal_readonly() && (publishing() || STATE.n_shares)) {
         char *failure = exports_apply(true);
@@ -3792,6 +3951,7 @@ uint64_t hemlin_srv_start(int port) {
 uint32_t hemlin_srv_tick(uint64_t handle) {
     (void)handle;
     if (STOPPED) return 0;
+    sample_host();
     struct pollfd pfd = {LISTEN_FD, POLLIN, 0};
     int pr = poll(&pfd, 1, 50);
     if (pr <= 0) return 1;
@@ -3827,6 +3987,7 @@ void hemlin_srv_stop(uint64_t handle) {
     (void)handle;
     if (broker_fd>=0) { close(broker_fd); broker_fd=-2; }
     STOPPED = true;
+    history_save();
     if (LISTEN_FD >= 0) close(LISTEN_FD);
     if (state_lock>=0) close(state_lock);
     free(WEB_HTML);

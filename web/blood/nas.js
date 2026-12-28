@@ -431,14 +431,72 @@ function configuration() {
   action(p,"Save backup","config-backup","portal","","Replace the previous local configuration backup.");
   action(p,"Restore backup","config-restore","portal","","Replace share settings and republish exports. Users, volumes and existing directories must match the backup.");
 }
+// These widgets are siblings of the WASM island. Its positional node IDs
+// stay untouched when the layout is changed or when live data arrives.
+function widgets() {
+  const panels=new Map(),key="hemlin:overview:order";
+  let order=[],dragged;
+  try {order=JSON.parse(localStorage.getItem(key)||"[]");} catch {}
+  if (!Array.isArray(order)) order=[];
+  function arrange() {
+    order=[...new Set([...order,...panels.keys()])].filter(id=>panels.has(id));
+    root.replaceChildren(...order.map(id=>panels.get(id)));
+  }
+  function move(id,index) {
+    if (!panels.has(id) || index<0 || index>=order.length) return;
+    order.splice(order.indexOf(id),1);
+    order.splice(index,0,id);
+    arrange();
+    try {localStorage.setItem(key,JSON.stringify(order));} catch {}
+  }
+  function add(id,title) {
+    const panel=card(title),controls=el("div",null,"nas-move");
+    const grip=el("span","⠿","nas-grip");
+    grip.title="Drag "+title;
+    grip.draggable=true;
+    grip.ondragstart=e=>{dragged=id;e.dataTransfer.setData("text/plain",id);};
+    grip.ondragend=()=>{dragged=null;};
+    panel.ondragover=e=>{if (dragged) e.preventDefault();};
+    panel.ondrop=e=>{e.preventDefault();move(dragged,order.indexOf(id));dragged=null;};
+    controls.append(grip);
+    for (const [symbol,direction,delta] of [["↑","up",-1],["↓","down",1]]) {
+      const b=button(symbol,()=>{move(id,order.indexOf(id)+delta);b.focus?.();});
+      b.setAttribute("aria-label","Move "+title+" "+direction);
+      controls.append(b);
+    }
+    panel.append(controls);
+    panels.set(id,panel);
+    return panel;
+  }
+  return {add,arrange};
+}
 function monitor() {
-  const p=card("Performance history");
+  const {add,arrange}=widgets();
+  const p=add("history","Performance history");
   const chart=el("div",null,"nas-charts"), legend=note("");
-  p.append(chart,legend);
-  const alerts=card("Notifications");
+  const ranges=el("div",null,"nas-nav");
+  const choices=new Map();
+  let minutes=15,persistent=false;
+  for (const m of [5,15,60]) {
+    const b=button(m===60?"1 hour":m+" min",()=>{minutes=m;render();});
+    choices.set(m,b);ranges.append(b);
+  }
+  p.append(ranges,chart,legend);
+  const alerts=add("alerts","Notifications");
   const list=el("div");
   list.setAttribute("role","status");
   alerts.append(list);
+  function slot(id,title) {
+    const output=el("div","Reading host…");
+    add(id,title).append(output);
+    return output;
+  }
+  const drives=slot("drives","Drive health"),hardware=slot("hardware","Hardware");
+  const pools=caps.tools.zpool && slot("pools","ZFS topology and allocation");
+  const clients=caps.tools.smbstatus && slot("clients","SMB sessions");
+  const services=caps.tools.systemctl && slot("services","Service resources");
+  const events=slot("events","Recent jobs");
+  arrange();
   let enabled=false, previous=new Set(), samples=[], health=[], healthTime=0;
   if ("Notification" in window && window.isSecureContext) {
     const b=button("Notify while this dashboard is open",async()=>{
@@ -448,55 +506,106 @@ function monitor() {
     });
     alerts.append(b);
   }
-  function graph(label,key) {
+  function graph(rows,label,key,format,ceiling) {
     const box=el("div",null,"nas-graph");
-    const last=samples.at(-1)[key];
-    box.append(el("strong",label+" · "+(last==null?"—":last+"%")));
+    const last=rows.at(-1)?.[key];
+    const scale=ceiling || Math.max(1,...rows.map(s=>s[key]??0));
+    box.append(el("strong",label+" · "+(last==null?"—":format(last))));
     const bars=el("div",null,"nas-bars");
-    for (const sample of samples) {
+    // Keep gaps visible and bound the DOM even in the one-hour view.
+    const span=minutes*60000,end=rows.at(-1)?.time || Date.now();
+    const width=minutes===5?30:90, buckets=Array(width).fill(null);
+    for (const sample of rows) {
+      const i=width-1-Math.floor((end-sample.time)*width/span);
+      if (i>=0 && i<width && sample[key]!=null && (buckets[i]?.[key]??-1)<sample[key]) buckets[i]=sample;
+    }
+    for (const sample of buckets) {
       const bar=el("i");
-      bar.style.height=sample[key]==null?"0":Math.max(1,sample[key])+"%";
-      bar.title=new Date(sample.time).toLocaleTimeString()+" · "+(sample[key]==null?"No sample":sample[key]+"%");
+      bar.style.height=!sample?"0":Math.min(100,Math.max(1,sample[key]*100/scale))+"%";
+      bar.title=sample?new Date(sample.time).toLocaleTimeString()+" · "+format(sample[key]):"No sample";
       bars.append(bar);
     }
     box.append(bars);
     return box;
   }
+  function render() {
+    for (const [m,b] of choices) b.setAttribute("aria-pressed",String(m===minutes));
+    const end=samples.at(-1)?.time;
+    const rows=samples.filter(x=>x.time>end-minutes*60000);
+    if (!rows.length) {chart.replaceChildren(note("Waiting for samples."));return;}
+    const pct=n=>n+"%",speed=n=>bytes(n)+"/s";
+    const metrics=[["CPU","cpu",pct,100],["Memory","ram",pct,100],
+      ["Network in","rx",speed],["Network out","tx",speed],["Disk read","read",speed],
+      ["Disk write","write",speed],["Disk IOPS","iops",n=>n+" ops/s"],["ZFS ARC","arc",bytes],
+      ["Peak sensor","temp",n=>(n/1000).toFixed(1)+" °C"],["Fastest fan","fan",n=>n+" RPM"]];
+    chart.replaceChildren(...metrics.filter(([,k])=>k==="cpu" || k==="ram" || rows.some(x=>x[k]!=null))
+      .map(spec=>graph(rows,...spec)));
+    legend.textContent=(persistent?"Saved on host":"In memory")+" · "+new Date(rows[0].time).toLocaleTimeString()+
+      " – "+new Date(end).toLocaleTimeString()+" · Peak per bar, rates scaled independently. Gaps indicate missing counters.";
+  }
+  async function refreshHealth() {
+    health=[];
+    if (caps.tools.lsblk && caps.tools.smartctl) {
+      try {
+        const cards=[];
+        for (const [disk,model,size,state,temp] of await smart()) {
+          const item=el("div",null,"nas-drive");
+          const hot=parseFloat(temp)>=55;
+          item.append(el("strong",disk+" · "+(model||size)),el("span",size),
+            el("span",state+" · "+temp,"chip "+(state==="passed" && !hot?"ok":"warn")));
+          cards.push(item);
+          if (state!=="passed") health.push(disk+" · SMART "+state);
+          if (hot) health.push(disk+" · "+temp);
+        }
+        drives.replaceChildren(...(cards.length?cards:[note("No whole disks reported.")]));
+      } catch {health.push("SMART scan unavailable");drives.replaceChildren(note("SMART scan unavailable."));}
+    } else drives.replaceChildren(note("Drive health requires lsblk and smartctl."));
+    if (pools) {
+      try {
+        const rows=lines(await report("pools"));
+        for (const row of rows) if (row[4]!=="ONLINE") health.push(row[0]+" · "+row[4]);
+        pools.replaceChildren(table(["Pool","Allocated","Free","Used","Health"],
+          rows.map(([n,s,a,f,h])=>[n,bytes(a),bytes(f),Number(s)?Math.round(100*a/s)+"%":"—",h])));
+        if (rows.length) pools.append(el("pre",await report("scrubs")));
+      } catch {health.push("ZFS health unavailable");pools.replaceChildren(note("ZFS health unavailable."));}
+    }
+    if (clients) {
+      try {clients.replaceChildren(el("pre",(await report("clients")).trim() || "No open shares."));}
+      catch {clients.replaceChildren(note("Session data unavailable."));}
+    }
+    if (services) {
+      try {
+        const units=(await report("services")).trim().split(/\n\s*\n/).map(block=>Object.fromEntries(block.split("\n").map(line=>line.split("="))));
+        const known=n=>/^\d+$/.test(n) && Number(n)<Number.MAX_SAFE_INTEGER;
+        services.replaceChildren(table(["Service","State","Memory","CPU time","Tasks"],units.filter(x=>x.LoadState==="loaded")
+          .map(x=>[x.Id,x.ActiveState,known(x.MemoryCurrent)?bytes(x.MemoryCurrent):"—",
+            known(x.CPUUsageNSec)?(x.CPUUsageNSec/1e9).toFixed(1)+" s":"—",known(x.TasksCurrent)?x.TasksCurrent:"—"])));
+      } catch {services.replaceChildren(note("Service counters unavailable."));}
+    }
+  }
   async function poll() {
     try {
-      const system=await api("system");
+      const [system,stats,jobs]=await Promise.all([api("system"),api("nas/history").catch(()=>null),api("jobs").catch(()=>null)]);
       const now=Date.now();
-      const key="hemlin-metrics:"+system.host;
-      if (!samples.length) {
-        try {samples=JSON.parse(sessionStorage.getItem(key)||"[]").filter(x=>x.time>now-3600000);} catch {samples=[];}
-      }
-      samples.push({time:now,cpu:system.cpu_percent>=0?system.cpu_percent:null,
-        ram:system.mem_total?Math.round(100*(1-system.mem_avail/system.mem_total)):null});
-      samples=samples.filter(x=>x.time>now-3600000).slice(-360);
-      try {sessionStorage.setItem(key,JSON.stringify(samples));} catch {}
-      chart.replaceChildren(graph("CPU","cpu"),graph("Memory","ram"));
-      legend.textContent="This tab · "+new Date(samples[0].time).toLocaleTimeString()+" – "+new Date(now).toLocaleTimeString()+" · up to one hour of samples";
+      persistent=!!stats?.persistent;
+      if (stats?.samples?.length) samples=stats.samples;
+      else samples=[...samples,{time:now,cpu:system.cpu_percent>=0?system.cpu_percent:null,
+        ram:system.mem_total?Math.round(100*(1-system.mem_avail/system.mem_total)):null}].slice(-360);
+      render();
+      const last=samples.at(-1);
+      hardware.replaceChildren(table(["Host","Architecture","Cores","RAM","Hottest sensor","Fastest fan"],
+        [[system.host,system.arch,system.cores,system.mem_total?bytes(system.mem_total):"—",
+          last.temp==null?"—":last.temp/1000+" °C",last.fan==null?"—":last.fan+" RPM"]]));
+      events.replaceChildren(jobs?table(["Job","Action","Target","Result","Duration"],
+        jobs.jobs.slice(0,6).map(x=>[x.id,x.verb,x.target||"—",x.state,x.ms+" ms"])):note("Job data unavailable."));
       const issues=[];
-      const {disks}=await api("disks");
+      const {disks}=await api("disks").catch(()=>{issues.push("Volume data unavailable");return {disks:[]};});
       for (const d of disks) {
         if (!d.mounted) issues.push(d.name+" is offline");
         else if (d.used_percent>=90) issues.push(d.name+" is "+d.used_percent+"% full");
       }
       if (now-healthTime>=60000) {
-        health=[];
-        if (caps.tools.smartctl) {
-          try {
-            for (const [disk,,,state,temp] of await smart()) {
-              if (state!=="passed") health.push(disk+" · SMART "+state);
-              if (parseFloat(temp)>=55) health.push(disk+" · "+temp);
-            }
-          } catch {health.push("SMART scan unavailable");}
-        }
-        if (caps.tools.zpool) {
-          try {
-            for (const row of lines(await report("pools"))) if (row[4]!=="ONLINE") health.push(row[0]+" · "+row[4]);
-          } catch {health.push("ZFS health unavailable");}
-        }
+        await refreshHealth();
         healthTime=now;
       }
       issues.push(...health);

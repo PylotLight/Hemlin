@@ -95,13 +95,19 @@ async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const reports={
     session,
     "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
-      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true},pool:"tank",connection:"lan",
+      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true,smbstatus:true},pool:"tank",connection:"lan",
       recovery:"tank/photos",browse:true},
     "nas/pools":{output:"tank\t100\t20\t80\tONLINE\n"},
     "nas/datasets":{output:"tank/photos\t42\t58\t/photos\n"},
     "nas/snapshots":{output:"tank/photos@before\t10\t1\t18446744073709551612\t0\t-\n"},
     "nas/retention":{output:"tank/photos\t7\tno\n"},
     "nas/scrubs":{output:"scrub in progress"},
+    "nas/clients":{output:"photos 42 laptop"},
+    "nas/history":{persistent:true,samples:[
+      {time:1000,cpu:70,rx:3072,read:8192,iops:15,arc:2048},
+      {time:601000,cpu:37,rx:2048,read:4096,iops:8,fan:1500,temp:39400}
+    ]},
+    jobs:{jobs:[{id:7,verb:"replicate",state:"done",ms:21}]},
     "nas/storage":{output:JSON.stringify({blockdevices:[{name:"sda",size:1024,fstype:"ext4"}]})},
     "nas/network":{output:'[{"ifname":"eth0","addr_info":[]}]'},
     "nas/routes":{output:"[]"}, "nas/connections":{output:"lan:ethernet:eth0"},
@@ -126,9 +132,11 @@ async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const window={isSecureContext:true,addEventListener(){},fetch};
   const document={body,querySelector:()=>root,createElement:tag=>new Element(tag)};
   function Option(label,value) {this.label=label;this.value=value;}
-  runInNewContext(script,{document,window,location:{hash},Option,fetch,setTimeout(){}});
+  const prefs=new Map();
+  const localStorage={getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v)};
+  runInNewContext(script,{document,window,location:{hash},Option,fetch,localStorage,setTimeout(){}});
   await Bun.sleep(0);
-  return {root,body,actions};
+  return {root,body,actions,prefs};
 }
 
 test("signed-out clients get only the login form; keys and codes are cleared",async()=>{
@@ -156,6 +164,23 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(overview.root.text()).toContain("37%");
   expect(overview.root.text()).toContain("93% full");
   expect(overview.root.text()).toContain("57 °C");
+});
+
+test("dashboard charts use host samples, window selection and accessible widget moves",async()=>{
+  const {root,prefs}=await nasPanel("overview","");
+  const text=root.text();
+  for (const expected of ["Network in · 2.0 KiB/s","Disk read · 4.0 KiB/s","8 ops/s","1500 RPM",
+    "39.4 °C","scrub in progress","photos 42 laptop","replicate","Saved on host","ZFS ARC"])
+    expect(text).toContain(expected);
+  root.all().find(x=>x.textContent==="5 min").onclick();
+  expect(root.text()).not.toContain("ZFS ARC");
+  root.all().find(x=>x["aria-label"]==="Move Notifications up").onclick();
+  expect(root.children[0].text()).toContain("Notifications");
+  expect(JSON.parse(prefs.get("hemlin:overview:order"))[0]).toBe("alerts");
+  const grip=root.children[1].all().find(x=>x.draggable);
+  grip.ondragstart({dataTransfer:{setData(){}}});
+  root.children[0].ondrop({preventDefault(){}});
+  expect(root.children[0].text()).toContain("Performance history");
 });
 
 test("ZFS recovery confirms the full snapshot and preserves 64-bit GUIDs",async()=>{

@@ -126,6 +126,56 @@ static void check_asset(const char *prefix, const char *mime) {
 #define ACTION(op,name,arg) "POST /api/nas/action HTTP/1.1\r\nAuthorization: Bearer " TEST_TOKEN \
     "\r\n\r\n{\"action\":\"" op "\",\"target\":\"" name "\",\"value\":\"" arg "\"}"
 
+static void history_fixture(const char *dir) {
+    Devices a={0},b={0};
+    FILE *net=tmpfile();
+    assert(net);
+    fputs("Inter-| Receive | Transmit\n lo: 9000 0 0 0 0 0 0 0 9000\n eth0: 100 0 0 0 0 0 0 0 200\n",net);
+    rewind(net);
+    assert(read_counters(net,false,&a,NULL) && a.count==1);
+    fclose(net);
+    b=a;
+    b.row[0].a+=3000;
+    b.row[0].b+=1000;
+    long long rate[3];
+    assert(rates(&a,&b,2000,false,rate) && rate[0]==1500 && rate[1]==500);
+    assert(!rates(&b,&a,2000,false,rate));
+    strcpy(b.row[0].name,"eth1");
+    assert(!rates(&a,&b,2000,false,rate));
+
+    char path[640];
+    snprintf(path,sizeof path,"%s/sda",dir);
+    assert(!mkdir(path,0700));
+    snprintf(path,sizeof path,"%s/sda/device",dir);
+    assert(!mkdir(path,0700));
+    FILE *disk=tmpfile();
+    assert(disk);
+    fputs("8 0 sda 1 0 100 0 2 0 300 0 0 0 0\n8 1 sda1 1 0 100 0 2 0 300 0 0 0 0\n",disk);
+    rewind(disk);
+    a=(Devices){0};
+    assert(read_counters(disk,true,&a,dir) && a.count==1 && a.row[0].ops==3);
+    fclose(disk);
+    b=a;
+    b.row[0].a+=20;
+    b.row[0].b+=40;
+    b.row[0].ops+=6;
+    assert(rates(&a,&b,2000,true,rate));
+    assert(rate[0]==5120 && rate[1]==10240 && rate[2]==3);
+    assert(!rmdir(path));
+    snprintf(path,sizeof path,"%s/sda",dir);
+    assert(!rmdir(path));
+    for (int i=1;i<=365;i++)
+        history_append((Sample){.value={[STAMP]=i*10000,[DISK_READ]=rate[0],[ARC]=-1}});
+    history_save();
+    history_count=0;
+    history_load();
+    assert(history_count==360 && history[0].value[STAMP]==60000 && history[359].value[ARC]==-1);
+    check("GET /api/nas/history HTTP/1.1\r\n\r\n","200 OK","\"read\":5120");
+    snprintf(path,sizeof path,"%s/metrics.json",dir);
+    assert(!unlink(path));
+    history_count=0;
+}
+
 static void session_fixture(const char *dir) {
     char path[600],req[1024],cookie[128],code[7];
     snprintf(path,sizeof path,"%s/operators",dir);
@@ -457,6 +507,7 @@ int main(int argc, char **argv) {
     fclose(pf);
     setenv("HEMLIN_STATE", dir, 1);
     durable=true;
+    history_fixture(dir);
     setenv("HEMLIN_PASSWD", path, 1);
     snprintf(path, sizeof(path), "%s/log", dir);
     setenv("HEMLIN_FIXTURE_LOG", path, 1);

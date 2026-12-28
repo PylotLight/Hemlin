@@ -358,6 +358,15 @@ select.field option { background: #141a21; color: var(--text); }
 .nas-bars i { flex: 1; max-width: 16px; border-radius: 3px 3px 0 0; background: linear-gradient(#7ee8da,#318ba5); }
 .nas-graph + .nas-graph i { background: linear-gradient(#c6baff,#777fd3); }
 .nas-warn p { color: var(--warn); }
+[data-nas="overview"] .nas-panel { position: relative; min-width: 0; }
+[data-nas="overview"] .nas-panel h3 { padding-right: 112px; }
+.nas-move { position: absolute; top: 12px; right: 14px; display: flex; align-items: center; gap: 4px; }
+.nas-grip { padding: 4px; font-size: 18px; color: var(--muted); cursor: grab; }
+.nas-grip:active { cursor: grabbing; }
+.nas-nav button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }
+.nas-charts { margin-top: 18px; }
+.nas-drive { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.nas-drive strong { margin-right: auto; }
 @media (max-width: 900px) { .rail a { flex-shrink: 0; } }
 @media (max-width: 540px) { .nas-nav { gap: 5px; } .nas-nav a { padding-inline: 10px; } }
 .processor { display: flex; align-items: center; gap: 20px; padding: 12px 0 24px; }

@@ -517,12 +517,12 @@ pub fn notify(mut s: State, ev: web.HostEvent, mut cmds: web.Cmds<Msg>) -> bool 
             if reply.status < 200u32 || reply.status >= 300u32 {
                 s.phase = 2u8
                 let err = std.json.Cursor.new(std.bytes.of_str(reply.body))
-                s.note = try { err.str_or("error", "Request failed (HTTP ${reply.status})")? } catch { _ => "Request failed" }
+                s.note = try { err.str_or("error", "Request failed (HTTP ${reply.status})")? } catch { std.json.Bad { .. } => "Request failed (HTTP ${reply.status})" }
                 return true
             }
             let root = std.json.Cursor.new(std.bytes.of_str(reply.body))
             if id >= 10u32 && id != 13u32 {
-                let result = try { root.str_or("state", "")? } catch { _ => "" }
+                let result = try { root.str_or("state", "")? } catch { std.json.Bad { .. } => "unconfirmed" }
                 if result != "done" {
                     s.phase = 2u8
                     s.note = "Change could not be confirmed. Check Jobs and refresh before trying again."
