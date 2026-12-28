@@ -100,8 +100,14 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
-- **A0** (review first) — tee'd, awaiting the 03:00 reset. Parent-side
-  launch blocked (`parent_not_active`); the owner may launch it from the
-  client, or a tick retries the launch when the credential re-attaches.
-- In flight (qwen): **A1** tooling migration (both repos); the portal
-  child is finishing **A3**'s worker/storage/recovery work.
+- **A0 — RUNNING** (launched ~04:0x via the harness subagent path,
+  `openai/gpt-6.3-astra#high`, session `ses_d429b750effeuPQDXBXTYAw7v0`;
+  parent-side T3 delegate/launch remain `parent_not_active`).
+- **A1 — in flight (qwen):** tooling migration final wave (vm-repo
+  compile-pass fixes being applied).
+- **A3 — front landed** (`b71300e`: privileged worker foundation,
+  storage/ZFS recovery controls; 10 tests / 76 assertions green).
+  Remaining A3 items (boot integration, durable config/job recovery,
+  auth/ACLs, broader ZFS recovery, dashboard) stay queued for astra.
+- Known gap to watch: the portal child's "new Blood CLI entry point
+  failed resolution" during verification — likely resolves with A1.
