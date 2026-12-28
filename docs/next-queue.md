@@ -951,6 +951,11 @@ per-item state plus follow-up queue rows. Assigned when capacity opens.
 
 ## 31. CLI verbs/flags/controls parity vs colima
 
+**DONE 2026-12-28** — parity mapped; the hemvm side landed
+(`0f1319d` Thorn M2, `e9bddbd` ferritin web sweep, `afacb25`);
+gates 7/7 green; **0.3.4 ships the full verb matrix working from any
+CWD** (item 33's scripts→Blood port closed the last gaps).
+
 User's reference paste (colima help): list / start / stop / restart /
 status / ssh / ssh-config / delete / prune / update / version /
 template / kubernetes / model / nerdctl / completion, plus flags
@@ -1200,6 +1205,11 @@ CI matrix 7/7, tap bumped, brew-verified. The hemlin-repo scripts
 front remains.
 
 ## 34. QEMU demotion — leave it behind (user, 2026-12-28 ~17:2x)
+
+**DONE 2026-12-28** — decision recorded (leave it behind): QEMU demoted
+to the x86_64 TCG profile + the headless verification harness; the
+display/ISO GUI stack retired with the pivot; the decom path noted;
+status.md updated.
 
 User: "Can't we decom the whole qemu thing? Or at least leave it
 behind?"
