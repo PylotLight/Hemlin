@@ -136,12 +136,13 @@ parity vs colima (verify nothing regressed under 0.3.5).
   package on ARM64, two versions (v1.37.3 → v1.37.4), through
   stage/verify/confirm/**rollback** with offline-reboot persistence —
   `HEMLIN_THORN_ARM64_OK` twice. Moving the engine is unblocked.
-- **Next unassigned astra: A4** — build on [A2 delivery](thorn-delivery.md)
-  and the [A0 gates](thin-base-plan.md). Resolve release rights before
-  distributing the SDK/registry. Keep the v1 fleet as the control.
-- **At 08:03:** resume A2 (the failed M1.6 redistribution check +
-  remaining A39 gates), A3 (dashboard + remaining A3 items), A1 (close
-  out); then A4, A5.
+- **A4 — RUNNING** (dispatched ~04:55 via the re-attached T3 path:
+  delegate_task → astra, taskId `551f4d46`; engine delivery → v2
+  release → reference migration). The orchestrator write surface is
+  back — BOARD/tick maintenance and child resumes unblocked.
+- **At 08:03 (if capped again):** resume A2 (the failed M1.6
+  redistribution check + remaining A39 gates), A3 (dashboard +
+  remaining A3 items), A1 (close out) — subagent ids above.
 - **Take-over rule (owner, 2026-12-29):** any item astra is stuck on or
   cannot run due to perms — the parent session runs it and hands the
   results back. Keep usage used up through the 08:00 reset.

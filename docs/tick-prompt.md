@@ -1,15 +1,11 @@
-# The tick task prompt — current draft
+# The tick task prompt — APPLIED
 
-Status: 2026-12-29 ~04:20. The schedule task
-`scheduled-task:ca865621-754e-4ceb-a83b-d630e8d1c575` still carries the
-old prompt (21:49 BOARD, the ~04:30 reset note, the ~02:55 priorities, a
-duplicated block). Every T3 orchestrator write from this session returns
-`parent_not_active` (the provider migration), so the stored prompt could
-not be replaced. **Apply this text to the schedule task** when the
-credential re-attaches (a tick retries), or paste it from the client.
-Until then: the old prompt's stale parts are superseded by
-[astra-queue.md](astra-queue.md) (the work list) + this file (the tick
-contract) — both are state of record the ticks read.
+Status: 2026-12-29 ~04:55. **Applied to the schedule task**
+`scheduled-task:ca865621-754e-4ceb-a83b-d630e8d1c575` at ~04:55, when
+the orchestrator credential re-attached (the same re-attachment that
+re-enabled `delegate_task` — A4 dispatched through it). The text below
+is what the schedule task now carries; refresh its BOARD line per tick
+and edit here for the next structural change.
 
 ---
 
