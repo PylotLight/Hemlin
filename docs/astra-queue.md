@@ -75,7 +75,7 @@ ranges).
 - A3.3: import/unshare, pinned folder ownership and recursive POSIX ACLs.
   12 portal tests / 85 assertions. Linux ACL tools absent on Mac.
 
-**A4. Reference + fleet under the new contract** — minimal base + pinned
+**A4. IN PROGRESS · Reference + fleet under the new contract** — minimal base + pinned
 engine/k3s and nasd/portal. [Qualify and migrate](thin-base-plan.md#5-reference-migration-and-release-gates)
 on a v2-capable Homebrew HemVM with all six checks green. Retire the
 reconstructed CLI after cutover.
@@ -158,7 +158,12 @@ parity vs colima (verify nothing regressed under 0.3.5).
   package on ARM64, two versions (v1.37.3 → v1.37.4), through
   stage/verify/confirm/**rollback** with offline-reboot persistence —
   `HEMLIN_THORN_ARM64_OK` twice. Moving the engine is unblocked.
-- **A4 — RUNNING** (dispatched ~04:55 via the re-attached T3 path:
+- **A4 — RUNNING** (08:04, 2026-12-29). Verified the Docker 29.10.1
+  archive and A2 kernel input digests. Next is the isolated ARM64 engine
+  trial. The six control listeners are present, but this runner's loopback
+  connections return EPERM. Keep the v1 instances and recovery CLI intact.
+  M1.6 still blocks redistributing the SDK and registry.
+  Original dispatch (~04:55 via the re-attached T3 path:
   delegate_task → astra, taskId `551f4d46`; engine delivery → v2
   release → reference migration). The orchestrator write surface is
   back — BOARD/tick maintenance and child resumes unblocked.
