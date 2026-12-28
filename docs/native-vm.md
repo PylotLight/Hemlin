@@ -3,8 +3,10 @@
 [A2](thorn-delivery.md) verified two signed k3s outputs on a disposable
 ARM64 QEMU root with the qualified kernel. [A4.1](thorn-delivery.md#a4-engine-delivery)
 verified Docker daemon pings there through seedless reboot and rollback.
-The VZ reference still needs
-the v2 deployment validator and full runtime health gates.
+HemVM `d4ab18c` checks a signed v2 base and the A2 package subset
+with `native verify-bootstrap IMAGES SEED TRUSTED_DER MANIFEST_SHA256 GENERATION_SHA256`.
+It does not start VZ. The reference still needs policy and service
+compatibility checks, enrollment, forwarding and full runtime health gates.
 
 This is a side-by-side migration target. The Mac launcher uses Apple
 Virtualization.framework directly. It boots an ARM64 Linux kernel with

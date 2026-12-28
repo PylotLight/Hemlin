@@ -9,6 +9,13 @@ seedless reboot and rollback on a disposable guest. The k3s check was
 version-only. The v2 HemVM release and reference migration are pending.
 Keep 0.3.5 and the reference recovery CLI available.
 
+**A4.2 partial — HemVM `d4ab18c`.** The read-only
+`native verify-bootstrap` command checks the signed v2 base and A2
+package set against independent pins. A disposable ext2 integration
+test passed 21 assertions. It cannot launch v2 or migrate state.
+The [distribution check](thorn-delivery.md#m16-distribution-check)
+still applies. No Homebrew release or reference cutover.
+
 **2026-12-29 A2 DONE — [Thorn delivery](thorn-delivery.md).** HemVM
 `bcf0030` adds SDK lock/update/build/sync, refresh, pack/restore and GC.
 Hemlin `fd6c82d` verified signed ARM64 k3s 1.37.3 → interrupted 1.37.4
