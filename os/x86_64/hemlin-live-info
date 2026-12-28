@@ -2,10 +2,24 @@
 # Read-only session report. Never infer disk ownership from these facts.
 set -eu
 printf 'System settings\n'
-printf '  Host       %s    %s CPUs\n' "$(hostname)" "$(nproc)"
+printf '  Host       %s    CPUs %s\n' "$(hostname)" "$(nproc)"
 printf '  Display    %s / Pixman    %s\n' "$HEMLIN_GUI_BACKEND" "$WAYLAND_DISPLAY"
 awk '$2 == "/" {split($4, opts, ","); print "  Root      ", $3, opts[1]}' /proc/mounts
-printf '  Network    %s\n' "$(ls /sys/class/net | tr '\n' ' ')"
+ip -4 addr show | awk '/inet / && $2 !~ /^127\./ {print "  IPv4      ", $2; found=1}
+    END {if (!found) print "  IPv4       offline"}'
+ip route show | awk '$1 == "default" {print "  Gateway   ", $3; found=1}
+    END {if (!found) print "  Gateway    none"}'
+keys=/var/lib/dropbear/keys/authorized_keys
+count=0
+if [ -f "$keys" ]; then count=$(awk 'NF {n++} END {print n+0}' "$keys"); fi
+policy=unverified
+for pid in $(pidof dropbear); do
+    if tr '\000' ' ' < "/proc/$pid/cmdline" | grep -q ' -s -D /var/lib/dropbear/keys '; then
+        policy=key-only
+        break
+    fi
+done
+printf '  Access     %s    SSH %s    enrolled keys %s\n' "$(id -un)" "$policy" "$count"
 printf '\nDisks   (RO = kernel read-only flag)\n'
 lsblk -e 7 -o NAME,TYPE,SIZE,RO,MOUNTPOINT
 if [ "${HEMLIN_GUI_PORTAL:-}" = yes ]; then
