@@ -9,6 +9,12 @@ source-shedding of the umbrella's stale duplicates is done by deletion.
 Items 28 and 30 follow-up — [ext4 exchange proof](package-management.md)
 and [authoritative version decision](formula-plan.md#the-boundary--cut-2026-12-28-astra).
 
+**Reset-window work list (astra, 03:00/08:00):** [astra-queue.md](astra-queue.md)
+— A0 thin-base review first, then A1 tooling finish → A2 Thorn → A3 portal
+→ A4 reference under the new contract → A5 ISO builder + CI for the
+minimal image → A6 UI/glass pass → A7 OS build-out → A8 close-out. Every
+tick reads it and dispatches the top open item.
+
 The [A39 review](review-a39.md#suggested-session-order) recommends native
 recovery first. The [ordered ledger](punch-list.md) tracks the Linux
 installer build, persistent OVMF test and native A3 deployment. The
@@ -1204,13 +1210,24 @@ CLI tooling where possible too." Two fronts:
   the repo split (re-vendored byte-identical + embedded) and k3s
   connect dropping `-L` flags on a fresh tunnel. Release + tap +
   mirror + brew-verify all landed (`6b3e1d7` mirror entry).
-- **hemlin repo (remaining scope):** `scripts/` — `build-os.sh`,
-  `build-runtime.sh`, `build-boot.sh`, `run.sh`, `lib-guest.sh`,
-  `lib-env.sh`, `guestagent.sh`, `ci.sh`, `x86_64.sh`, `minimal.sh`
-  and friends. Port to Blood where it makes sense; bash may remain as
-  thin source-checkout entry points delegating to the CLI/Blood
-  tooling. Rule of thumb: the CLI (and item 32's boot-time reconcile)
-  must never require a CWD-relative script.
+- **hemlin repo (DONE 2026-12-29 — the `hemlin.tools` workspace
+  member):** `scripts/` — `build-os.sh`, `build-runtime.sh`,
+  `build-boot.sh`, `run.sh`, `lib-guest.sh`, `lib-env.sh`,
+  `guestagent.sh`, `ci.sh`, `x86_64.sh`, `minimal.sh` and friends —
+  ported into the `tools/` package (a workspace member with a root-
+  relative path contract): `build os|runtime|boot|cli|portal|nasd`,
+  `run`, `ci`, `guestagent`, `x86_64`, `minimal`, `in-hemlin`,
+  `mac-proof`, `test host|native`; `tools/guestbuilder.blood` is the
+  self-contained Buildroot/image-contract twin that runs host, guest
+  and streamed. The bash surface is deleted (`scripts/Dockerfile.build`
+  stays as the builder container's content). Rule of thumb honoured:
+  the CLI (and item 32's boot-time reconcile) never requires a
+  CWD-relative script — `HEMLIN_CHECKOUT`, the checkout root or
+  `tools/` all resolve.
+- **hemvm repo (remaining):** the VM clone still carries `vm.sh`'s
+  lifecycle lock + symlink guards to absorb into the CLI, its own
+  `ci.sh`/build scripts to port into a `hemvm.tools` package, and the
+  test-suite couplings to repoint at `bin/hemvm` verbs.
 
 Order: the hemvm side lands first (in flight); the hemlin side after,
 or interleaved as capacity allows. Item 32's reconcile is born in
@@ -1226,8 +1243,19 @@ checkout assets resolved CWD → exe-relative → `HEMVM_CHECKOUT`.
 `agent-info` queries the running guest when stdin carries no frame;
 `boot --check-kernel` falls back to the embedded defconfig pin (this
 repo's `boot/` carries the same fix). Full verb sweep from `~` green,
-CI matrix 7/7, tap bumped, brew-verified. The hemlin-repo scripts
-front remains.
+CI matrix 7/7, tap bumped, brew-verified.
+
+**Update (2026-12-29): the hemlin-repo scripts front landed.** The
+`tools/` package (workspace member, `hemlin.tools`) carries every verb
+the `scripts/` shell surface had — the same arguments, outputs and
+exit codes — including the 31-stage CI matrix (`ci --strict …`), the
+guest transport (`tools/host.blood`) and the Buildroot/image contract
+(`tools/guestbuilder.blood`, verified `--check` on all four targets).
+The bash scripts are deleted; `tests/*.sh` suites stay bash and now
+drive the verbs (`tests/hemlin-in-hemlin.sh`, `tests/x86_64-artifacts.sh`
+against a fake `limactl` on PATH). `blood check`/`lint`/`test` green
+(11 tool tests), the strict subset 8/8 on the shift Mac. The hemvm
+repo's own scripts front remains (item above).
 
 ## 34. QEMU demotion — leave it behind (user, 2026-12-28 ~17:2x)
 
