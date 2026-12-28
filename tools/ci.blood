@@ -32,12 +32,12 @@ struct Context {
     root_abs: str,
 }
 
-const STAGES: [str; 31] = ["host-c", "portal", "blood-cli", "blood-boot", "blood-reconcile",
+const STAGES: [str; 32] = ["host-c", "portal", "blood-cli", "blood-boot", "blood-reconcile",
     "blood-nasd", "docker-mock", "workspace-mock", "lima-offline", "native-vm", "native-qemu",
     "native-restore", "cli-lifecycle", "instances", "native-daemon", "onboard", "boot-seed",
     "boot-seed-daemon", "boot-image", "boot-image-daemon", "efi", "slots", "guestagent",
-    "x86_64", "minimal-vm", "hemlin-in-hemlin", "guestagent-vz", "share-publish", "k3s", "e2e",
-    "cutover"]
+    "x86_64", "minimal-base", "minimal-vm", "hemlin-in-hemlin", "guestagent-vz", "share-publish",
+    "k3s", "e2e", "cutover"]
 
 fn step(argv: Vec<str>, dir: str) -> Step {
     Step { argv: argv.clone(), dir: dir.clone(), env: Vec.new() }
@@ -262,6 +262,17 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
             return skip_plan("no x86-64 image in the guest — run x86_64 build first")
         }
         return plan_of([step(["bash", "tests/x86_64.sh"], root)])
+    }
+    if name == "minimal-base" {
+        // The producer leg: builds and publishes the minimal-base image
+        // (bin/hemlin-os-<version>-x86_64-minimal-base.img + MANIFEST) in
+        // the hemlin guest, then minimal check writes the budget, sha256
+        // and manifest evidence into the stage log. The minimal-vm stage
+        // consumes exactly this artifact.
+        if !(have("limactl") && guest_up()?) {
+            return skip_plan("need limactl + the running hemlin guest for the x86_64 tree")
+        }
+        return plan_of([verb(tools, ["x86_64", "iso"]), verb(tools, ["minimal", "check"])])
     }
     if name == "minimal-vm" {
         let version = ctx.version.clone()

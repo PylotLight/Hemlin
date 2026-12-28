@@ -56,6 +56,16 @@ jobs:
         # transplant verbatim.
         run: cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline
 
+      - name: Run the production legs (minimal-base lane)
+        # The producer + consumer stages that need the running hemlin
+        # guest (A5 lane): minimal-base builds in the guest, proves the
+        # ISO boot (QEMU), publishes the 16 MiB image and writes the
+        # budget/sha256/manifest evidence; minimal-vm boots the
+        # published artifact in the VM layer. They skip gracefully where
+        # the guest is down, so the offline push gate above is unaffected.
+        # Evidence shape: docs/assets/a5-minimal-lane-20261229.log.
+        run: cd tools && blood run -- ci minimal-base minimal-vm
+
       - name: Prune Blood cache
         # Keep the saved cache small enough to upload promptly; the build
         # cache is disposable and the toolchain under ~/.blood is kept.
