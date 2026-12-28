@@ -186,7 +186,14 @@ full-stack inventory still list as open; bootloader deep-dive (queue 25 /
 boot-plan §6); risky/complex items; full-system push.
 
 **A8. Checklist + parity close-out** — item 30 walkthrough; item 31 CLI
-parity vs colima (verify nothing regressed under 0.3.5).
+parity vs colima (verify nothing regressed under 0.3.5). **Pre-check
+(10:0x take-over):** the 0.3.5 CLI is spot-checked live — `hemvm
+cluster` (grouped up|status|connect) and `cluster status` against the
+reference: hemlin node **Ready 30h**, k3s v1.37.4+k3s1, Fedora 45,
+docker 29.10.2, all pods Running. No parity regression. Note the skew:
+the running fleet's engine is 29.10.2 while the thin base pins 29.10.1
+(A4's digest) — per-instance locks absorb it, but the release gate
+should record which engine the reference actually runs.
 
 ## Rules
 
