@@ -86,9 +86,18 @@ reconstructed CLI after cutover.
 - A4.2 PARTIAL · HemVM `d4ab18c` adds offline `native verify-bootstrap`.
   Both Ed25519 signatures, externally pinned artifact and generation IDs,
   embedded header/key, bootstrap layout, A2 lock and blob checks passed
-  the disposable ext2 test. No v2 boot or release yet. M1.6 and the
+  the disposable ext2 test (21 integration assertions; 966/966 Blood via
+  CI's split). No v2 boot or release yet. M1.6 and the
   [reference gates](thin-base-plan.md#5-reference-migration-and-release-gates)
-  remain open.
+  remain open. **Parent fold (08:1x):** pushes landed for the child
+  (hemlin `115090c`/`ea3cca3`/`c5568c1`, vm `d4ab18c` — GitHub DNS was a
+  child-sandbox limit; the parent's git wrapper resolved it).
+  Blockers for A4's tail: M1.6 SDK redistribution (release-owner
+  decision) gates the v2 release itself; fleet loopback EPERM stays a
+  child-session limit (the parent's :8199 serve covers live checks).
+  Next slice: production bootstrap integration, device/service policy,
+  seed attachment, capability forwards, isolated runtime/reference
+  qualification — release + migration + CLI retirement follow §5.
 
 ## Phase 2 — the minimal image all systems use
 
