@@ -15,7 +15,7 @@ want() { # want <description> <grep-pattern>
 }
 
 want "Hemlin page title"             '<title>Hemlin — Blood NAS</title>'
-want "Hemlin portal heading"         '<h1><b>Hemlin</b> · Blood NAS</h1>'
+want "Hemlin portal heading"       '<h1>Hemlin</h1>'
 want "overview screen"             'id="s-overview"'
 want "inventory screen"            'id="s-inventory"'
 want "disks screen"                'id="s-disks"'

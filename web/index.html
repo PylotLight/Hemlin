@@ -38,117 +38,117 @@
   --r-card:  14px;
   --r-ctl:   8px;    /* pill buttons, fields, rows */
   --row-h:   32px;
-  --rail-w:  84px;
-  --top-h:   52px;
 }
-
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+[hidden] { display: none !important; }
+:root { color-scheme: dark; --rail-w: 210px; --subtle: #99a9bd; --warn: #ffc47a; }
 body {
-  margin: 0;
-  color: var(--text);
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  /* The glass backdrop has deep neutrals and a faint rust glow. */
-  background:
-    radial-gradient(1100px 700px at 88% -12%, rgba(126, 232, 218, 0.07), transparent 60%),
-    radial-gradient(900px 650px at -8% 112%, rgba(212, 85, 63, 0.07), transparent 55%),
-    linear-gradient(160deg, #0d1116 0%, #0a0d11 55%, #0c1015 100%);
+  margin: 0; min-height: 100vh; color: var(--text); font: 14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  background: radial-gradient(ellipse at 45% 0%, #152636, transparent 64%), #0a101a;
   background-attachment: fixed;
 }
-::selection { background: rgba(126, 232, 218, 0.25); }
-
-/* ------------------------------------------------------------------ */
-/* topbar — 52 px glass band, hairline below (Surffish toolbar)       */
-/* ------------------------------------------------------------------ */
-.topbar {
-  position: fixed; inset: 0 0 auto 0; height: var(--top-h); z-index: 20;
-  display: flex; align-items: center; gap: 12px; padding: 0 18px;
-  background: var(--scrim);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-  border-bottom: 1px solid var(--hairline);
-}
-.brand { display: flex; align-items: baseline; gap: 10px; }
-.brand h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: 0.2px; }
-.brand h1 b { color: var(--accent); font-weight: 700; }
-.brand .tag { color: var(--subtle); font-size: 11.5px; }
-.spacer { flex: 1; }
-.pillmeta {
-  border: 1px solid var(--hairline); border-radius: 999px;
-  padding: 3px 11px; font-size: 11px; color: var(--muted);
-  background: var(--panel); font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.pillmeta.ok { color: var(--accent); border-color: rgba(126, 232, 218, 0.35); }
-.pillmeta.bad { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
-
-/* ------------------------------------------------------------------ */
-/* rail — icon tiles + labels (rail_icon_tile geometry)                */
-/* ------------------------------------------------------------------ */
+button, input, select { font: inherit; color: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; background: transparent; border: 0; padding: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+svg { display: block; flex: none; }
 .rail {
-  position: fixed; top: var(--top-h); bottom: 0; left: 0; width: var(--rail-w);
-  z-index: 10; display: flex; flex-direction: column; gap: 6px;
-  padding: 14px 10px; overflow-y: auto;
-  background: var(--scrim);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-  border-right: 1px solid var(--hairline);
+  position: fixed; inset: 0 auto 0 0; z-index: 10; width: var(--rail-w);
+  display: flex; flex-direction: column; gap: 4px; padding: 28px 16px 20px;
+  background: #0c131ee0; backdrop-filter: blur(24px); border-right: 1px solid var(--hairline);
 }
-.rail button {
-  appearance: none; border: 0; background: transparent; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
-  padding: 8px 2px 7px; border-radius: 12px; color: var(--muted);
-  font: inherit; transition: background 0.16s ease, color 0.16s ease;
+.brand { display: flex; gap: 11px; align-items: center; margin: 0 10px 34px; }
+.brand h1 { font-size: 21px; font-weight: 650; letter-spacing: -.65px; margin: 0; }
+.group { font-size: 10px; color: #8594ab; font-weight: 650; letter-spacing: .13em;
+  text-transform: uppercase; margin: 25px 13px 7px; }
+.brand + .group { margin-top: 0; }
+.rail button { text-align: left; display: flex; gap: 13px; align-items: center; padding: 12px 14px;
+  color: #abbacf; font-weight: 500; border-radius: 10px; }
+.rail button:hover, .refresh:hover { background: var(--hover-bg); color: var(--text); }
+.rail button.on { background: linear-gradient(110deg,#225051a6,#153c409e); color: var(--accent); }
+.rail button.on:after { content: ""; margin-left: auto; background: currentColor; height: 5px; width: 5px; border-radius: 50%; }
+.foot { margin-top: auto; padding: 16px 10px 0; border-top: 1px solid var(--hairline);
+  color: var(--subtle); font-size: 12px; }
+.foot strong { font-size: 13px; display: block; color: var(--text); margin-bottom: 3px; }
+.stage { margin-left: var(--rail-w); padding: 28px clamp(24px,4vw,68px); }
+.stage > * { max-width: 1160px; margin-inline: auto; }
+.topbar, .cardhead, .service, .drive, .stats, .stat-label { display: flex; align-items: center; gap: 10px; }
+.topbar { margin-bottom: 23px; }
+.topbar h2 { margin: 0 auto 0 0; font-size: 26px; letter-spacing: -.8px; font-weight: 620; }
+#clock, .subtitle, .summary small, .service small, .drive small { color: var(--subtle); }
+#clock { font-size: 12px; }
+.refresh { border-radius: 10px; background: #ffffff09; border: 1px solid var(--hairline); padding: 9px; }
+.screen { display: none; }
+.screen.on { display: block; }
+.subtitle { margin: -6px 0 24px; }
+.spacer { flex: 1; }
+.card, .banner, .hero, .summary a {
+  background: linear-gradient(125deg,#192635db,#121b29e6);
+  border: 1px solid #c8e4ff17; border-radius: var(--r-panel);
+  box-shadow: inset 0 1px #ffffff05, 0 12px 28px #02060c20;
+  padding: 21px 23px; margin-bottom: 18px; min-width: 0;
 }
-.rail button:hover { background: var(--hover-bg); color: var(--text); }
-.rail button:active { background: var(--press-bg); }
-.rail button.on { background: var(--selected-bg); color: var(--accent); }
-.rail button.on .tile { border-color: rgba(126, 232, 218, 0.4); }
-.rail .tile {
-  width: 36px; height: 36px; border-radius: 10px;  /* 34pt tile, r≈9–10 */
-  display: grid; place-items: center;
-  border: 1px solid var(--hairline); background: var(--panel);
-}
-.rail .lbl { font-size: 10px; letter-spacing: 0.02em; }
-.rail button:focus-visible, .pill:focus-visible, .field:focus-visible {
-  outline: 2px solid rgba(126, 232, 218, 0.6); outline-offset: 1px;
-}
-.rail .foot { margin-top: auto; color: var(--subtle); font-size: 9.5px; text-align: center; }
+.card { overflow: auto; }
+.cardhead { margin-bottom: 16px; }
+.cardhead a { font-size: 13px; }
+.section-label, .cardhead h3 { font-size: 16px; font-weight: 600; letter-spacing: -.25px; margin: 0; }
+.hero { position: relative; isolation: isolate; overflow: hidden; padding: 25px 29px; background: #132736; }
+#landscape { position: absolute; z-index: -2; inset: 0; height: 100%; width: 100%; }
+.hero:before { content: ""; position: absolute; z-index: -1; inset: 0;
+  background: linear-gradient(90deg,#0d202eff,#102838e6 26%,transparent 72%), linear-gradient(0deg,#0c192bee,transparent 55%); }
+.host-label { display: flex; gap: 10px; align-items: center; font-size: 12px; color: #c0cfdf; }
+.host-label svg { color: var(--accent); }
+.host { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; margin: 5px 0 0; }
+.host strong { font-size: 38px; line-height: 1.25; letter-spacing: -1.35px; font-weight: 600; overflow-wrap: anywhere; }
+#health, .status { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 550; }
+#health { background: #102634b8; border-radius: 999px; padding: 4px 10px; }
+#health:before, .status:before { content: ""; border-radius: 50%; background: currentColor; width: 6px; height: 6px; }
+.ok { color: var(--accent); }
+.bad { color: var(--danger); }
+.off { color: var(--subtle); }
+.warn { color: var(--warn); }
+.stats { gap: 0; align-items: stretch; margin: 28px 0 0; }
+.stats > div { padding: 0 clamp(18px,2vw,34px); border-left: 1px solid #ffffff26; }
+.stats > div:first-child { padding-left: 0; border: 0; }
+.stats dt { font-size: 12px; color: #becdda; }
+.stats dd { margin: 4px 0 0; font-size: 19px; letter-spacing: -.45px; font-weight: 550; }
+.stats small { font-size: 13px; color: #c3d1dc; font-weight: 400; }
+.meter { display: inline-block; width: 74px; height: 5px; background: #ffffff28; border-radius: 4px; overflow: hidden; vertical-align: middle; margin-left: 9px; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.dashboard { display: grid; grid-template-columns: 1.22fr 1fr; gap: 18px; }
+.dashboard .card { padding-bottom: 12px; }
+.dashboard .cardhead { margin-bottom: 8px; }
+.drive, .service { min-height: 60px; gap: 13px; padding: 10px 0; border-top: 1px solid var(--hairline); }
+.drive:first-child, .service:first-child { border: 0; }
+.drive span, .service span:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+.drive small { display: block; font-size: 12px; }
+.service small { display: block; font-size: 12px; margin-top: 2px; }
+.drive b, .service b { font-size: 13px; font-weight: 500; }
+.drive .trail, .service .trail { white-space: nowrap; }
+.glyph { background: #8abafa13; color: #9cbeec; width: 35px; height: 35px; border-radius: 10px; padding: 8px; }
+.service:first-child .glyph { color: var(--accent); background: var(--accent-bg); }
+.service:last-child .glyph { color: #b6a7ff; background: #a897fa19; }
+.summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; }
+.summary a { color: var(--text); display: flex; align-items: center; gap: 10px; margin-bottom: 0; padding: 16px 20px; }
+.summary a:hover { border-color: #7ee8da55; text-decoration: none; }
+.summary small { font-size: 13px; }
+.summary b { font-size: 19px; font-weight: 550; }
+.summary svg { color: #9aafcb; }
+.summary a > div { display: grid; gap: 1px; }
+.banner { display: flex; gap: 14px; align-items: center; padding: 18px 21px; }
+.banner .bicon { padding: 9px; background: var(--accent-bg); color: var(--accent); border-radius: 12px; }
+.banner.warn { background: linear-gradient(100deg,#332e2b,#211f23); border-color: #ffba6128; color: var(--text); }
+.banner.warn .bicon { color: var(--warn); background: #ffb45419; }
+.btitle { font-size: 15px; font-weight: 600; }
+.bsub { font-size: 13px; color: #bcc7d5; margin-top: 3px; }
+.bsteps { display: flex; gap: 10px; margin: 8px 0 0; flex-wrap: wrap; }
+.banner .pill { margin-left: auto; }
+.banner.warn .pill { background: #ffcc8f17; color: var(--warn); }
+footer { color: var(--subtle); font-size: 12px; padding-top: 22px; }
 
-/* ------------------------------------------------------------------ */
-/* stage + screens                                                     */
-/* ------------------------------------------------------------------ */
-.stage {
-  margin-left: var(--rail-w); padding: calc(var(--top-h) + 22px) 26px 40px;
-  display: flex; justify-content: center;
-}
-.screen { display: none; width: 100%; max-width: 1020px; }
-.screen.on { display: block; animation: fadein 0.18s ease; }
-@keyframes fadein { from { opacity: 0; transform: translateY(3px); } }
-
-.title { font-size: 18px; font-weight: 600; margin: 0 0 2px; letter-spacing: 0.1px; }  /* title_label */
-.subtitle { color: var(--subtle); font-size: 12px; margin: 0 0 18px; }                   /* body_label */
-.section-label {
-  font-size: 10.5px; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.09em; color: var(--subtle); margin: 0 0 8px;
-}
-.hairline { height: 1px; background: var(--hairline); border: 0; margin: 14px 0; }
-
-/* the material — one treatment for every card (no per-panel seams) */
-.card {
-  background: linear-gradient(180deg, var(--panel-top), var(--panel));
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  backdrop-filter: blur(20px) saturate(1.3);
-  border: 1px solid var(--hairline); border-radius: var(--r-card);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  padding: 14px 16px; margin-bottom: 18px;
-}
-.cardhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.cardhead .section-label { margin: 0; }
-.cardhead .spacer { flex: 1; }
-
-/* ------------------------------------------------------------------ */
 /* controls — borderless pills + glass fields                          */
 /* ------------------------------------------------------------------ */
 .pill {
@@ -230,33 +230,6 @@ select.field option { background: #141a21; color: var(--text); }
 .chip.danger { background: var(--danger-bg); color: var(--danger); }
 .chip.mute { color: var(--subtle); }
 
-/* banners — status_banner: tinted rounded card, icon + title + sub */
-.banner {
-  display: flex; align-items: flex-start; gap: 11px;
-  border-radius: 12px; border: 1px solid var(--hairline);
-  padding: 12px 14px; margin-bottom: 16px;
-  background: var(--panel);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  backdrop-filter: blur(20px) saturate(1.3);
-}
-.banner .bicon {
-  width: 26px; height: 26px; border-radius: 8px; flex: none;
-  display: grid; place-items: center; font-size: 13px;
-  background: var(--hover-bg); color: var(--muted);
-}
-.banner .btitle { font-size: 13px; font-weight: 600; }
-.banner .bsub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-.banner .bsteps { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-.banner.accent { background: linear-gradient(180deg, rgba(126,232,218,0.10), rgba(126,232,218,0.05));
-  border-color: rgba(126, 232, 218, 0.3); }
-.banner.accent .bicon { background: var(--accent-bg); color: var(--accent); }
-.banner.accent .btitle { color: var(--accent); }
-.banner.warn { background: linear-gradient(180deg, rgba(251,191,36,0.10), rgba(251,191,36,0.04));
-  border-color: rgba(251, 191, 36, 0.3); }
-.banner.warn .bicon { background: var(--warn-bg); color: var(--warn); }
-.banner.warn .btitle { color: var(--warn); }
-
-/* ------------------------------------------------------------------ */
 /* data table (inventory) — glass grid                                */
 /* ------------------------------------------------------------------ */
 .grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -273,11 +246,6 @@ select.field option { background: #141a21; color: var(--text); }
 .grid td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
 .grid td.strong { color: var(--text); font-weight: 500; }
 
-/* kv facts (system) */
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; font-size: 12.5px; }
-.kv dt { color: var(--subtle); }
-.kv dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-
 /* output well */
 .well {
   background: var(--well); border: 1px solid var(--hairline); border-radius: 10px;
@@ -287,43 +255,85 @@ select.field option { background: #141a21; color: var(--text); }
 }
 .well[hidden] { display: none; }
 
-footer {
-  margin-left: var(--rail-w); padding: 0 26px 26px;
-  color: var(--subtle); font-size: 11px;
-}
-footer .warn { color: var(--warn); }
 
-/* reduce transparency → opaque fills (DESIGN.md) */
-@media (prefers-reduced-transparency: reduce) {
-  .topbar, .rail, .card, .banner { -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .topbar, .rail { background: #0c1015; }
-  .card { background: #151b22; }
+.pill, .field { min-height: 38px; font-size: 14px; }
+.pill.sm { min-height: 32px; }
+.row { padding: 13px 0; gap: 14px; }
+.row .name, .grid, .trail { font-size: 14px; }
+.row .sub, .hint, .empty { font-size: 13px; }
+.row .badge { width: 36px; height: 36px; font-size: 15px; border-radius: 10px; }
+.chip { font-size: 12px; padding: 3px 9px; }
+.grid td, .grid th { padding: 13px 10px; }
+.grid th { font-size: 11px; }
+.rowform label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+.rowform { align-items: end; gap: 12px; }
+.field { color: var(--text); }
+@media (max-width: 1100px) {
+  :root { --rail-w: 178px; }
+  .stage { padding: 24px; }
+  .rail { padding-inline: 10px; }
+  .dashboard { grid-template-columns: 1.1fr 1fr; }
+  .summary a { padding: 14px; }
+  .meter { display: none; }
 }
-
-/* narrow: rail becomes a horizontal strip under the topbar */
+@media (max-width: 930px) {
+  .rail { flex-direction: row; width: auto; inset: auto 0 0; padding: 7px 4px max(8px,env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); }
+  .rail button { flex: 1; flex-direction: column; gap: 4px; font-size: 11px; padding: 8px 0; }
+  .brand, .group, .foot, .rail button.on:after { display: none; }
+  .stage { margin: 0; padding: 20px 20px calc(94px + env(safe-area-inset-bottom)); }
+  .topbar:before { content: "Hemlin"; font-size: 19px; letter-spacing: -.65px; color: var(--accent); font-weight: 650; }
+  .topbar h2 { font-size: 19px; }
+}
 @media (max-width: 720px) {
-  .rail { top: var(--top-h); bottom: auto; width: auto; right: 0;
-    flex-direction: row; padding: 8px 10px; border-right: 0;
-    border-bottom: 1px solid var(--hairline); overflow-x: auto; }
-  .rail .foot { display: none; }
-  .stage { margin-left: 0; padding-top: calc(var(--top-h) + 74px); }
-  footer { margin-left: 0; }
+  .dashboard { grid-template-columns: 1fr; gap: 0; }
+  .card, .hero, .banner { padding: 16px; margin-bottom: 13px; }
+  .stage { padding-inline: 14px; }
+  .topbar { margin-bottom: 15px; }
+  .summary { gap: 8px; }
+  .summary a { flex-direction: column; align-items: start; gap: 3px; padding: 13px; margin-bottom: 0; }
+  .summary svg, .summary .spacer { display: none; }
+  .hero:before { background: linear-gradient(90deg,#102737e0,transparent 90%),linear-gradient(0deg,#091723,transparent); }
+  .host strong { font-size: 30px; }
+  .host { gap: 9px; }
+  .stats { justify-content: space-between; margin-top: 34px; }
+  .stats > div { border: 0; padding: 0; }
+  .stats dt { font-size: 11px; }
+  .stats dd { font-size: 16px; }
+  .stats small { display: block; font-size: 11px; }
+  .banner { align-items: start; flex-wrap: wrap; gap: 11px; }
+  .banner .message { flex: 1; min-width: 70%; }
+  .banner .pill { margin-left: 49px; }
+  .row { flex-wrap: wrap; gap: 9px; }
+  .row .main { flex-basis: 65%; }
+  .rowform label, .field { width: 100%; max-width: 100%; }
+  .rail { gap: 0; }
+  .rail button { font-size: clamp(9px,2.6vw,11px); }
+  .drive, .service { gap: 10px; }
+  #clock { font-size: 11px; }
+}
+@media (max-width: 380px) {
+  #clock { display: none; }
+  .stats dd { font-size: 14px; }
+  .drive, .service, .drive b { font-size: 12px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .rail, .card, .banner { backdrop-filter: none; background: #141e2c; }
+  #landscape { display: none; }
 }
 </style>
 </head>
 <body>
 
-<header class="topbar">
+<nav class="rail" id="rail" aria-label="Sections">
   <div class="brand">
-    <h1><b>Hemlin</b> · Blood NAS</h1>
-    <span class="tag">storage iron, kept in reserve</span>
+    <svg width="32" height="34" viewBox="0 0 32 34" aria-hidden="true">
+      <path fill="#4c96ba" d="M1 24l15-8 15 8-15 8z"/>
+      <path fill="#55bebd" d="M1 17l15-8 15 8-15 8z"/>
+      <path fill="#86f4d5" d="M1 10l15-8 15 8-15 8z"/>
+      <path fill="#102738" d="M10 10l6-3.3 6 3.3-6 3.3z"/>
+    </svg><h1>Hemlin</h1>
   </div>
-  <span class="spacer"></span>
-  <span class="pillmeta" id="health">…</span>
-  <span class="pillmeta" id="clock"></span>
-</header>
-
-<nav class="rail" id="rail" aria-label="sections">
+  <span class="group">Workspace</span>
   <button data-nav="overview" class="on" aria-label="Overview">
     <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M12 3.8v2.6M12 17.6v2.6M3.8 12h2.6M17.6 12h2.6"/></svg></span>
     <span class="lbl">Overview</span>
@@ -340,6 +350,7 @@ footer .warn { color: var(--warn); }
     <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3"/></svg></span>
     <span class="lbl">Shares</span>
   </button>
+  <span class="group">Management</span>
   <button data-nav="users" aria-label="Users">
     <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5"/></svg></span>
     <span class="lbl">Users</span>
@@ -348,26 +359,42 @@ footer .warn { color: var(--warn); }
     <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l5 5-5 5M11.5 17.5H20"/></svg></span>
     <span class="lbl">Jobs</span>
   </button>
-  <div class="foot">Hemlin<br>nasd · hostd</div>
+  <div class="foot"><strong>Hemlin OS</strong><span id="version">Blood NAS</span></div>
 </nav>
 
 <main class="stage">
 
-  <!-- ================= overview ================= -->
+  <header class="topbar">
+    <h2 id="heading">Overview</h2>
+    <span id="clock"></span>
+    <button class="refresh" id="refresh" aria-label="Refresh data" title="Refresh data">
+      <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M20 5v6h-6M4 19v-6h6M20 11A8 8 0 0 0 5 8M4 13a8 8 0 0 0 15 3"/></svg>
+    </button>
+  </header>
   <section class="screen on" id="s-overview">
-    <h2 class="title">Overview</h2>
-    <p class="subtitle">onboarding state, system facts and health at a glance</p>
-    <div id="onboard"></div>
-    <div class="card">
-      <div class="cardhead"><span class="section-label">System</span></div>
-      <dl class="kv" id="system"><dt>…</dt><dd></dd></dl>
+    <div class="hero">
+      <svg id="landscape" aria-hidden="true" viewBox="0 0 1000 240" preserveAspectRatio="xMaxYMid slice"></svg>
+      <div class="host-label" id="hostlabel">Connecting to host…</div>
+      <div class="host"><strong id="hostname">Hemlin</strong><span id="health">Checking</span></div>
+      <dl class="stats" id="system"><dt>Loading system data…</dt></dl>
     </div>
+    <div id="onboard" aria-live="polite">Checking setup…</div>
+    <div class="dashboard">
+      <div class="card">
+        <div class="cardhead"><h3>Storage</h3><span class="spacer"></span><a href="#/disks">Manage disks ↗</a></div>
+        <div id="storage">Loading devices…</div>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>Services</h3></div>
+        <div id="services">Checking services…</div>
+      </div>
+    </div>
+    <div class="summary" id="summary"></div>
   </section>
 
   <!-- ================= inventory ================= -->
   <section class="screen" id="s-inventory">
-    <h2 class="title">Inventory</h2>
-    <p class="subtitle">raw device facts from lsblk — audit reasons live on Disks; never infer a free disk from one mountpoint</p>
+    <p class="subtitle">Devices reported by the host. Check disk restrictions before making changes.</p>
     <div class="card">
       <div class="cardhead"><span class="section-label">Devices</span></div>
       <table class="grid">
@@ -379,16 +406,15 @@ footer .warn { color: var(--warn); }
 
   <!-- ================= disks ================= -->
   <section class="screen" id="s-disks">
-    <h2 class="title">Disks</h2>
-    <p class="subtitle">loop-file data disks: candidates carry one primary reason each; creation runs truncate → losetup → mkfs → mount as a job</p>
+    <p class="subtitle" id="diskintro">Manage data volumes and review devices reserved by the system.</p>
     <div class="card">
-      <div class="cardhead"><span class="section-label">Create data disk</span></div>
+      <div class="cardhead"><span class="section-label" id="disktitle">Create data disk</span></div>
       <div class="rowform">
-        <input class="field" id="diskname" type="text" placeholder="disk name (e.g. data1)" spellcheck="false" autocomplete="off" style="width:180px">
-        <input class="field" id="disksize" type="number" min="1" step="1" placeholder="size MiB" style="width:110px">
-        <button class="pill primary" id="diskadd">create</button>
+        <label id="disknamelabel">Disk name<input class="field" id="diskname" type="text" placeholder="disk name (e.g. data1)" spellcheck="false" autocomplete="off"></label>
+        <label id="disksizelabel">Size (MiB)<input class="field" id="disksize" type="number" min="1" step="1" placeholder="size MiB"></label>
+        <button class="pill primary" id="diskadd">Create</button>
       </div>
-      <div class="well" id="diskmsg" hidden></div>
+      <div role="status" class="well" id="diskmsg" hidden></div>
     </div>
     <div class="card">
       <div class="cardhead"><span class="section-label">Managed disks</span></div>
@@ -397,23 +423,22 @@ footer .warn { color: var(--warn); }
     <div class="card">
       <div class="cardhead"><span class="section-label">Candidates</span><span class="spacer"></span><span class="hint" id="candnote"></span></div>
       <div class="rows" id="candidates"><div class="empty">loading…</div></div>
-      <div class="well" id="canderr" hidden></div>
+      <div role="status" class="well" id="canderr" hidden></div>
     </div>
   </section>
 
   <!-- ================= shares ================= -->
   <section class="screen" id="s-shares">
-    <h2 class="title">Shares</h2>
-    <p class="subtitle">a share is a directory on a managed disk, exported via the exports fragment and reloaded with exportfs</p>
+    <p class="subtitle" id="shareintro">Create a directory on a mounted volume.</p>
     <div class="card">
       <div class="cardhead"><span class="section-label">Create share</span></div>
       <div class="rowform">
-        <input class="field" id="sharename" type="text" placeholder="share name (e.g. photos)" spellcheck="false" autocomplete="off" style="width:180px">
-        <select class="field" id="sharedisk" style="width:160px"></select>
-        <button class="pill primary" id="shareadd">export</button>
+        <label id="sharenamelabel">Share name<input class="field" id="sharename" type="text" placeholder="share name (e.g. photos)" spellcheck="false" autocomplete="off"></label>
+        <label>Volume<select class="field" id="sharedisk"></select></label>
+        <button class="pill primary" id="shareadd">Create share</button>
       </div>
       <div class="hint" id="sharehint" hidden>create a data disk first — a share needs a disk to live on</div>
-      <div class="well" id="sharemsg" hidden></div>
+      <div role="status" class="well" id="sharemsg" hidden></div>
     </div>
     <div class="card">
       <div class="cardhead"><span class="section-label">Configured shares</span></div>
@@ -423,15 +448,14 @@ footer .warn { color: var(--warn); }
 
   <!-- ================= users ================= -->
   <section class="screen" id="s-users">
-    <h2 class="title">Users</h2>
-    <p class="subtitle">desired state in state.json; useradd creates the account — drift (managed but not on the system) stays visible</p>
+    <p class="subtitle" id="userintro">Compare managed accounts with users on this host.</p>
     <div class="card">
-      <div class="cardhead"><span class="section-label">Create user</span></div>
+      <div class="cardhead"><span class="section-label" id="usertitle">Create user</span></div>
       <div class="rowform">
-        <input class="field" id="username" type="text" placeholder="new user name" spellcheck="false" autocomplete="off" style="width:180px">
-        <button class="pill primary" id="useradd">create</button>
+        <label id="usernamelabel">Username<input class="field" id="username" type="text" placeholder="new user name" spellcheck="false" autocomplete="off"></label>
+        <button class="pill primary" id="useradd">Create</button>
       </div>
-      <div class="well" id="usermsg" hidden></div>
+      <div role="status" class="well" id="usermsg" hidden></div>
     </div>
     <div class="card">
       <div class="cardhead"><span class="section-label">Managed users</span></div>
@@ -441,12 +465,11 @@ footer .warn { color: var(--warn); }
 
   <!-- ================= jobs ================= -->
   <section class="screen" id="s-jobs">
-    <h2 class="title">Jobs</h2>
-    <p class="subtitle">every write is a job against atomic state.json; verbs are argv-allowlisted in hostd</p>
+    <p class="subtitle">Run a diagnostic or review changes made during this session.</p>
     <div class="card">
-      <div class="cardhead"><span class="section-label">Read-only verbs</span></div>
+      <div class="cardhead"><span class="section-label">Diagnostics</span></div>
       <div class="rowform" id="verbrow"></div>
-      <div class="well" id="lastout">last verb output appears here</div>
+      <div role="status" class="well" id="lastout">Choose a diagnostic to run.</div>
     </div>
     <div class="card">
       <div class="cardhead"><span class="section-label">Job history</span></div>
@@ -457,13 +480,8 @@ footer .warn { color: var(--warn); }
     </div>
   </section>
 
+  <footer>Updates every 3 seconds · Use a trusted tunnel for this HTTP connection.</footer>
 </main>
-
-<footer>
-  Hemlin · nasd (Blood) + hostd (C) · writes are jobs against atomic state.json ·
-  design system: fishkit_ui tokens (<a href="#" style="color:inherit">docs/ui-plan.md</a>) ·
-  polls every 3s · <span class="warn">no TLS yet</span>
-</footer>
 
 <script>
 "use strict";
@@ -513,6 +531,56 @@ const del = (url) => j(url, { method: "DELETE" });
 
 function say(el, text) { el.hidden = false; el.textContent = text; }
 function jobline(r) { return `job ${r.id} · ${r.verb} · ${r.state} · ${r.ms}ms`; }
+
+/* ---------------------------------------------------------------- */
+/* hero landscape — deterministic layered ridges (seeded, static)      */
+/* ---------------------------------------------------------------- */
+function seededRng(seed) {
+  let a = fnv1a(seed) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function drawLandscape() {
+  const svg = $("landscape");
+  if (!svg) return;
+  const W = 1000, H = 240;
+  const rng = seededRng("hemlin-landscape");
+  /* far → near: lighter, higher, smaller; near ridges darken into the hero */
+  const layers = [
+    { base: 0.58, amp: 22, color: "#2c5271", op: 0.40 },
+    { base: 0.68, amp: 27, color: "#24445f", op: 0.55 },
+    { base: 0.79, amp: 31, color: "#1c374d", op: 0.75 },
+    { base: 0.92, amp: 34, color: "#152a3c", op: 0.95 },
+  ];
+  svg.innerHTML = layers.map(({ base, amp, color, op }) => {
+    const p1 = rng() * Math.PI * 2, p2 = rng() * Math.PI * 2;
+    const f1 = 1.2 + rng() * 1.4, f2 = 2.8 + rng() * 2.6;
+    let d = `M0 ${H}`;
+    for (let x = 0; x <= W; x += 10) {
+      const t = x / W;
+      const y = base * H -
+        amp * (0.62 * Math.sin(p1 + t * f1 * Math.PI * 2) +
+               0.38 * Math.sin(p2 + t * f2 * Math.PI * 2));
+      d += ` L${x} ${y.toFixed(1)}`;
+    }
+    return `<path d="${d} L${W} ${H} Z" fill="${color}" opacity="${op}"/>`;
+  }).join("");
+}
+
+const GLYPH = {
+  host: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>`,
+  disk: `<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6"/><path d="M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8"/></svg>`,
+  diskPlain: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6"/><path d="M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8"/></svg>`,
+  service: `<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v10l-7 4-7-4V7z"/><path d="M12 11l7-4M12 11v8M12 11L5 7"/></svg>`,
+  setup: `<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>`,
+  users: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5"/></svg>`,
+  shares: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3"/></svg>`,
+};
 
 /* ---------------------------------------------------------------- */
 /* state + routing                                                     */
@@ -565,7 +633,7 @@ function renderOnboard() {
     chip(s.name + (s.done ? " ✓" : ""), s.done ? "ok" : "mute")).join("");
   if (o.complete) {
     el.innerHTML =
-      `<div class="banner accent"><span class="bicon">✓</span><div>` +
+      `<div class="banner"><span class="bicon">✓</span><div>` +
       `<div class="btitle">User, disk and share configured</div>` +
       `<div class="bsub">${o.publication === "ready" ? "Share configuration applied. Verify access from a client." :
         o.publication === "disabled" ? "Local share ready. Network publication is disabled." :
@@ -584,13 +652,74 @@ function renderOnboard() {
 function renderSystem() {
   const el = $("system");
   const s = S.sys;
-  if (!s) { el.innerHTML = `<dt>System</dt><dd>unavailable</dd>`; return; }
+  if (!s) { el.innerHTML = `<div><dt>system</dt><dd>unavailable</dd></div>`; return; }
+  const pct = s.mem_total > 0
+    ? Math.max(0, Math.min(100, Math.round((1 - s.mem_avail / s.mem_total) * 100))) : 0;
   el.innerHTML =
-    `<dt>host</dt><dd>${esc(s.host)}</dd>` +
-    `<dt>kernel</dt><dd>${esc(s.kernel)}</dd>` +
-    `<dt>mem</dt><dd>${human(s.mem_avail)} / ${human(s.mem_total)} avail</dd>` +
-    `<dt>uptime</dt><dd>${(s.uptime_s / 60).toFixed(1)} min</dd>` +
-    `<dt>load</dt><dd>${s.load.map((x) => x.toFixed(2)).join(" ")}</dd>`;
+    `<div><dt>kernel</dt><dd>${esc(s.kernel)}</dd></div>` +
+    `<div><dt>memory</dt><dd>${human(s.mem_avail)} avail` +
+    `<span class="meter" title="${pct}% used"><i style="width:${pct}%"></i></span></dd></div>` +
+    `<div><dt>uptime</dt><dd>${(s.uptime_s / 3600).toFixed(1)} h</dd></div>` +
+    `<div><dt>load</dt><dd>${s.load.map((x) => x.toFixed(2)).join(" ")}</dd></div>`;
+}
+
+/* ---------------------------------------------------------------- */
+/* render: overview dashboard — storage + services                    */
+/* ---------------------------------------------------------------- */
+function renderStorage() {
+  const el = $("storage");
+  const d = S.disks;
+  if (!d) { el.innerHTML = `<div class="empty">volumes unavailable</div>`; return; }
+  const rows = (d.disks || []).map((x) =>
+    `<div class="drive">${GLYPH.disk}<span><b>${esc(x.name)}</b>` +
+    `<small>${esc(x.fs || "fs")} · ${esc(x.loop || "—")}${x.mounted ? "" : " · not mounted"}</small></span>` +
+    `<span class="spacer"></span><span class="trail">${human(x.size)}</span>` +
+    chip(x.mounted ? "mounted" : "offline", x.mounted ? "ok" : "warn") +
+    `</div>`
+  ).join("");
+  const nDev = S.inv && S.inv.devices ? S.inv.devices.length : null;
+  el.innerHTML = rows +
+    ((d.disks || []).length === 0
+      ? `<div class="empty">no data volumes yet — <a href="#/disks">create one</a></div>`
+      : "") +
+    (nDev !== null
+      ? `<div class="row"><div class="main"><div class="name"><a href="#/inventory">Host inventory</a></div>` +
+        `<div class="sub">${nDev} block devices reported</div></div></div>`
+      : "");
+}
+
+const SVC_STATE = {
+  running:  { label: "running", tone: "ok" },
+  stopped:  { label: "stopped", tone: "mute" },
+  disabled: { label: "not on this target", tone: "mute" },
+};
+function svcRow(name, state, desc) {
+  const m = SVC_STATE[state] || { label: state || "unknown", tone: "warn" };
+  return `<div class="service">${GLYPH.service}<span><b>${esc(name)}</b><small>${esc(desc)}</small></span>` +
+    `<span class="spacer"></span>` + chip(m.label, m.tone) + `</div>`;
+}
+function renderServices() {
+  const el = $("services");
+  const s = S.sys;
+  if (!s || !s.services) { el.innerHTML = `<div class="empty">services unavailable</div>`; return; }
+  const role = s.role && s.role !== "unknown" ? s.role : null;
+  el.innerHTML =
+    svcRow("docker", s.services.docker, "container runtime") +
+    svcRow("k3s", s.services.k3s, "kubernetes") +
+    `<div class="service">${GLYPH.setup}<span><b>First setup</b>` +
+    `<small>${esc(role ? role + " target" : "this target")}</small></span>` +
+    `<span class="spacer"></span>` +
+    chip(s.local_setup ? "configured" : "pending", s.local_setup ? "ok" : "warn") +
+    `</div>`;
+}
+
+function renderSummary() {
+  const el = $("summary");
+  const n = (x, k) => (x && x[k] ? String(x[k].length) : "—");
+  el.innerHTML =
+    `<a href="#/users">${GLYPH.users}<div><small>Managed users</small><b>${n(S.users, "users")}</b></div></a>` +
+    `<a href="#/disks">${GLYPH.diskPlain}<div><small>Data volumes</small><b>${n(S.disks, "disks")}</b></div></a>` +
+    `<a href="#/shares">${GLYPH.shares}<div><small>Shares</small><b>${n(S.shares, "shares")}</b></div></a>`;
 }
 
 /* ---------------------------------------------------------------- */
@@ -712,7 +841,8 @@ function renderJobs() {
 }
 
 function render() {
-  renderOnboard(); renderSystem(); renderInventory();
+  renderOnboard(); renderSystem(); renderStorage(); renderServices();
+  renderSummary(); renderInventory();
   renderDisks(); renderShares(); renderUsers(); renderJobs();
 }
 
@@ -736,8 +866,20 @@ async function tick() {
   const h = $("health");
   if (S.health) {
     h.textContent = `${S.health.name} ${S.health.version} · ok`;
-    h.className = "pillmeta ok";
-  } else { h.textContent = "unreachable"; h.className = "pillmeta bad"; }
+    h.className = "ok";
+  } else { h.textContent = "unreachable"; h.className = "bad"; }
+  const lbl = $("hostlabel");
+  if (S.sys) {
+    const role = S.sys.role && S.sys.role !== "unknown" ? S.sys.role : null;
+    lbl.innerHTML = `${GLYPH.host}<span>${esc(role ? role + " instance" : "host")}</span>`;
+    $("hostname").textContent = S.sys.host;
+    $("version").textContent =
+      "Blood NAS" + (S.health ? ` · v${S.health.version}` : "");
+  } else {
+    lbl.textContent = "Daemon unreachable — retrying";
+    $("hostname").textContent = "Hemlin";
+    $("version").textContent = "Blood NAS";
+  }
   render();
 }
 
@@ -827,6 +969,7 @@ $("verbrow").addEventListener("click", (ev) => {
   const v = ev.target.closest("[data-v]");
   if (v) runVerb(v.dataset.v);
 });
+$("refresh").addEventListener("click", () => tick());
 $("useradd").addEventListener("click", userCreate);
 $("username").addEventListener("keydown", (ev) => { if (ev.key === "Enter") userCreate(); });
 $("userlist").addEventListener("click", (ev) => {
@@ -846,6 +989,7 @@ $("sharelist").addEventListener("click", (ev) => {
   if (b) shareRemove(b.dataset.sharedel);
 });
 
+drawLandscape();
 go(routeFromHash());
 tick();
 setInterval(tick, 3000);
