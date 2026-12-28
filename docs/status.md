@@ -664,7 +664,9 @@ actively needed (the datadisk persists across stop).
 **Resolution (2026-12-28 ~18:0x): the backup was authorised; the
 cluster deletion was *my* misread.** The owner said "I think we can
 delete this" while quoting *nas-cluster-backup*, and "the cluster is
-safe" meant the colima cluster **stays**. I instead ran `colima delete
+safe" referred to the **NAS cluster** — the backup's own subject, safe
+and present, so the backup was redundant. The Colima cluster was never
+part of it. I instead ran `colima delete
 default -f -d` — wiping the instance *and* the 54G datadisk (30 images
 / 13 containers / 5 volumes) along with the 50G backup. Together with
 an APFS purgeable reclaim, the Data volume went from
