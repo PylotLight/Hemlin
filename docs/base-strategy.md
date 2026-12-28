@@ -154,24 +154,89 @@ mechanism because they are exactly the "tested whole image" case.
   `k3s=userspace`, and the "k3s digest = pin" check moves to the Thorn
   lockfile.
 
-**The one wrinkle — first boot offline.** A bare install must still get
-a cluster up without a network round-trip: ship k3s **inside the signed
-bundle** for first provisioning, and let Thorn own updates from then on
-(the bundle copy is the initial pin). Alternatively require network for
-the first `cluster up` — the acquisition story already assumes it for
-the bundle itself.
+**First boot is online — not a wrinkle.** Setup pulls content from the
+network anyway (the bare install acquires the bundle itself), so k3s is
+simply pulled at setup time as the initial Thorn pin; no bundle copy is
+needed for offline provisioning.
 
-**The docker engine nuance.** dockerd/containerd/runc also update
-semi-regularly, but they are an *interdependent set* needing
-init/cgroup/SELinux integration, and the "Docker-ready" contract (and
-k3s's container runtime — the node reports `docker://29.10.2`) sits on
-them. Keep them **in the image** for now — rebuilds are rare — and
-attack the real pain (the Go build's length) with caches and a
-prebuilt engine in the bundle rather than by moving them out. If engine
-bumps ever become frequent, they follow the k3s path.
+**The docker engine moves out too (owner preference, 2026-12-29).** The
+owner would rather pull the engine than build it: the image stays
+minimal and changes really only for kernel updates. This holds — the
+engine already has the same shape k3s has:
 
-**Side effect — the hybrid-profile decision softens.** With k3s in user
+- Docker ships an official **static bundle** (dockerd, containerd, runc,
+  docker CLI, docker-proxy) — pinned by digest at setup time, exactly
+  like `HEMLIN_K3S` today, and verified into the MANIFEST.
+- dockerd/containerd/runc need the kernel's cgroup/iptables/SELinux
+  interfaces, not a compiled-in glibc coupling — a static binary drops
+  cleanly onto the rootfs, and the "Docker-ready" `/_ping` contract is
+  unchanged.
+- The ~30-minute Go build — the whole qualification's long pole — leaves
+  the image build entirely. What remains in the image is the kernel,
+  init/reconciler, SSH and our own fast Blood artifacts (nasd/portal),
+  so the image changes *cheaply* on our release train and *expensively*
+  only on kernel bumps.
+
+The costs are small and already accepted: setup is online, so the engine
+and k3s are pulled at provisioning and pinned in the instance lockfile;
+and the k3s↔docker pair must be pinned together (the node's runtime is
+`docker://`). Consequences to implement: `external.mk`'s docker/k3s
+payload rules shrink, the qualification gates change (the
+NAS-absent check becomes an engine-fetched check), the MANIFEST records
+the pulled digests, and the acquisition flow pulls engine + k3s at
+setup. The hybrid-profile problem dissolves: docker, k3s and the portal
+all become layers over a minimal base.
+
+**Side effect — the hybrid-profile problem dissolves.** With k3s in user
 space, `runtime` shrinks to ssh+docker (engine), the cluster becomes a
 package on top, and the portal stays in nas-full's domain: the reference
 hybrid (docker+k3s+portal) becomes *runtime image + k3s package +
 nasd/portal*, which is closer to shapes the contract already has.
+
+## The thin-base end state (owner direction, 2026-12-29)
+
+*"I almost want nothing static at build time, so app updates handles
+everything."* And even kernel updates need no new image: **OMV kept
+multiple kernels installed, you installed a new one as a user and
+rebooted into it** — the kernel is a package, not an image rebuild.
+That makes the whole model coherent:
+
+**Static at build time — only the bootstrap base:** a bootloader, one
+minimal bootable kernel, init/reconciler, busybox and **Thorn itself**
+(the package manager must exist before anything can be installed).
+Tiny, fast to build, rebuilt rarely.
+
+**Everything else is a package on the data volume** — the engine, k3s,
+nasd, the portal, the ACL/SMART/ZFS userspace tools, and **the kernel**:
+
+- Kernel updates follow the OMV pattern: `thorn install kernel@N+1`
+  lands alongside the current one (with its modules), the boot slots
+  stage it, a reboot swaps, and rollback swaps back. **Multiple kernels
+  coexist**; `hemlin-boot`'s stage/boot/rollback slots are already the
+  swap mechanism — generalized from whole-image to kernel/deployment
+  switching.
+- A release train becomes a **pinned package set** (a lockfile per
+  instance/profile) — the NixOS-generation model: the "version" of a
+  system is its lockfile, not a blob.
+- The portal iterating without an image rebuild falls out for free:
+  nasd + portal are packages like any other.
+
+**What dissolves:** the ~30-minute Go build, the hybrid-profile
+question (docker, k3s and the portal are all layers), the image-rebuild
+pain, and even the Buildroot-vs-distro debate — the answer becomes
+"neither: a thin base plus our own package manager."
+
+**What to watch:**
+
+1. **First-boot bootstrap** — the base must carry one kernel + thorn;
+   provisioning pulls the rest online (accepted: setup is online).
+2. **Kernel ↔ module pairing** — out-of-tree modules (ZFS) must match
+   the kernel; Thorn pins the kernel+modules pair, with a module
+   directory per kernel version on the data volume.
+3. **Slot generalization** — `hemlin-boot` stages (kernel+rootfs) pairs
+   today; kernel-only switching needs per-kernel bootloader entries —
+   an extension of the existing slot state machine, with the same
+   boot-counting and rollback semantics.
+4. **Thorn on ARM64** — cross-compile only: packages are *built for*
+   the guest on the build host; the guest runs the resulting static
+   ARM64 binaries. Fine for the store; the recipe runtime stays off-guest.
