@@ -9,12 +9,14 @@ The browser connects through SSH. The guest needs no desktop.
 Use Bash 4+, Buildroot 2026.11 and the Linux ARM64 Blood 0.0.25 toolchain.
 Set `BUILDROOT` to the Buildroot source directory and `BLOOD_DIR` to the
 directory containing the Linux compiler, `std-store` and `share`.
-From the Hemlin checkout on a Mac with the configured Fedora builder,
-run the configuration checks and then the build.
+Build the browser bundle on the development host with Blood 0.0.25
+and lld. Run the image build on a Linux ARM64 Buildroot builder.
+The older Mac wrapper still provisions Fedora and is unnecessary here.
 
 ```sh
-bash scripts/build-os.sh --check
-bash scripts/build-os.sh
+bash scripts/build-portal.sh
+bash scripts/build-runtime.sh --check --target nas-full
+bash scripts/build-runtime.sh --target nas-full
 images="$PWD/bin/nas-full"
 ```
 
@@ -25,12 +27,17 @@ absolute directory on the Mac. A configuration check alone creates no image.
 
 | Build option | Output | Services with `hemlin_host=1` |
 | --- | --- | --- |
-| `--target sbc-minimal` | `bin/sbc-minimal` | Persistent state only |
-| `--target cloud-base` | `bin/cloud-base` | State and key-only SSH |
+| `--target sbc-minimal` | `bin/sbc-minimal` | Persistent state and local read-only portal |
+| `--target cloud-base` | `bin/cloud-base` | State, read-only portal and key-only SSH |
 | `--target nas-full` (Mac default) | `bin/nas-full` | SSH, NAS restore, nasd and portal |
-| Linux `build-runtime.sh` without options | `bin/runtime` | NAS-full plus Docker and k3s |
+| `--target runtime` (Linux default) | `bin/runtime` | Key-only SSH, Docker and k3s. No NAS daemon, restore or portal. |
 
-These are ARM64 virt images. Physical SBC boot still needs board
+There are four targets. The runtime image has no portal and rejects NAS
+role overrides. The other three serve the Blood portal on guest loopback port 8199.
+For cloud-base, forward that port over SSH. SBC has no SSH or external
+listener by default. The two read-only roles skip NAS state restoration
+and reject non-GET requests. HemVM's native NAS loader still requires
+the NAS target. These are ARM64 virt images. Physical SBC boot still needs board
 qualification. Each profile has its own Buildroot output tree. The root
 contains the target and payload in `/usr/share/hemlin/MANIFEST`. The
 deployment manifest also records the profile and image hashes.
@@ -72,7 +79,7 @@ real accounts, filesystems and exported shares still needs the
 kernel command line. Without `hemlin_host` or `hemlin_host=1` the managed
 services stay off. A single `hemlin_role=` override can reduce services
 within the image. Conflicting selectors, unknown payloads and requests
-for extra services fail. Self-tests suppress Docker and k3s.
+for extra services fail. The runtime rejects NAS self-tests and role changes.
 
 The init script mounts the ext4 state disk at `/run/state`, checks its
 `hemlin-host-v1` marker and binds its `lib` directory to `/var/lib`.
@@ -97,13 +104,19 @@ HEMVM_BIN=/absolute/path/to/hemvm/bin/hemvm bash scripts/ci.sh --strict native-q
 ```
 
 The first stage boots twice and checks the SSH identity, portal and
-persistent state. The second uses Bun, GNU timeout and five disposable
-boots to check reduced roles, parse the fresh onboarding response and
-restore seeded account and disk state twice.
+persistent state. The second uses Bun, GNU timeout and six disposable
+boots to check reduced roles, reject writes on read-only profiles, parse
+first setup and restart responses, and restore seeded account and disk state
+twice. Each boot checks the HTTP-served WASM against the module tested by Bun.
 
-On 2026-12-28 those guest checks passed on a disposable fixture assembled
-from the cached ARM64 runtime with updated guest files. All four
-Buildroot configuration checks passed. The [native two-boot test](native-vm.md#qualification-evidence)
-also passed on an earlier runtime fixture. The updated onboarding response
-was verified under QEMU only. Clean release builds, physical boards and
+On 2026-12-28 both guest checks passed on disposable copies of a cached
+ARM64 kernel and root filesystem with cross-compiled Blood 0.0.25 programs,
+current init scripts and portal assets. Reduced roles were exercised as
+boot overrides. The runtime fixture had nasd and the portal removed.
+HemVM's `bun tests/runtime-qemu.ts /path/to/runtime` reached Docker and
+k3s readiness twice, retained the SSH identity and unmounted state before
+each poweroff. All four Buildroot configuration checks passed.
+
+These runs used QEMU. Apple Virtualization.framework was unavailable.
+Clean release builds, the separate reduced images, physical boards and
 full first-user provisioning still need qualification.

@@ -10,15 +10,14 @@ profile=runtime
 if [[ $# == 2 && $1 == --target ]]; then profile=$2; shift 2; fi
 [[ $# == 0 ]] || exit 2
 case "$profile" in
-    sbc-minimal|cloud-base|nas-full) target=$profile ;;
-    runtime) target=nas-full ;;
+    sbc-minimal|cloud-base|nas-full|runtime) target=$profile ;;
     *) echo "Unknown target: $profile" >&2; exit 2 ;;
 esac
 out="$PWD/bin/$profile-build"
 dest="$PWD/bin/$profile"
 grep -Fx 'export BR2_VERSION := 2026.11' "$br/Makefile"
 kernel=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/configs/hemlin_virt_defconfig)
-blood=$(sed -n 's/^ *toolchain: "\([0-9.]*\)".*/\1/p' nasd/package.blood)
+blood=$(sed -n 's/^ *toolchain: "\([0-9.]*\)".*/\1/p' os/reconcile/package.blood)
 project_ver=$(cat VERSION)
 [[ -n $kernel && -n $blood && -n $project_ver ]]
 compiler="${BLOOD_DIR:-$HOME/repos/Personal/bloodos/vendor/blood-$blood}/blood"
@@ -28,7 +27,6 @@ config() {
     if [[ $profile == runtime ]]; then
         echo 'BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/linux.fragment $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/runtime.fragment"'
         echo 'BR2_TARGET_ROOTFS_EXT2_SIZE="1536M"'
-        grep DROPBEAR os/configs/nas-full.fragment
         cat os/configs/runtime.fragment
     else
         cat "os/configs/$target.fragment"
@@ -89,7 +87,7 @@ file -L "$compiler" | grep -E 'ELF.*aarch64'
 opts=(-C "$br" O="$out" BR2_EXTERNAL="$PWD/os" HEMLIN_TARGET="$target"
       HEMLIN_RECONCILE="$out/hemlin-reconcile")
 (cd os/reconcile && BLOOD_CPU=generic "$compiler" build --release --opt z --lto full -o "$out/hemlin-reconcile")
-if [[ $target == nas-full ]]; then
+if [[ $profile != runtime ]]; then
     (cd nasd && BLOOD_CPU=generic "$compiler" build --release --opt z --lto full -o "$out/hemlin-nasd")
     opts+=(HEMLIN_NASD="$out/hemlin-nasd")
 fi
@@ -116,6 +114,9 @@ make "${opts[@]}" BR2_DEFCONFIG="$out/${profile}_defconfig" defconfig
 check_config "$out/.config"
 make "${opts[@]}" BR2_JLEVEL="${JOBS:-2}"
 if [[ $profile == runtime ]]; then
+    for path in usr/bin/hemlin-nasd usr/libexec/hemlin-restore-nas usr/libexec/hemlin-nas usr/share/hemlin/web; do
+        if [[ -e "$out/target/$path" ]]; then echo "Unexpected runtime file: $path" >&2; exit 1; fi
+    done
     echo "$digest  $out/target/usr/bin/k3s" | sha256sum -c -
     for opt in VETH BRIDGE_NETFILTER VXLAN CGROUP_BPF OVERLAY_FS NET_NS NF_NAT; do
         grep -Fx "CONFIG_${opt}=y" "$out/build/linux-$kernel/.config"

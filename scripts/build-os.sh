@@ -24,17 +24,17 @@ input_paths() {
 if [[ ${1:-} == --check && $# == 1 ]]; then
   mapfile -t check < <(input_paths)
   tar -C "$br" -cf - "${check[@]}" | tar -tf - | grep -Fx board/qemu/aarch64-virt/linux.config
-  for target in sbc-minimal cloud-base nas-full; do
+  for target in sbc-minimal cloud-base nas-full runtime; do
     bash scripts/build-runtime.sh --check --target "$target"
   done
   exit 0
 fi
 target=nas-full
 if [[ $# == 2 && $1 == --target ]]; then target=$2; shift 2; fi
-[[ $# == 0 ]] || { echo "usage: bash scripts/build-os.sh [--check | --target sbc-minimal|cloud-base|nas-full]" >&2; exit 2; }
+[[ $# == 0 ]] || { echo "usage: bash scripts/build-os.sh [--check | --target sbc-minimal|cloud-base|nas-full|runtime]" >&2; exit 2; }
 case "$target" in
-  sbc-minimal|cloud-base|nas-full) ;;
-  *) echo 'Use --target sbc-minimal|cloud-base|nas-full' >&2; exit 2 ;;
+  sbc-minimal|cloud-base|nas-full|runtime) ;;
+  *) echo 'Use --target sbc-minimal|cloud-base|nas-full|runtime' >&2; exit 2 ;;
 esac
 vendor=${BLOOD_DIR:-"$HOME/repos/Personal/bloodos/vendor/blood-0.0.25"}
 file -L "$vendor/blood" | grep -E 'ELF.*aarch64'
@@ -61,7 +61,9 @@ if [[ -n $archive ]]; then
   agent=on
 fi
 hemlin_guest_send "$vendor" hemlin-build/compiler blood std-store share
-hemlin_guest_send . hemlin-build os nasd web/index.html scripts/build-runtime.sh VERSION
+inputs=(os scripts/build-runtime.sh VERSION)
+if [[ $target != runtime ]]; then inputs+=(nasd web/index.html web/portal); fi
+hemlin_guest_send . hemlin-build "${inputs[@]}"
 thorn=off
 if [[ -n ${HEMLIN_THORN:-} ]]; then
   hemlin_guest bash -ec 'cat > "$HOME/hemlin-build/thorn"' < "$HEMLIN_THORN"

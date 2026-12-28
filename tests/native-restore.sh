@@ -6,6 +6,15 @@ runtime=${1:-bin/nas-full}
 tmp=$(mktemp -d)
 trap 'status=$?; if [[ $status != 0 && -f ${log:-} ]]; then tail -45 "$log"; fi; rm -rf -- "$tmp"' EXIT
 export PATH="/opt/homebrew/opt/e2fsprogs/sbin:$PATH"
+# Compare what the guest serves over HTTP to the exact module executed here.
+wasm=$(bun -e '
+    const html = await Bun.file("web/portal/index.html").text();
+    const path = html.match(/src="(\/portal\/assets\/live\.[a-f0-9]+\.wasm)"/)[1];
+    const bytes = await Bun.file("web" + path).arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    if (instance.exports.bw_root(0) !== 0x42574f50) process.exit(1);
+    console.log(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
+')
 base="$tmp/seed/lib/hemlin"
 mkdir -p "$base/disks" "$base/mnt"
 echo hemlin-host-v1 > "$tmp/seed/format"
@@ -38,7 +47,18 @@ mount -t sysfs sys /sys
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /tmp
 /etc/init.d/S96host start
-if [ -s /run/hemlin-nasd.pid ]; then
+url=http://127.0.0.1:8199
+wget -qO /tmp/portal "$url/"
+asset=$(grep -o '/portal/assets/live\.[a-f0-9]*\.wasm' /tmp/portal | head -1)
+if [ -n "$asset" ] && wget -qO /tmp/live.wasm "$url$asset"; then
+    echo "PORTAL_WASM $(sha256sum /tmp/live.wasm | cut -d ' ' -f 1)"
+fi
+if [ "$phase" = sbc-minimal ] || [ "$phase" = cloud-base ]; then
+    wget -S -O /dev/null --post-data='{"name":"admin"}' "$url/api/users" 2>&1 | grep -q '403' && echo PORTAL_WRITE_DENIED
+    ! pidof dockerd k3s && [ ! -d /run/hemlin-data ] && echo NO_NAS_SERVICES
+    ! pidof dropbear && echo NO_SSH
+    wget -qO- http://127.0.0.1:8199/portal/inventory/ | grep -q '/portal/assets/live.' && echo PORTAL_PAGE_OK
+elif [ -s /run/hemlin-nasd.pid ]; then
     wget -qO- http://127.0.0.1:8199/api/onboarding; echo
     if [ "$phase" = fresh ]; then
         api=http://127.0.0.1:8199/api
@@ -71,10 +91,15 @@ GUEST
         -drive "if=virtio,format=raw,file=$state" \
         -device virtio-rng-pci \
         2>&1 | tr -d '\r' > "$log"
+    grep -Fxq "PORTAL_WASM $wasm" "$log"
+    echo "PORTAL_WASM $phase $wasm"
     case "$phase" in
         sbc-minimal|cloud-base)
             grep -Fxq "HEMLIN_ROLE $phase" "$log"
             grep -Fxq NO_NAS_SERVICES "$log"
+            grep -Fxq HEMLIN_PORTAL_READY "$log"
+            grep -Fxq PORTAL_PAGE_OK "$log"
+            grep -Fxq PORTAL_WRITE_DENIED "$log"
             if [[ $phase == cloud-base ]]; then
                 grep -q '^HEMLIN_SSH_READY ' "$log"
             else

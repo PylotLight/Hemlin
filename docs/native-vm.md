@@ -52,7 +52,7 @@ bin/hemvm load native --images "$images" --instance "$HOME/.hemlin-vm/first"
 ## Runtime build
 
 Use a Linux ARM64 build host with Buildroot 2026.11 sources and host
-prerequisites, a Linux ARM64 Blood toolchain matching the nasd manifest,
+prerequisites, a Linux ARM64 Blood toolchain matching the reconciler manifest,
 Clang, LLD, GCC, curl and network access for uncached packages. Set
 `BUILDROOT` and `BLOOD_DIR` to absolute directories when using a different
 layout from the existing build scripts. No guest package manager or Lima
@@ -66,7 +66,7 @@ bash scripts/build-runtime.sh
 The check also works on macOS. It resolves the ARM64 Buildroot config
 and checks the compiler architecture. The Linux build produces
 `bin/runtime/{Image,rootfs.ext2,MANIFEST}` in a separate output tree.
-It rebuilds nasd, includes Docker Engine, containerd, runc and the Docker
+It omits nasd and the portal, includes Docker Engine, containerd, runc and the Docker
 CLI, and checks the pinned k3s binary before and after image assembly.
 Deploy the three matching files together on the Mac.
 
@@ -80,8 +80,8 @@ leaving the persistent native instance and existing client contexts alone.
 bin/hemvm native qualify --images /absolute/path/to/hemlin/bin/runtime
 ```
 
-Both boots require Docker, a Ready k3s node, successful Blood inventory,
-the enrolled SSH host key and a working portal. SSH forwards the Docker
+Both boots require Docker, a Ready k3s node and the enrolled SSH host key.
+SSH forwards the Docker
 Unix socket directly. The supervisor checks Docker's `/_ping` before
 publishing the local kubeconfig. The first boot writes a random token to
 a Docker volume and a Kubernetes ConfigMap and creates an nginx deployment
@@ -103,10 +103,10 @@ bin/hemvm native run --images /absolute/path/to/hemlin/bin/runtime
 
 The default runtime instance lives under `~/.hemlin-vm/native`. Its
 32 GiB sparse disk holds the host key and persistent `/var/lib`, including
-Docker, k3s and the portal state. Preserve that disk and the matching
+Docker and k3s. Preserve that disk and the matching
 client key. The SSH login has Docker and cluster administrator privileges.
-The portal runs unprivileged and listens on guest loopback. Use a separate
-`--instance` directory for experiments with a nas-full bundle.
+Use a separate `--instance` directory for a nas-full bundle. The manager
+refuses state disks without a profile marker or from another profile.
 
 After the supervisor reports readiness, run the following in another
 terminal. The test pulls an ARM64 container, creates a disposable nginx

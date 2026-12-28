@@ -10,16 +10,34 @@ esac
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 nasd=hemlin-nasd
 if [ "$1" = stop ]; then
+    # Give the API server time to close its database before stopping Docker.
+    wait_stopped() {
+        [ -s "$1" ] || return 0
+        pid=$(cat "$1")
+        for attempt in $(seq 1 12); do
+            kill -0 "$pid" 2>/dev/null || return 0
+            sleep 1
+        done
+        echo "Still running after TERM: $pid" >&2
+    }
     # The k3s supervisor owns the server: TERM it and it stops k3s.
     if [ -s /run/k3s-supervisor.pid ]; then
         start-stop-daemon -K -p /run/k3s-supervisor.pid || :
+        wait_stopped /run/k3s.pid
     fi
     for service in dockerd "$nasd"; do
         if [ -s "/run/$service.pid" ]; then
             start-stop-daemon -K -p "/run/$service.pid" -x "/usr/bin/$service" || :
+            wait_stopped "/run/$service.pid"
         fi
     done
     sync
+    if [ "$role" = runtime ]; then
+        umount /etc/rancher/node
+        umount -R /var/lib
+        umount -R /run/state
+        echo HEMLIN_STATE_UNMOUNTED
+    fi
     exit 0
 fi
 [ "$1" = start ] || exit 0
@@ -44,14 +62,31 @@ if [ -x /usr/bin/thorn ]; then
     chown thorn:thorn "/var/lib/thorn/$role"
     start-stop-daemon -S -c thorn -x /usr/libexec/hemlin-reconcile -- sync "$role"
 fi
+start_portal() {
+    export HEMLIN_ROLE="$role"
+    ip link set lo up
+    PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
+        -x "/usr/bin/$nasd"
+    for attempt in $(seq 1 20); do
+        if wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'; then
+            wget -qO- http://127.0.0.1:8199/ | grep -Fq '/portal/assets/live.'
+            echo HEMLIN_PORTAL_READY
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
 if [ "$role" = sbc-minimal ]; then
+    cd /
+    start_portal
     echo HEMLIN_STATE_READY
     exit 0
 fi
 mkdir -p /run/etc-upper /run/etc-work
 chmod 755 /run/etc-upper
 mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
-if [ "$role" != cloud-base ]; then
+if [ "$role" = nas-full ]; then
     [ ! -L /var/lib/hemlin ]
     mkdir -p /var/lib/hemlin
     chown nobody:nobody /var/lib/hemlin
@@ -62,30 +97,23 @@ chown -R probe:probe /run/probe
 if [ ! -f hostkey ]; then
     dropbearkey -t ed25519 -f hostkey >/dev/null
 fi
+# The DHCP client stays alive to renew the lease. Its working directory
+# must not pin the persistent disk when the services shut down.
+cd /
 ip link set lo up
 ip link set eth0 up
 udhcpc -i eth0 -n -t 8 -T 2 -p /run/udhcpc.pid
 ip=$(ip -4 addr show dev eth0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}')
 test -n "$ip"
 dropbear -E -s -w -k -r /run/state/hostkey -p "$ip:22"
-cd /
 dropbearkey -y -f /run/state/hostkey | awk '/^ssh-ed25519 / {print "HEMLIN_HOSTKEY", $1, $2}'
 if [ "$role" = cloud-base ]; then
+    start_portal
     echo "HEMLIN_SSH_READY $ip"
     exit 0
 fi
-export HEMLIN_ROLE="$role"
 if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
-PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
-    -x "/usr/bin/$nasd"
-for attempt in $(seq 1 20); do
-    if wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'; then
-        break
-    fi
-    sleep 1
-done
-wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'
-wget -qO- http://127.0.0.1:8199/ | grep -Fq '<title>Hemlin — Blood NAS</title>'
+if [ "$role" = nas-full ]; then start_portal; fi
 echo "HEMLIN_HOST_READY $ip"
 if grep -qw hemlin_selftest /proc/cmdline; then
     if [ -f /run/state/boot-proof ]; then

@@ -53,7 +53,8 @@ echo HEMLIN_DOCKER_READY
 ) &
 echo $! >/run/k3s-supervisor.pid
 for attempt in $(seq 1 180); do
-    kill -0 "$(cat /run/k3s.pid)" || { tail /run/k3s.log; exit 1; }
+    # A newly spawned or restarting child may not have written its PID yet.
+    kill -0 "$(cat /run/k3s-supervisor.pid)" || { tail /run/k3s.log; exit 1; }
     if k3s kubectl --request-timeout=5s get node hemlin \
        -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null | grep -qx True; then
         cp /etc/rancher/k3s/k3s.yaml /run/probe/kubeconfig

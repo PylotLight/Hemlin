@@ -12,12 +12,12 @@ priv fn plan(manifest: str, cmdline: str) -> str {
     }
     if payload.ends_with("+thorn") { payload = payload.strip_suffix("+thorn") ?? "" }
     let role = ""
-    if target == "target=sbc-minimal" && payload == "payload=kernel+rootfs" { role = "sbc-minimal" }
-    if target == "target=cloud-base" && payload == "payload=kernel+rootfs+ssh" { role = "cloud-base" }
+    if target == "target=sbc-minimal" && payload == "payload=kernel+rootfs+nasd+portal" { role = "sbc-minimal" }
+    if target == "target=cloud-base" && payload == "payload=kernel+rootfs+ssh+nasd+portal" { role = "cloud-base" }
     if target == "target=nas-full" {
         if payload == "payload=kernel+rootfs+ssh+nasd+portal" { role = "nas-full" }
-        if payload == "payload=kernel+rootfs+ssh+nasd+portal+docker+k3s" { role = "runtime" }
     }
+    if target == "target=runtime" && payload == "payload=kernel+rootfs+ssh+docker+k3s" { role = "runtime" }
     if role == "" { return "invalid" }
     let host = false
     let selftest = false
@@ -41,12 +41,12 @@ priv fn plan(manifest: str, cmdline: str) -> str {
     if qualify { return "invalid" }
     // A boot override can only remove services present in this image.
     if requested != "" && requested != role {
+        if role == "runtime" { return "invalid" }
         if requested == "sbc-minimal" { role = requested.clone() }
         else if requested == "cloud-base" && role != "sbc-minimal" { role = requested.clone() }
-        else if requested == "nas-full" && role == "runtime" { role = requested.clone() }
         else { return "invalid" }
     }
-    if selftest && role == "runtime" { return "nas-full" }
+    if selftest && role == "runtime" { return "invalid" }
     role
 }
 
@@ -112,8 +112,8 @@ test "require explicit host boot and keep the qualification fixture separate" {
 }
 
 test "reject inconsistent images and service escalation" {
-    let sbc = "target=sbc-minimal\npayload=kernel+rootfs"
-    let cloud = "target=cloud-base\npayload=kernel+rootfs+ssh"
+    let sbc = "target=sbc-minimal\npayload=kernel+rootfs+nasd+portal"
+    let cloud = "target=cloud-base\npayload=kernel+rootfs+ssh+nasd+portal"
     assert plan(sbc, "hemlin_host") == "sbc-minimal"
     assert plan(sbc, "hemlin_host hemlin_role=cloud-base") == "invalid"
     assert plan(cloud, "hemlin_host hemlin_role=nas-full") == "invalid"
@@ -123,9 +123,11 @@ test "reject inconsistent images and service escalation" {
     assert plan("$cloud+nasd", "hemlin_host") == "invalid"
 }
 
-test "runtime starts workloads only outside a selftest" {
-    let runtime = "target=nas-full\npayload=kernel+rootfs+ssh+nasd+portal+docker+k3s"
+test "runtime cannot select NAS or portal roles" {
+    let runtime = "target=runtime\npayload=kernel+rootfs+ssh+docker+k3s"
     assert plan(runtime, "hemlin_host") == "runtime"
-    assert plan(runtime, "hemlin_host=1 hemlin_selftest=1") == "nas-full"
-    assert plan(runtime, "hemlin_host hemlin_role=nas-full") == "nas-full"
+    assert plan(runtime, "hemlin_host=1 hemlin_selftest=1") == "invalid"
+    assert plan(runtime, "hemlin_host hemlin_role=nas-full") == "invalid"
+    assert plan(runtime, "hemlin_host hemlin_role=cloud-base") == "invalid"
+    assert plan("target=nas-full\npayload=kernel+rootfs+ssh+nasd+portal+docker+k3s", "hemlin_host") == "invalid"
 }

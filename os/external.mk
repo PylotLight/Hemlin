@@ -2,20 +2,23 @@
 # Build only the service set selected by the target. Fail before publication
 # if a required executable is absent or built for the wrong architecture.
 HEMLIN_PAYLOAD = kernel+rootfs
-ifeq ($(HEMLIN_TARGET),cloud-base)
-HEMLIN_PAYLOAD += ssh
+ifeq ($(HEMLIN_TARGET),sbc-minimal)
+HEMLIN_PAYLOAD += nasd portal
+else ifeq ($(HEMLIN_TARGET),cloud-base)
+HEMLIN_PAYLOAD += ssh nasd portal
 else ifeq ($(HEMLIN_TARGET),nas-full)
 HEMLIN_PAYLOAD += ssh nasd portal
-ifneq ($(strip $(HEMLIN_K3S)),)
-HEMLIN_PAYLOAD += docker k3s
-endif
+else ifeq ($(HEMLIN_TARGET),runtime)
+HEMLIN_PAYLOAD += ssh docker k3s
 endif
 ifneq ($(strip $(HEMLIN_THORN)),)
 HEMLIN_PAYLOAD += thorn
 endif
 
 define HEMLIN_INSTALL_VIRT
-	test "$(HEMLIN_TARGET)" = sbc-minimal || test "$(HEMLIN_TARGET)" = cloud-base || test "$(HEMLIN_TARGET)" = nas-full
+	test "$(HEMLIN_TARGET)" = sbc-minimal || test "$(HEMLIN_TARGET)" = cloud-base || test "$(HEMLIN_TARGET)" = nas-full || test "$(HEMLIN_TARGET)" = runtime
+	$(RM) -r $(TARGET_DIR)/usr/share/hemlin/web $(TARGET_DIR)/usr/libexec/hemlin-nas
+	$(RM) $(TARGET_DIR)/usr/libexec/hemlin-restore-nas
 	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S60dockerd S98qualify)
 	$(RM) $(addprefix $(TARGET_DIR)/usr/bin/,hemlin-nasd k3s thorn)
 	$(RM) $(TARGET_DIR)/usr/share/hemlin/web/index.html $(TARGET_DIR)/usr/libexec/hemlin-workloads
@@ -35,23 +38,32 @@ endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_QUALIFY
 endif
 
-ifeq ($(HEMLIN_TARGET),nas-full)
-define HEMLIN_INSTALL_NASD
+define HEMLIN_INSTALL_PORTAL
 	LC_ALL=C $(TARGET_READELF) -h "$(HEMLIN_NASD)" | grep -Eq 'Machine: +AArch64'
 	$(INSTALL) -D -m 0755 "$(HEMLIN_NASD)" $(TARGET_DIR)/usr/bin/hemlin-nasd
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_PATH)/../web/index.html $(TARGET_DIR)/usr/share/hemlin/web/index.html
+	$(RM) -r $(TARGET_DIR)/usr/share/hemlin/web/portal
+	cd $(BR2_EXTERNAL_HEMLIN_PATH)/../web/portal && for file in index.html inventory/index.html disks/index.html users/index.html shares/index.html jobs/index.html assets/*.js assets/*.wasm assets/*.css; do \
+		$(INSTALL) -D -m 0644 "$$file" "$(TARGET_DIR)/usr/share/hemlin/web/portal/$$file" || exit 1; \
+	done
+endef
+ifneq ($(HEMLIN_TARGET),runtime)
+TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_PORTAL
+endif
+
+ifeq ($(HEMLIN_TARGET),nas-full)
+define HEMLIN_INSTALL_NASD
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/restore-nas $(TARGET_DIR)/usr/libexec/hemlin-restore-nas
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/losetup $(TARGET_DIR)/usr/libexec/hemlin-nas/losetup
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_NASD
-ifneq ($(strip $(HEMLIN_K3S)),)
+else ifeq ($(HEMLIN_TARGET),runtime)
 define HEMLIN_INSTALL_RUNTIME
 	test -x $(TARGET_DIR)/usr/bin/dockerd
 	$(INSTALL) -D -m 0755 "$(HEMLIN_K3S)" $(TARGET_DIR)/usr/bin/k3s
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/workloads $(TARGET_DIR)/usr/libexec/hemlin-workloads
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_RUNTIME
-endif
 endif
 
 ifneq ($(strip $(HEMLIN_THORN)),)
