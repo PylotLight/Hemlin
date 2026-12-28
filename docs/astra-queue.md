@@ -120,6 +120,29 @@ So A5's real scope: (1) the CI lane producing the minimal base image,
 item-29 evidence, (3) per-target setup pulls against the pinned
 lockfiles — no new ISO machinery to write.
 
+**A5 lane spec (08:4x take-over, from ci.blood + ci.yml recon):**
+the matrix already CONSUMES the minimal-base image — the `minimal-vm`
+stage gates on `bin/hemlin-os-$version-x86_64-minimal-base.img` and the
+`x86_64` stage runs `tests/x86_64.sh` when the guest has the image —
+but no stage PRODUCES it. The lane:
+1. **New `minimal-base` stage** in `ci.blood`: gates on limactl + the
+   running hemlin guest; runs `x86_64 build` (the `iso` action already
+   selects the `minimal-base` profile), then `minimal check` for the
+   16 MiB budget + sha256 evidence into a stage log under
+   `docs/assets/`. That retires the "run x86_64 iso first" skip and
+   feeds the existing `minimal-vm` stage.
+2. **Workflow wiring:** add `minimal-base` + `minimal-vm` to the
+   self-hosted runner's job (the offline strict subset stays the push
+   gate; the production legs run where the guest exists) — keeps the
+   60-minute ceiling by reusing the Blood cache.
+3. **Item-29 evidence:** `x86_64 live-gui` end-to-end + `mac-proof
+   idecd` under TCG, serial log into `docs/assets/thorn/` exactly like
+   the A2/A4 proofs — that log IS the GUI live ISO's acceptance.
+4. **Setup pulls:** the per-target fragments (`os/configs/
+   {sbc-minimal,runtime,nas-full,cloud-base}.fragment`) against the
+   pinned lockfiles — verify each target's setup path honors its lock,
+   per thin-base-plan §3.
+
 ## Phase 3 — spare usage
 
 **A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
