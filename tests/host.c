@@ -81,20 +81,44 @@ static int count_in_log(const char *needle) {
 }
 
 static void check(const char *request, const char *status, const char *body) {
-    int fds[2];
-    assert(pipe(fds) == 0);
-    handle_client(fds[1], request, strlen(request));
-    char buf[4096];
-    ssize_t n = read(fds[0], buf, sizeof(buf)-1);
+    FILE *response = tmpfile();
+    assert(response);
+    handle_client(dup(fileno(response)), request, strlen(request));
+    rewind(response);
+    char buf[16384];
+    size_t n = fread(buf, 1, sizeof(buf)-1, response);
     assert(n > 0);
     buf[n] = 0;
-    close(fds[0]);
+    fclose(response);
     if (!strstr(buf, status) || !strstr(buf, body)) {
         fprintf(stderr, "check failed for %.60s\nexpected: %s / %s\ngot:\n%s\n",
                 request, status, body, buf);
     }
     assert(strstr(buf, status) && strstr(buf, body));
     if (!strcmp(status, "503")) assert(!strstr(buf, "\"devices\""));
+}
+
+/* Compare binary assets in full, including embedded zero bytes. */
+static void check_asset(const char *prefix, const char *mime) {
+    const char *url = strstr(WEB_HTML, prefix);
+    assert(url);
+    size_t len = strcspn(url, "\"");
+    assert(len < 128);
+    char request[192], path[768], header[256];
+    snprintf(request, sizeof request, "GET %.*s HTTP/1.1\r\n\r\n", (int)len, url);
+    snprintf(path, sizeof path, "%s%.*s", WEB_ROOT, (int)len - 7, url + 7);
+    FILE *expected = fopen(path, "rb"), *response = tmpfile();
+    assert(expected && response);
+    handle_client(dup(fileno(response)), request, strlen(request));
+    rewind(response);
+    assert(fgets(header, sizeof header, response) && strstr(header, "200 OK"));
+    assert(fgets(header, sizeof header, response) && strstr(header, mime));
+    while (fgets(header, sizeof header, response) && strcmp(header, "\r\n")) {}
+    int ch;
+    while ((ch = fgetc(expected)) != EOF) assert(fgetc(response) == ch);
+    assert(ftell(expected) > 0 && fgetc(response) == EOF);
+    fclose(expected);
+    fclose(response);
 }
 
 #define JOB(v) "POST /api/jobs HTTP/1.1\r\n\r\n{\"verb\":\"" v "\"}"
@@ -619,6 +643,28 @@ int main(int argc, char **argv) {
     /* blood-web proof page: assets resolve under the served HTML's
      * directory; a miss or a traversal is a plain 404. */
     WEB_HTML = web_load();
+    assert(WEB_HTML);
+    check_asset("/portal/assets/live.", "application/wasm");
+    check_asset("/portal/assets/blood-dom.", "text/javascript");
+    check_asset("/portal/assets/portal.", "text/css");
+    check("GET /portal/inventory/ HTTP/1.1\r\n\r\n", "200 OK", "Devices reported");
+    check("GET /portal/disks/ HTTP/1.1\r\n\r\n", "200 OK", "Manage data volumes");
+    check("GET /portal/shares/ HTTP/1.1\r\n\r\n", "200 OK", "Create a directory");
+    check("GET / HTTP/1.1\r\n\r\n", "200 OK", "/portal/assets/live.");
+    check("GET /portal/ HTTP/1.1\r\n\r\n", "200 OK", "/portal/users/");
+    check("GET /portal/users/?test HTTP/1.1\r\n\r\n", "200 OK", "Compare managed accounts");
+    check("GET /portal/jobs HTTP/1.1\r\n\r\n", "200 OK", "Run a diagnostic");
+    setenv("HEMLIN_ROLE", "cloud-base", 1);
+    check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"writes_allowed\":false");
+    check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"lsblk\":true,\"zfs\":false,\"smbd\":false");
+    check(JOB("lsblk"), "403", "Read-only");
+    setenv("HEMLIN_ROLE", "unrecognized", 1);
+    check(JOB("lsblk"), "403", "Read-only");
+    setenv("HEMLIN_ROLE", "nas-full", 1);
+    check("GET /api/system HTTP/1.1\r\n\r\n", "200 OK", "\"writes_allowed\":true");
+    setenv("HEMLIN_ROLE", "sbc-minimal", 1);
+    check("DELETE /api/users/admin HTTP/1.1\r\n\r\n", "403", "Read-only");
+    unsetenv("HEMLIN_ROLE");
     check("GET /portal/index.html HTTP/1.1\r\n\r\n", "200 OK", "text/html");
     check("GET /portal/assets/nope.js HTTP/1.1\r\n\r\n", "404", "not found");
     check("GET /portal/../web/index.html HTTP/1.1\r\n\r\n", "404", "not found");

@@ -1,13 +1,58 @@
-/// Builds the blood-web portal proof page into `web/portal/` (or the first
-/// CLI argument). The page is Tier 2: static chrome (rail, topbar, footer)
-/// renders at build time, and the overview's live surface — hero facts,
-/// storage, services and counts — is one zero-import WASM island that
-/// polls the nasd API every 3 s, hydrating in place over the SSR skeleton.
-/// The static single-file portal (web/index.html) remains the default UI;
-/// this page proves the migration pattern at /portal/.
+/// Builds the blood-web portal into `web/portal/` (or the first CLI
+/// argument): six static pages whose chrome renders at build time and
+/// whose live surface is one zero-import WASM island per page, polling
+/// the nasd API and hydrating in place over the SSR skeleton. The static
+/// single-file portal (web/index.html) remains the default UI until the
+/// built site reaches parity (queue item 35).
 namespace portal
 
-priv fn draw_rail(mut v: web.View<web.NoMsg>) {
+/// One page's document: rail + topbar chrome at build time, one island
+/// for the body. Documents are built here and added from run_build so a
+/// single `Site` binding accumulates every route.
+priv fn page_doc(
+    css_url: str,
+    live_url: str,
+    route: str,
+    heading: str,
+    subtitle: str,
+    screen: str,
+    active: str,
+    draw: fn(portal_live.State, mut web.View<portal_live.Msg>) -> (),
+) -> web.Document {
+    let _ = route
+    let h = web.Head.new("Hemlin — Blood NAS")
+    h.description = "The Hemlin portal on blood-web: build-time SSR chrome plus one zero-import WASM island polling nasd."
+    h.stylesheet(css_url)
+    let v = web.View.new<web.NoMsg>()
+    draw_rail(mut v, active)
+    v.main_el { v =>
+        v.class("stage")
+        v.header { v =>
+            v.class("topbar")
+            v.h2 { v => v.text(heading) }
+            v.span { v => v.class("proof"); v.text("blood-web portal") }
+        }
+        if subtitle != "" {
+            v.p { v => v.class("subtitle"); v.text(subtitle) }
+        }
+        v.div { v =>
+            v.island_of<web.NoMsg, portal_live.State, portal_live.Msg>(
+                web.IslandSpec {
+                    name: "live",
+                    src: live_url.clone(),
+                    trigger: .Visible,
+                    state: screen.clone(),
+                },
+                portal_live.from_state_json,
+                draw,
+            )
+        }
+        v.footer { v => v.text("The island polls the nasd API every 3 seconds once it loads.") }
+    }
+    web.Document.from_view(move h, v)
+}
+
+priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
     v.nav { v =>
         v.class("rail")
         v.aria_label("Sections")
@@ -23,18 +68,31 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>) {
             v.h1 { v => v.text("Hemlin") }
         }
         v.span { v => v.class("group"); v.text("Workspace") }
-        v.a("/portal/") { v => v.class("on"); v.text("Overview") }
-        v.a("/#/inventory") { v => v.text("Inventory") }
-        v.a("/#/disks") { v => v.text("Disks") }
-        v.a("/#/shares") { v => v.text("Shares") }
+        rail_link(mut v, "/portal/", "overview", "Overview", active)
+        rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
+        rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
+        rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
         v.span { v => v.class("group"); v.text("Management") }
-        v.a("/#/users") { v => v.text("Users") }
-        v.a("/#/jobs") { v => v.text("Jobs") }
+        rail_link(mut v, "/portal/users/", "users", "Users", active)
+        rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
         v.div { v =>
             v.class("foot")
             v.strong { v => v.text("Hemlin OS") }
-            v.span { v => v.text("blood-web proof — the static portal is the default UI") }
+            v.span { v => v.text("blood-web portal — the static portal is the default UI") }
         }
+    }
+}
+
+priv fn rail_link(
+    mut v: web.View<web.NoMsg>,
+    href: str,
+    key: str,
+    label: str,
+    active: str,
+) {
+    v.a(href) { v =>
+        if key == active { v.class("on") }
+        v.text(label)
     }
 }
 
@@ -47,33 +105,23 @@ fails { std.sys.IoError } {
     site.runtime_file = "vendor/blood-web/blood-dom.min.js"
     let css_url = site.add_asset("portal.css", "web/blood/portal.css")?
     let live_url = site.add_asset("live.wasm", "target/live.wasm")?
-    let h = web.Head.new("Hemlin — Blood NAS")
-    h.description = "The portal overview on blood-web: build-time SSR chrome plus one zero-import WASM island polling nasd."
-    h.stylesheet(css_url)
-    let v = web.View.new<web.NoMsg>()
-    draw_rail(mut v)
-    v.main_el { v =>
-        v.class("stage")
-        v.header { v =>
-            v.class("topbar")
-            v.h2 { v => v.text("Overview") }
-            v.span { v => v.class("proof"); v.text("blood-web proof page") }
-        }
-        v.div { v =>
-            v.island_of<web.NoMsg, portal_live.State, portal_live.Msg>(
-                web.IslandSpec {
-                    name: "live",
-                    src: live_url.clone(),
-                    trigger: .Visible,
-                    state: "",
-                },
-                portal_live.from_state_json,
-                portal_live.draw,
-            )
-        }
-        v.footer { v => v.text("The island polls the nasd API every 3 seconds once it loads.") }
-    }
-    site.add_page("/", web.Document.from_view(move h, v))
+    site.add_page("/", page_doc(css_url, live_url, "/", "Overview", "",
+        "overview", "overview", portal_live.draw))
+    site.add_page("/inventory", page_doc(css_url, live_url, "/inventory", "Inventory",
+        "Devices reported by the host. Check disk restrictions before making changes.",
+        "inventory", "inventory", portal_live.draw_inventory))
+    site.add_page("/disks", page_doc(css_url, live_url, "/disks", "Disks",
+        "Manage data volumes and review devices reserved by the system.",
+        "disks", "disks", portal_live.draw_disks))
+    site.add_page("/shares", page_doc(css_url, live_url, "/shares", "Shares",
+        "Create a directory on a mounted volume.",
+        "shares", "shares", portal_live.draw_shares))
+    site.add_page("/users", page_doc(css_url, live_url, "/users", "Users",
+        "Compare managed accounts with users on this host.",
+        "users", "users", portal_live.draw_users))
+    site.add_page("/jobs", page_doc(css_url, live_url, "/jobs", "Jobs",
+        "Run a diagnostic or review changes made during this session.",
+        "jobs", "jobs", portal_live.draw_jobs))
     let rep = site.build()?
     std.sys.Stdio.write_out(rep.format_table())?
     true

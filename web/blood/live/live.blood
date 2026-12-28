@@ -1,13 +1,33 @@
-/// Live data for the hemlin portal overview, as one blood-web island.
-/// Fetch ids are fixed: 1 /api/system, 2 /api/disks, 3 /api/users,
-/// 4 /api/shares; `got` is the bitmask of replies landed this round.
-/// Polling re-arms 3 s after a complete round, matching the static
-/// portal's `setInterval(tick, 3000)`.
+/// Live data for the hemlin portal, as one blood-web island module.
+///
+/// Every screen of the portal is one island instance of this module: the
+/// page passes its screen name through `IslandSpec.state`, `from_state_json`
+/// turns that into `State.screen`, and each screen's `draw_*` renders a
+/// stable skeleton (placeholder values until data lands) so the positional
+/// `data-b` ids never re-key between SSR and hydration. Fetch replies ride
+/// `notify` as `HostEvent.FetchOk` (`Msg` stays `Copy`); forms submit
+/// through `form_parse` of the submit payload; removals are two-step
+/// (first click arms, second click deletes).
+///
+/// Fetch ids: 1 /api/system, 2 /api/disks, 3 /api/users, 4 /api/shares,
+/// 5 /api/health, 6 /api/inventory, 7 /api/jobs, 10-13 POST user/disk/
+/// share/job, 14-16 DELETE user/disk/share. `got` is the bitmask of
+/// replies landed this round; only the overview re-arms the 3 s poll.
 namespace portal_live
 
 @derive(Copy, Eq, Show)
 pub enum Msg {
     Retry
+    DraftName
+    DraftSize
+    DiskPick
+    SubmitUser
+    SubmitDisk
+    SubmitShare
+    PickUser(u32)
+    PickDisk(u32)
+    PickShare(u32)
+    RunVerb(u32)
 }
 
 /// One managed data volume row.
@@ -17,14 +37,56 @@ pub struct Row {
     pub size: str
     pub mounted: bool
 }
+/// One inventory device row.
+pub struct DevRow {
+    pub name: str
+    pub dtype: str
+    pub size: str
+    pub mount: str
+    pub ro: str
+}
+/// One disk candidate with its audit reason.
+pub struct CandRow {
+    pub name: str
+    pub sub: str
+    pub reason: str
+}
+/// One configured share.
+pub struct ShareRow {
+    pub name: str
+    pub disk: str
+    pub path: str
+}
+/// One managed account.
+pub struct UserRow {
+    pub name: str
+    pub uid: i64
+    pub home: str
+    pub shell: str
+    pub exists: bool
+}
+/// One job from the history.
+pub struct JobRow {
+    pub id: i64
+    pub verb: str
+    pub state: str
+    pub ms: i64
+}
 
 pub struct State {
     /// 0 = loading, 1 = ready, 2 = first-load error.
     pub phase: u8
+    /// Which screen this instance renders: 0 overview … 5 jobs.
+    pub screen: u8
     pub note: str
     pub host: str
     pub kernel: str
     pub role: str
+    pub writes: bool
+    pub disks_tool: bool
+    pub zfs: bool
+    pub smb: bool
+    pub hemvm: bool
     pub mem_avail: i64
     pub mem_total: i64
     pub uptime_s: i64
@@ -38,22 +100,42 @@ pub struct State {
     pub users_n: i64
     pub disks_n: i64
     pub shares_n: i64
+    pub devices: Vec<DevRow>
+    pub cands: Vec<CandRow>
+    pub cand_err: str
+    pub shares: Vec<ShareRow>
+    pub users: Vec<UserRow>
+    pub jobs: Vec<JobRow>
+    pub last_out: str
+    pub f_name: str
+    pub f_size: str
+    pub f_disk: str
+    pub pend_kind: u8
+    pub pend_name: str
     pub got: u32
 }
 
-/// SSR/hydration seed: the island boots from its own blank state; the
-/// `spec.state` string is unused for now.
-pub fn from_state_json(raw: str) -> State {
-    let _ = raw
-    State.blank()
-}
+pub const VERBS: [str; 6] = ["lsblk", "df", "uptime", "free", "meminfo", "zpool"]
 
-pub fn State.blank() -> State {
+/// SSR/hydration seed: the page's `IslandSpec.state` names the screen.
+pub fn from_state_json(raw: str) -> State {
+    let screen = match raw {
+        "inventory" => 1u8,
+        "disks" => 2u8,
+        "shares" => 3u8,
+        "users" => 4u8,
+        "jobs" => 5u8,
+        _ => 0u8,
+    }
     State {
-        phase: 0u8, note: "", host: "", kernel: "", role: "",
+        phase: 0u8, screen, note: "", host: "", kernel: "", role: "",
+        writes: false, disks_tool: false, zfs: false, smb: false, hemvm: false,
         mem_avail: 0i64, mem_total: 0i64, uptime_s: 0i64, load: [],
         hname: "", hver: "", docker: "", k3s: "", setup: false,
-        rows: [], users_n: 0i64, disks_n: 0i64, shares_n: 0i64, got: 0u32,
+        rows: [], users_n: 0i64, disks_n: 0i64, shares_n: 0i64,
+        devices: [], cands: [], cand_err: "", shares: [], users: [],
+        jobs: [], last_out: "", f_name: "", f_size: "", f_disk: "",
+        pend_kind: 0u8, pend_name: "", got: 0u32,
     }
 }
 
@@ -104,14 +186,23 @@ priv fn jcount(mut arr: std.json.Cursor) -> u64 fails { std.json.Bad } {
     n
 }
 
-/// Apply one reply to the state: 1 /api/system, 2 /api/disks, 3 /api/users,
-/// 4 /api/shares.
+/// Apply one reply to the state.
 priv fn apply(move s: State, root: std.json.Cursor, id: u32) -> State fails { std.json.Bad } {
     match id {
         1u32 => {
             s.host = root.str_or("host", "")?
             s.kernel = root.str_or("kernel", "")?
             s.role = root.str_or("role", "")?
+            s.writes = root.bool_or("writes_allowed", false)?
+            match root.opt_field("tools")? {
+                .Some(t) => {
+                    s.disks_tool = t.bool_or("lsblk", false)?
+                    s.zfs = t.bool_or("zfs", false)?
+                    s.smb = t.bool_or("smbd", false)?
+                    s.hemvm = t.bool_or("hemvm", false)?
+                }
+                .None => {},
+            }
             s.mem_total = root.i64_or("mem_total", 0i64)?
             s.mem_avail = root.i64_or("mem_avail", 0i64)?
             s.uptime_s = root.i64_or("uptime_s", 0i64)?
@@ -155,32 +246,139 @@ priv fn apply(move s: State, root: std.json.Cursor, id: u32) -> State fails { st
             }
             s.disks_n = rows.len().to_i64()
             s.rows = rows
+            let cands: Vec<CandRow> = []
+            match root.opt_field("candidates")? {
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => cands.push(CandRow {
+                                name: d.str_or("name", "")?,
+                                sub: cand_sub(d)?,
+                                reason: d.str_or("reason", "")?,
+                            }),
+                            .None => break,
+                        }
+                    }
+                }
+                .None => (),
+            }
+            s.cands = cands
+            s.cand_err = root.str_or("candidates_error", "")?
         }
         3u32 => {
+            let us: Vec<UserRow> = []
             match root.opt_field("users")? {
-                .Some(u) => {
-                    let uc = u
-                    s.users_n = jcount(mut uc)?.to_i64()
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => us.push(UserRow {
+                                name: d.str_or("name", "")?,
+                                uid: d.i64_or("uid", 0i64)?,
+                                home: d.str_or("home", "")?,
+                                shell: d.str_or("shell", "")?,
+                                exists: d.bool_or("exists", false)?,
+                            }),
+                            .None => break,
+                        }
+                    }
                 }
                 .None => (),
             }
+            s.users_n = us.len().to_i64()
+            s.users = us
         }
         4u32 => {
+            let sh: Vec<ShareRow> = []
             match root.opt_field("shares")? {
-                .Some(sh) => {
-                    let sc = sh
-                    s.shares_n = jcount(mut sc)?.to_i64()
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => sh.push(ShareRow {
+                                name: d.str_or("name", "")?,
+                                disk: d.str_or("disk", "")?,
+                                path: d.str_or("path", "")?,
+                            }),
+                            .None => break,
+                        }
+                    }
                 }
                 .None => (),
             }
+            s.shares_n = sh.len().to_i64()
+            s.shares = sh
         }
         5u32 => {
             s.hname = root.str_or("name", "")?
             s.hver = root.str_or("version", "")?
         }
+        6u32 => {
+            let devs: Vec<DevRow> = []
+            match root.opt_field("devices")? {
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => devs.push(DevRow {
+                                name: d.str_or("name", "")?,
+                                dtype: d.str_or("type", "")?,
+                                size: human(d.i64_or("size", 0i64)?),
+                                mount: d.str_or("mountpoint", "")?,
+                                ro: match root_opt_bool(d, "read_only")? {
+                                    .Some(true) => "yes",
+                                    .Some(false) => "no",
+                                    .None => "unknown",
+                                },
+                            }),
+                            .None => break,
+                        }
+                    }
+                }
+                .None => (),
+            }
+            s.devices = devs
+        }
+        7u32 => {
+            let js: Vec<JobRow> = []
+            match root.opt_field("jobs")? {
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => js.push(JobRow {
+                                id: d.i64_or("id", 0i64)?,
+                                verb: d.str_or("verb", "")?,
+                                state: d.str_or("state", "")?,
+                                ms: d.i64_or("ms", 0i64)?,
+                            }),
+                            .None => break,
+                        }
+                    }
+                }
+                .None => (),
+            }
+            s.jobs = js
+        }
+        13u32 => {
+            // A job reply doubles as the last-output line.
+            s.last_out = "job ${root.i64_or("id", 0i64)?} · ${root.str_or("verb", "")?} · ${root.str_or("state", "")?} · ${root.i64_or("ms", 0i64)?}ms"
+        }
         _ => (),
     }
     s
+}
+
+priv fn root_opt_bool(c: std.json.Cursor, key: str) -> Option<bool> fails { std.json.Bad } {
+    c.opt_bool(key)?
+}
+
+/// "type · size [· mountpoint]" for a candidate row.
+priv fn cand_sub(d: std.json.Cursor) -> str fails { std.json.Bad } {
+    let base = "${d.str_or("type", "disk")?} · ${human(d.i64_or("size", 0i64)?)}"
+    let mp = d.str_or("mountpoint", "")?
+    if mp == "" { base } else { "${base} · ${mp}" }
 }
 
 // ── messages ────────────────────────────────────────────────────────────────
@@ -191,38 +389,120 @@ pub fn on(
     ev: web.Event,
     mut cmds: web.Cmds<Msg>,
 ) -> bool {
-    let _ = ev
     match msg {
         .Retry => {
             s.phase = 0u8
             s.got = 0u32
             start_load(mut s, mut cmds)
         }
+        .DraftName => s.f_name = ev.value.clone(),
+        .DraftSize => s.f_size = ev.value.clone(),
+        .DiskPick => s.f_disk = ev.value.clone(),
+        .SubmitUser => {
+            let name = s.f_name.trim()
+            if !name.is_empty() { cmds.fetch_req(10u32, "POST", "/api/users", "{\"name\":\"${name}\"}") }
+        }
+        .SubmitDisk => {
+            let name = s.f_name.trim()
+            let size = try { std.num.parse_i64(s.f_size.trim())? } catch { _ => 0i64 }
+            if !name.is_empty() && size > 0i64 {
+                cmds.fetch_req(11u32, "POST", "/api/disks", "{\"name\":\"${name}\",\"size_mb\":${size}}")
+            }
+        }
+        .SubmitShare => {
+            let name = s.f_name.trim()
+            if !name.is_empty() && !s.f_disk.is_empty() {
+                cmds.fetch_req(12u32, "POST", "/api/shares", "{\"name\":\"${name}\",\"disk\":\"${s.f_disk}\"}")
+            }
+        }
+        .PickUser(i) => arm_or_remove(mut s, 1u8, user_at(s, i), 14u32, "/api/users/", mut cmds),
+        .PickDisk(i) => arm_or_remove(mut s, 2u8, row_at(s, i), 15u32, "/api/disks/", mut cmds),
+        .PickShare(i) => arm_or_remove(mut s, 3u8, share_at(s, i), 16u32, "/api/shares/", mut cmds),
+        .RunVerb(i) => {
+            let v = if i < 6u32 { VERBS[i.to_u64()] } else { VERBS[0] }
+            cmds.fetch_req(13u32, "POST", "/api/jobs", "{\"verb\":\"${v}\"}")
+        }
     }
     true
 }
 
+priv fn user_at(s: State, i: u32) -> str {
+    if i < s.users.len().to_u32() { s.users[i.to_u64()].name.clone() } else { "" }
+}
+priv fn row_at(s: State, i: u32) -> str {
+    if i < s.rows.len().to_u32() { s.rows[i.to_u64()].name.clone() } else { "" }
+}
+priv fn share_at(s: State, i: u32) -> str {
+    if i < s.shares.len().to_u32() { s.shares[i.to_u64()].name.clone() } else { "" }
+}
+
+/// First click arms the remove for this row, a second click on the armed
+/// row deletes it; any other click re-arms.
+priv fn arm_or_remove(
+    mut s: State,
+    kind: u8,
+    name: str,
+    del_id: u32,
+    base: str,
+    mut cmds: web.Cmds<Msg>,
+) {
+    if name.is_empty() { return }
+    if s.pend_kind == kind && s.pend_name == name {
+        cmds.fetch_req(del_id, "DELETE", "${base}${name}", "")
+        s.pend_kind = 0u8
+        s.pend_name = ""
+    } else {
+        s.pend_kind = kind
+        s.pend_name = name.clone()
+    }
+}
+
 /// Host events: fetch replies land here (Msg only carries UI events), the
-/// poll timer re-arms the four fetches, and a complete round re-arms the
-/// 3 s timer.
+/// poll timer re-arms the overview's fetches, and a complete round
+/// re-arms the 3 s timer.
 pub fn notify(mut s: State, ev: web.HostEvent, mut cmds: web.Cmds<Msg>) -> bool {
     match ev {
         .FetchOk(id, reply) => {
+            if reply.status < 200u32 || reply.status >= 300u32 {
+                s.phase = 2u8
+                s.note = "Request failed (HTTP ${reply.status})"
+                return true
+            }
             let root = std.json.Cursor.new(std.bytes.of_str(reply.body))
             s = try { apply(move s.clone(), root, id)? } catch { _ => s }
             s.got |= 1u32 << (id - 1u32)
-            if s.got == 31u32 {
+            match id {
+                10u32 => { s.f_name = ""; s.note = ""; cmds.fetch_get(3u32, "/api/users") }
+                11u32 => { s.f_name = ""; s.f_size = ""; s.note = ""; cmds.fetch_get(2u32, "/api/disks") }
+                12u32 => { s.f_name = ""; s.note = ""; cmds.fetch_get(4u32, "/api/shares") }
+                13u32 => { cmds.fetch_get(7u32, "/api/jobs") }
+                14u32 => { s.note = ""; cmds.fetch_get(3u32, "/api/users") }
+                15u32 => { s.note = ""; cmds.fetch_get(2u32, "/api/disks") }
+                16u32 => {
+                    s.note = ""
+                    cmds.fetch_get(4u32, "/api/shares")
+                    cmds.fetch_get(2u32, "/api/disks")
+                }
+                _ => (),
+            }
+            let required = match s.screen {
+                1u8 => 32u32,
+                2u8 => 3u32,
+                3u8 => 11u32,
+                4u8 => 5u32,
+                5u8 => 65u32,
+                _ => 31u32,
+            }
+            if (s.got & required) == required {
                 s.phase = 1u8
                 s.note = ""
-                cmds.timeout(9u32, 3000u32)
+                if s.screen == 0u8 { cmds.timeout(9u32, 3000u32) }
             }
             true
         }
         .FetchErr(_, why) => {
-            if s.phase == 0u8 {
-                s.phase = 2u8
-                s.note = why.clone()
-            }
+            s.phase = 2u8
+            s.note = why.clone()
             true
         }
         .Timeout(9u32) => {
@@ -234,16 +514,107 @@ pub fn notify(mut s: State, ev: web.HostEvent, mut cmds: web.Cmds<Msg>) -> bool 
     }
 }
 
+/// Boot the fetches this screen needs.
 priv fn start_load(mut s: State, mut cmds: web.Cmds<Msg>) {
-    cmds.fetch_get(1u32, "/api/system")
-    cmds.fetch_get(2u32, "/api/disks")
-    cmds.fetch_get(3u32, "/api/users")
-    cmds.fetch_get(4u32, "/api/shares")
-    cmds.fetch_get(5u32, "/api/health")
+    if s.screen >= 2u8 { cmds.fetch_get(1u32, "/api/system") }
+    match s.screen {
+        1u8 => cmds.fetch_get(6u32, "/api/inventory"),
+        2u8 => cmds.fetch_get(2u32, "/api/disks"),
+        3u8 => { cmds.fetch_get(2u32, "/api/disks"); cmds.fetch_get(4u32, "/api/shares") }
+        4u8 => cmds.fetch_get(3u32, "/api/users"),
+        5u8 => cmds.fetch_get(7u32, "/api/jobs"),
+        _ => {
+            cmds.fetch_get(1u32, "/api/system")
+            cmds.fetch_get(2u32, "/api/disks")
+            cmds.fetch_get(3u32, "/api/users")
+            cmds.fetch_get(4u32, "/api/shares")
+            cmds.fetch_get(5u32, "/api/health")
+        }
+    }
+}
+
+// ── shared view pieces ──────────────────────────────────────────────────────
+
+const HUES: [str; 8] =
+    ["#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316", "#6366f1"]
+
+/// Monogram badge with a deterministic hue — the static portal's badge().
+priv fn badge(mut v: web.View<Msg>, name: str) {
+    let sum = 0u32
+    for i in 0..name.len() { sum += name.byte(i).to_u32() }
+    let hue = HUES[(sum % 8u32).to_u64()]
+    let first = name.byte(0u64)
+    let upper = if first >= 97u8 && first <= 122u8 { first - 32u8 } else { first }
+    v.span { v =>
+        v.class("badge")
+        v.style_attr("background: ${hue}26; color: ${hue}")
+        v.text("${upper.to_u32()}")
+    }
+}
+
+fn svc_chip(state: str) -> str {
+    match state {
+        "" => "unreported",
+        "running" => "running",
+        "stopped" => "stopped",
+        "disabled" => "not on this target",
+        _ => state.clone(),
+    }
+}
+fn svc_tone(state: str) -> str {
+    match state {
+        "" => "mute",
+        "running" => "ok",
+        "detected" => "ok",
+        "not found" => "mute",
+        "stopped" => "mute",
+        "disabled" => "mute",
+        _ => "warn",
+    }
+}
+fn svc_row(mut v: web.View<Msg>, name: str, desc: str, state: str) {
+    v.div { v =>
+        v.class("service")
+        v.span { v =>
+            v.custom("b", { v => v.text(name) })
+            v.small { v => v.text(desc) }
+        }
+        v.span { v => v.class("spacer") }
+        v.span { v => v.class("chip ${svc_tone(state)}"); v.text(svc_chip(state)) }
+    }
+}
+fn reason_tone(reason: str) -> str {
+    match reason {
+        "system_root" => "mute",
+        "has_dependents" => "warn",
+        "unverified_ownership" => "ok",
+        "read_only" => "danger",
+        _ => "mute",
+    }
 }
 
 /// The hero landscape: four layered sine ridges, generated at build time so
 /// the SSR HTML carries the same static SVG the browser sees (0 B JS).
+priv fn coord(x: f64) -> str {
+    let t = (x * 10.0).to_i64()
+    "${t / 10}.${t % 10}"
+}
+priv fn ridge(base: f64, amp: f64, p1: f64, p2: f64, f1: f64, f2: f64) -> str {
+    let w = 1000.0
+    let h = 240.0
+    let out: str = "M0 240"
+    let x = 0.0
+    while x <= w {
+        let t = x / w
+        let y = base * h -
+            amp * (0.62 * std.f64.sin(p1 + t * f1 * 6.283185307179586) +
+                   0.38 * std.f64.sin(p2 + t * f2 * 6.283185307179586))
+        out.push(" L${coord(x)} ${coord(y)}")
+        x += 10.0
+    }
+    out.push(" L${coord(w)} ${coord(h)} Z")
+    out
+}
 priv fn draw_landscape(mut v: web.View<Msg>) {
     let layers: [[f64; 6]; 4] = [
         [0.58, 22.0, 0.7, 2.1, 1.6, 3.4],
@@ -266,82 +637,15 @@ priv fn draw_landscape(mut v: web.View<Msg>) {
     }
 }
 
-/// The hero landscape: four layered sine ridges, generated at build time so
-/// the SSR HTML carries the same static SVG the browser sees (0 B JS).
-priv fn ridge(base: f64, amp: f64, p1: f64, p2: f64, f1: f64, f2: f64) -> str {
-    let w = 1000.0
-    let h = 240.0
-    let out: str = "M0 240"
-    let x = 0.0
-    while x <= w {
-        let t = x / w
-        let y = base * h -
-            amp * (0.62 * std.f64.sin(p1 + t * f1 * 6.283185307179586) +
-                   0.38 * std.f64.sin(p2 + t * f2 * 6.283185307179586))
-        out.push(" L${coord(x)} ${coord(y)}")
-        x += 10.0
-    }
-    out.push(" L${coord(w)} ${coord(h)} Z")
-    out
-}
-
-/// One decimal place, from integer arithmetic (f64 interpolates badly).
-priv fn coord(x: f64) -> str {
-    let t = (x * 10.0).to_i64()
-    "${t / 10}.${t % 10}"
-}
-
-// ── draw: the overview's live surface, in the portal's own classes ──────────
-
-fn svc_chip(state: str) -> str {
-    match state {
-        "" => "unreported",
-        "running" => "running",
-        "stopped" => "stopped",
-        "disabled" => "not on this target",
-        _ => state.clone(),
-    }
-}
-fn svc_tone(state: str) -> str {
-    match state {
-        "" => "mute",
-        "running" => "ok",
-        "stopped" => "mute",
-        "disabled" => "mute",
-        _ => "warn",
-    }
-}
-fn svc_row(mut v: web.View<Msg>, name: str, desc: str, state: str) {
-    v.div { v =>
-        v.class("service")
-        v.span { v =>
-            v.custom("b", { v => v.text(name) })
-            v.small { v => v.text(desc) }
-        }
-        v.span { v => v.class("spacer") }
-        v.span { v => v.class("chip ${svc_tone(state)}"); v.text(svc_chip(state)) }
-    }
-}
+// ── draw: overview ──────────────────────────────────────────────────────────
 
 /// One stable skeleton for every phase: the SSR HTML and every hydrated
 /// update share the same node ids, so updates only rewrite text and
 /// attributes — the positional reconciler never has to re-key the tree.
-/// The only structural variation is the disk rows and the error banner.
+/// The only structural variation is the row lists and the error banner.
 pub fn draw(s: State, mut v: web.View<Msg>) {
     if s.phase == 2u8 {
-        v.div { v =>
-            v.class("banner warn")
-            v.span { v => v.class("bicon"); v.text("!") }
-            v.div { v =>
-                v.div { v => v.class("btitle"); v.text("Host unreachable") }
-                v.div { v => v.class("bsub"); v.text(s.note) }
-            }
-            v.button { v =>
-                v.class("pill")
-                v.on_click(.Retry)
-                v.text("Retry")
-            }
-        }
+        error_banner(mut v, s)
         return
     }
     let ready = s.phase == 1u8
@@ -396,38 +700,29 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.class("dashboard")
         v.div { v =>
             v.class("card")
-            v.div { v =>
-                v.class("cardhead")
-                v.h3 { v => v.text("Storage") }
-            }
-            if s.rows.len() == 0u64 {
-                v.div { v =>
-                    v.class("empty")
-                    v.text(if ready { "no data volumes yet" } else { "Loading devices…" })
-                }
-            }
-            for i in 0..s.rows.len() {
-                let r = s.rows[i]
-                v.div { v =>
-                    v.class("drive")
-                    v.span { v =>
-                        v.custom("b", { v => v.text(r.name) })
-                        v.small { v => v.text(r.sub) }
-                    }
-                    v.span { v => v.class("spacer") }
-                    v.span { v => v.class("trail"); v.text(r.size) }
-                    v.span { v =>
-                        v.class(if r.mounted { "chip ok" } else { "chip warn" })
-                        v.text(if r.mounted { "mounted" } else { "offline" })
-                    }
-                }
-            }
+            v.div { v => v.class("cardhead"); v.h3 { v => v.text("Storage") } }
+            disk_rows(mut v, s)
         }
         v.div { v =>
             v.class("card")
             v.div { v => v.class("cardhead"); v.h3 { v => v.text("Services") } }
-            svc_row(mut v, "docker", "container runtime", s.docker)
-            svc_row(mut v, "k3s", "kubernetes", s.k3s)
+            svc_row(mut v, "System", "Host metrics · no power controls", if s.writes { "writes enabled" } else { "read only" })
+            if s.role == "runtime" {
+                svc_row(mut v, "Docker", "Container runtime", s.docker)
+                svc_row(mut v, "k3s", "Kubernetes", s.k3s)
+            }
+            if s.role != "" {
+                svc_row(mut v, "Disk inventory", "lsblk executable", if s.disks_tool { "detected" } else { "not found" })
+                if s.role == "nas-full" || s.zfs {
+                    svc_row(mut v, "ZFS", "CLI tools · no pool controls", if s.zfs { "detected" } else { "not found" })
+                }
+                if s.role == "nas-full" || s.smb {
+                    svc_row(mut v, "SMB", "smbd executable · status unverified", if s.smb { "detected" } else { "not found" })
+                }
+                if s.hemvm {
+                    svc_row(mut v, "HemVM", "CLI only · no VM controls", "detected")
+                }
+            }
             v.div { v =>
                 v.class("service")
                 v.span { v =>
@@ -444,47 +739,472 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
             }
         }
     }
+    summary_cards(mut v, s)
+}
+
+priv fn error_banner(mut v: web.View<Msg>, s: State) {
+    v.div { v =>
+        v.class("banner warn")
+        v.span { v => v.class("bicon"); v.text("!") }
+        v.div { v =>
+            v.div { v => v.class("btitle"); v.text("Request failed") }
+            v.div { v => v.class("bsub"); v.text(s.note) }
+        }
+        v.button { v =>
+            v.class("pill")
+            v.on_click(.Retry)
+            v.text("Retry")
+        }
+    }
+}
+
+priv fn disk_rows(mut v: web.View<Msg>, s: State) {
+    if s.rows.len() == 0u64 {
+        v.div { v =>
+            v.class("empty")
+            v.text(if s.phase == 1u8 { "no data volumes yet" } else { "Loading devices…" })
+        }
+    }
+    for i in 0..s.rows.len() {
+        let r = s.rows[i]
+        v.div { v =>
+            v.class("drive")
+            v.span { v =>
+                v.custom("b", { v => v.text(r.name) })
+                v.small { v => v.text(r.sub) }
+            }
+            v.span { v => v.class("spacer") }
+            v.span { v => v.class("trail"); v.text(r.size) }
+            v.span { v =>
+                v.class(if r.mounted { "chip ok" } else { "chip warn" })
+                v.text(if r.mounted { "mounted" } else { "offline" })
+            }
+        }
+    }
+}
+
+priv fn summary_cards(mut v: web.View<Msg>, s: State) {
+    let ready = s.phase == 1u8
+    let dash = if ready { "—" } else { "…" }
     v.div { v =>
         v.class("summary")
-        v.a("/#/users") { v =>
-            v.svg("0 0 24 24") { v =>
-                v.attr("width", "19"); v.attr("height", "19")
-                v.attr("fill", "none"); v.attr("stroke", "currentColor")
-                v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
-                v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "8.4"); v.attr("r", "3.6") }
-                v.svg_path("M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5")
-            }
+        v.a("/portal/users/") { v =>
+            summary_icon(mut v, 0u32)
             v.div { v =>
                 v.small { v => v.text("Managed users") }
                 v.custom("b", { v => v.text(if ready { "${s.users_n}" } else { dash }) })
             }
         }
-        v.a("/#/disks") { v =>
-            v.svg("0 0 24 24") { v =>
-                v.attr("width", "19"); v.attr("height", "19")
-                v.attr("fill", "none"); v.attr("stroke", "currentColor")
-                v.attr("stroke-width", "1.7")
-                v.svg_ellipse { v => v.attr("cx", "12"); v.attr("cy", "6"); v.attr("rx", "7.5"); v.attr("ry", "2.8") }
-                v.svg_path("M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6")
-            }
+        v.a("/portal/disks/") { v =>
+            summary_icon(mut v, 1u32)
             v.div { v =>
                 v.small { v => v.text("Data volumes") }
                 v.custom("b", { v => v.text(if ready { "${s.disks_n}" } else { dash }) })
             }
         }
-        v.a("/#/shares") { v =>
-            v.svg("0 0 24 24") { v =>
-                v.attr("width", "19"); v.attr("height", "19")
-                v.attr("fill", "none"); v.attr("stroke", "currentColor")
-                v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
-                v.svg_circle { v => v.attr("cx", "6"); v.attr("cy", "12"); v.attr("r", "2.4") }
-                v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "5.5"); v.attr("r", "2.4") }
-                v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "18.5"); v.attr("r", "2.4") }
-                v.svg_path("M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3")
-            }
+        v.a("/portal/shares/") { v =>
+            summary_icon(mut v, 2u32)
             v.div { v =>
                 v.small { v => v.text("Shares") }
                 v.custom("b", { v => v.text(if ready { "${s.shares_n}" } else { dash }) })
+            }
+        }
+    }
+}
+
+priv fn summary_icon(mut v: web.View<Msg>, which: u32) {
+    match which {
+        1u32 => v.svg("0 0 24 24") { v =>
+            v.attr("width", "19"); v.attr("height", "19")
+            v.attr("fill", "none"); v.attr("stroke", "currentColor")
+            v.attr("stroke-width", "1.7")
+            v.svg_ellipse { v => v.attr("cx", "12"); v.attr("cy", "6"); v.attr("rx", "7.5"); v.attr("ry", "2.8") }
+            v.svg_path("M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6")
+        },
+        2u32 => v.svg("0 0 24 24") { v =>
+            v.attr("width", "19"); v.attr("height", "19")
+            v.attr("fill", "none"); v.attr("stroke", "currentColor")
+            v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
+            v.svg_circle { v => v.attr("cx", "6"); v.attr("cy", "12"); v.attr("r", "2.4") }
+            v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "5.5"); v.attr("r", "2.4") }
+            v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "18.5"); v.attr("r", "2.4") }
+            v.svg_path("M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3")
+        },
+        _ => v.svg("0 0 24 24") { v =>
+            v.attr("width", "19"); v.attr("height", "19")
+            v.attr("fill", "none"); v.attr("stroke", "currentColor")
+            v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
+            v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "8.4"); v.attr("r", "3.6") }
+            v.svg_path("M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5")
+        },
+    }
+}
+
+// ── draw: the other screens ─────────────────────────────────────────────────
+
+pub fn draw_inventory(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 { error_banner(mut v, s); return }
+    let ready = s.phase == 1u8
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Devices") } }
+        v.table { v =>
+            v.class("grid")
+            v.thead { v =>
+                v.tr { v =>
+                    v.th { v => v.text("name") }
+                    v.th { v => v.text("type") }
+                    v.th { v => v.text("size") }
+                    v.th { v => v.text("mount") }
+                    v.th { v => v.text("read-only") }
+                }
+            }
+            v.tbody { v =>
+                if !ready && s.devices.len() == 0u64 {
+                    v.tr { v => v.td { v => v.attr("colspan", "5"); v.text("loading…") } }
+                }
+                if ready && s.devices.len() == 0u64 {
+                    v.tr { v => v.td { v => v.attr("colspan", "5"); v.text("no devices") } }
+                }
+                for i in 0..s.devices.len() {
+                    let d = s.devices[i]
+                    v.tr { v =>
+                        v.td { v => v.class("strong"); v.text(d.name) }
+                        v.td { v => v.text(d.dtype) }
+                        v.td { v => v.class("num"); v.text(d.size) }
+                        v.td { v => v.text(if d.mount == "" { "—" } else { d.mount.clone() }) }
+                        v.td { v => v.text(d.ro) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn read_only(s: State) -> bool {
+    !s.writes
+}
+
+priv fn read_only_notice(mut v: web.View<Msg>) {
+    v.div { v => v.class("card"); v.text("Read-only portal. Changes require the NAS image.") }
+}
+
+pub fn draw_disks(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 { error_banner(mut v, s); return }
+    let ready = s.phase == 1u8
+    if read_only(s) { read_only_notice(mut v) }
+    else { create_card(mut v, s, "Create data disk", "name", "size", "Disk name", "Size (MiB)") }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Managed disks") } }
+        if ready && s.rows.len() == 0u64 {
+            v.div { v => v.class("empty"); v.text("No managed disks") }
+        }
+        for i in 0..s.rows.len() {
+            let r = s.rows[i]
+            let armed = s.pend_kind == 2u8 && s.pend_name == r.name
+            v.div { v =>
+                v.class("row")
+                badge(mut v, r.name)
+                v.div { v =>
+                    v.class("main")
+                    v.div { v => v.class("name"); v.text(r.name) }
+                    v.div { v => v.class("sub"); v.text(r.sub) }
+                }
+                v.span { v => v.class("trail"); v.text(r.size) }
+                v.span { v =>
+                    v.class(if r.mounted { "chip ok" } else { "chip warn" })
+                    v.text(if r.mounted { "mounted" } else { "not mounted" })
+                }
+                v.span { v =>
+                    v.class("acts")
+                    v.button { v =>
+                        v.class("pill sm danger")
+                        v.on_click(.PickDisk(i.to_u32()))
+                        v.text(if armed { "confirm?" } else { "remove" })
+                    }
+                }
+            }
+        }
+    }
+    v.div { v =>
+        v.class("card")
+        v.div { v =>
+            v.class("cardhead")
+            v.span { v => v.class("section-label"); v.text("Candidates") }
+            v.span { v => v.class("spacer") }
+            v.span { v => v.class("hint"); v.text("one primary reason per row — advisory only") }
+        }
+        if ready && s.cands.len() == 0u64 {
+            v.div { v => v.class("empty"); v.text("no candidates") }
+        }
+        for i in 0..s.cands.len() {
+            let c = s.cands[i]
+            v.div { v =>
+                v.class("row")
+                badge(mut v, c.name)
+                v.div { v =>
+                    v.class("main")
+                    v.div { v => v.class("name"); v.text(c.name) }
+                    v.div { v => v.class("sub"); v.text(c.sub) }
+                }
+                v.span { v => v.class("spacer") }
+                v.span { v => v.class("chip ${reason_tone(c.reason)}"); v.text(c.reason) }
+            }
+        }
+        if s.cand_err != "" {
+            v.div { v => v.class("well"); v.text(s.cand_err.clone()) }
+        }
+    }
+}
+
+pub fn draw_shares(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 { error_banner(mut v, s); return }
+    let ready = s.phase == 1u8
+    if read_only(s) { read_only_notice(mut v); return }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Create share") } }
+        v.form { v =>
+            v.class("rowform")
+            v.on_submit(.SubmitShare)
+            v.label { v =>
+                v.text("Share name")
+                v.input { v =>
+                    v.type_attr("text")
+                    v.name_attr("name")
+                    v.class("field")
+                    v.placeholder("share name (e.g. photos)")
+                    v.value_prop(s.f_name)
+                    v.on_input(.DraftName)
+                }
+            }
+            v.label { v =>
+                v.text("Volume")
+                v.select { v =>
+                    v.class("field")
+                    v.name_attr("disk")
+                    v.on_change(.DiskPick)
+                    for i in 0..s.rows.len() {
+                        let r = s.rows[i]
+                        v.option { v =>
+                            v.value_prop(r.name)
+                            if r.name == s.f_disk { v.attr("selected", "selected") }
+                            v.text(r.name)
+                        }
+                    }
+                }
+            }
+            v.button { v =>
+                v.type_attr("submit")
+                v.class("pill primary")
+                v.text("Create share")
+            }
+        }
+        if s.rows.len() == 0u64 && ready {
+            v.div { v => v.class("hint"); v.text("create a data disk first — a share needs a disk to live on") }
+        }
+    }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Configured shares") } }
+        if ready && s.shares.len() == 0u64 {
+            v.div { v => v.class("empty"); v.text("no shares — export one above") }
+        }
+        for i in 0..s.shares.len() {
+            let sh = s.shares[i]
+            let armed = s.pend_kind == 3u8 && s.pend_name == sh.name
+            v.div { v =>
+                v.class("row")
+                badge(mut v, sh.name)
+                v.div { v =>
+                    v.class("main")
+                    v.div { v => v.class("name"); v.text(sh.name) }
+                    v.div { v =>
+                        v.class("sub")
+                        v.text(if sh.path != "" { sh.path.clone() } else { "${sh.disk} → ${sh.name}" })
+                    }
+                }
+                v.span { v => v.class("trail"); v.text("on ${sh.disk}") }
+                v.span { v =>
+                    v.class("acts")
+                    v.button { v =>
+                        v.class("pill sm danger")
+                        v.on_click(.PickShare(i.to_u32()))
+                        v.text(if armed { "confirm?" } else { "remove" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_users(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 { error_banner(mut v, s); return }
+    let ready = s.phase == 1u8
+    if read_only(s) { read_only_notice(mut v); return }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Create user") } }
+        v.form { v =>
+            v.class("rowform")
+            v.on_submit(.SubmitUser)
+            v.label { v =>
+                v.text("Username")
+                v.input { v =>
+                    v.type_attr("text")
+                    v.name_attr("name")
+                    v.class("field")
+                    v.placeholder("new user name")
+                    v.value_prop(s.f_name)
+                    v.on_input(.DraftName)
+                }
+            }
+            v.button { v =>
+                v.type_attr("submit")
+                v.class("pill primary")
+                v.text("Create")
+            }
+        }
+    }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Managed users") } }
+        if ready && s.users.len() == 0u64 {
+            v.div { v => v.class("empty"); v.text("no managed users — create one above") }
+        }
+        for i in 0..s.users.len() {
+            let u = s.users[i]
+            let armed = s.pend_kind == 1u8 && s.pend_name == u.name
+            v.div { v =>
+                v.class("row")
+                badge(mut v, u.name)
+                v.div { v =>
+                    v.class("main")
+                    v.div { v => v.class("name"); v.text(u.name) }
+                    v.div { v =>
+                        v.class("sub")
+                        v.text(if u.exists { "${u.home} · ${u.shell}" } else { "managed, not on the system" })
+                    }
+                }
+                v.span { v => v.class("spacer") }
+                if u.exists {
+                    v.span { v => v.class("trail"); v.text("uid ${u.uid}") }
+                    v.span { v => v.class("chip ok"); v.text("on system") }
+                } else {
+                    v.span { v => v.class("chip warn"); v.text("drift") }
+                }
+                v.span { v =>
+                    v.class("acts")
+                    v.button { v =>
+                        v.class("pill sm danger")
+                        v.on_click(.PickUser(i.to_u32()))
+                        v.text(if armed { "confirm?" } else { "remove" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_jobs(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 { error_banner(mut v, s); return }
+    let ready = s.phase == 1u8
+    if read_only(s) { read_only_notice(mut v); return }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Diagnostics") } }
+        v.div { v =>
+            v.class("rowform")
+            for i in 0..6u32 {
+                v.button { v =>
+                    v.class("pill ghost")
+                    v.on_click(.RunVerb(i))
+                    v.text(VERBS[i.to_u64()])
+                }
+            }
+        }
+        v.div { v =>
+            v.class("well")
+            v.text(if s.last_out != "" { s.last_out.clone() } else { "Choose a diagnostic to run." })
+        }
+    }
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text("Job history") } }
+        v.table { v =>
+            v.class("grid")
+            v.thead { v =>
+                v.tr { v =>
+                    v.th { v => v.text("id") }
+                    v.th { v => v.text("verb") }
+                    v.th { v => v.text("state") }
+                    v.th { v => v.text("ms") }
+                }
+            }
+            v.tbody { v =>
+                if !ready && s.jobs.len() == 0u64 {
+                    v.tr { v => v.td { v => v.attr("colspan", "4"); v.text("none yet") } }
+                }
+                if ready && s.jobs.len() == 0u64 {
+                    v.tr { v => v.td { v => v.attr("colspan", "4"); v.text("none yet") } }
+                }
+                for i in 0..s.jobs.len() {
+                    let j = s.jobs[i]
+                    v.tr { v =>
+                        v.td { v => v.text("${j.id}") }
+                        v.td { v => v.class("strong"); v.text(j.verb.clone()) }
+                        v.td { v => v.class("chip ${job_tone(j.state)}"); v.text(j.state.clone()) }
+                        v.td { v => v.class("num"); v.text("${j.ms}") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn job_tone(state: str) -> str {
+    match state {
+        "done" => "ok",
+        "error" => "danger",
+        _ => "warn",
+    }
+}
+
+/// Shared create-form chrome for the disks screen.
+priv fn create_card(mut v: web.View<Msg>, s: State, title: str, _nk: str, _sk: str, name_ph: str, size_ph: str) {
+    v.div { v =>
+        v.class("card")
+        v.div { v => v.class("cardhead"); v.span { v => v.class("section-label"); v.text(title) } }
+        v.form { v =>
+            v.class("rowform")
+            v.on_submit(.SubmitDisk)
+            v.label { v =>
+                v.text("Disk name")
+                v.input { v =>
+                    v.type_attr("text")
+                    v.name_attr("name")
+                    v.class("field")
+                    v.placeholder(name_ph)
+                    v.value_prop(s.f_name)
+                    v.on_input(.DraftName)
+                }
+            }
+            v.label { v =>
+                v.text(size_ph)
+                v.input { v =>
+                    v.type_attr("number")
+                    v.name_attr("size_mb")
+                    v.class("field")
+                    v.placeholder("size MiB")
+                    v.value_prop(s.f_size)
+                    v.on_input(.DraftSize)
+                }
+            }
+            v.button { v =>
+                v.type_attr("submit")
+                v.class("pill primary")
+                v.text("Create")
             }
         }
     }
@@ -494,8 +1214,8 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 
 @export("bw_open")
 pub fn bw_open(init_bytes: [u8]) -> u64 {
-    let _ = init_bytes
-    std.hot.box_new(web.IslandHost.new<State, Msg>(State.blank()))
+    let raw = std.text.from_utf8_lossy(init_bytes)
+    std.hot.box_new(web.IslandHost.new<State, Msg>(from_state_json(raw)))
 }
 
 @export("bw_close")
@@ -509,7 +1229,7 @@ pub fn bw_mount(handle: u64, mut out: [u8]) -> u32 {
     h.cmds.clear()
     start_load(mut h.state, mut h.cmds)
     let v = web.View.new<Msg>()
-    draw(h.state, mut v)
+    screen_draw(h.state, mut v)
     let n = h.mount(move v, mut out)
     let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
     n
@@ -525,7 +1245,7 @@ pub fn bw_resume(handle: u64, mut out: [u8]) -> u32 {
         start_load(mut h.state, mut h.cmds)
     }
     let v = web.View.new<Msg>()
-    draw(h.state, mut v)
+    screen_draw(h.state, mut v)
     let n = h.resume(move v, mut out)
     let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
     n
@@ -535,7 +1255,7 @@ pub fn bw_resume(handle: u64, mut out: [u8]) -> u32 {
 pub fn bw_event(handle: u64, slot: u32, payload: [u8], mut out: [u8]) -> u32 {
     let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
     let val = std.text.from_utf8_lossy(payload)
-    let n = h.dispatch(slot, val, on, draw, mut out)
+    let n = h.dispatch(slot, val, on, screen_draw_of(h.state), mut out)
     let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
     n
 }
@@ -546,7 +1266,7 @@ pub fn bw_notify(handle: u64, kind: u32, req_id: u32, payload: [u8], mut out: [u
     let val = std.text.from_utf8_lossy(payload)
     h.cmds.clear()
     let dirty = notify(mut h.state, web.HostEvent.decode(kind, req_id, val), mut h.cmds)
-    let n = h.settle(dirty, on, draw, mut out)
+    let n = h.settle(dirty, on, screen_draw_of(h.state), mut out)
     let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
     n
 }
@@ -559,17 +1279,27 @@ pub fn bw_flush(handle: u64, mut out: [u8]) -> u32 {
     n
 }
 
-/// Single module, many islands: `bw_open_entry` picks the island by name.
-@export("bw_open_entry")
-pub fn bw_open_entry(entry: [u8], init_bytes: [u8]) -> u64 {
-    let _ = entry
-    bw_open(init_bytes)
+/// The draw fn for a state: the island draws the screen it was booted for.
+pub fn screen_draw(s: State, mut v: web.View<Msg>) {
+    match s.screen {
+        1u8 => draw_inventory(s, mut v),
+        2u8 => draw_disks(s, mut v),
+        3u8 => draw_shares(s, mut v),
+        4u8 => draw_users(s, mut v),
+        5u8 => draw_jobs(s, mut v),
+        _ => draw(s, mut v),
+    }
 }
-
-/// Marker the tests and the JS host probe for a valid BWOP module.
-@export("bw_version")
-pub fn bw_version() -> u32 {
-    0x4257_4f50u32
+/// Same selection as an `fn(...)` value for dispatch/settle.
+priv fn screen_draw_of(s: State) -> fn(State, mut web.View<Msg>) -> () {
+    match s.screen {
+        1u8 => draw_inventory,
+        2u8 => draw_disks,
+        3u8 => draw_shares,
+        4u8 => draw_users,
+        5u8 => draw_jobs,
+        _ => draw,
+    }
 }
 
 @export("bw_root")

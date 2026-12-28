@@ -321,3 +321,27 @@ select.field option { background: #141a21; color: var(--text); }
 .rail a.on:after { content: ""; margin-left: auto; background: currentColor; height: 5px; width: 5px; border-radius: 50%; }
 .proof { display: inline-flex; gap: 7px; align-items: center; border: 1px solid var(--hairline);
   border-radius: 999px; padding: 3px 11px; font-size: 11px; color: var(--subtle); }
+
+/* Keep an opaque base for browsers without backdrop filtering. */
+.card, .summary a, .rail, .hero {
+  border: 1px solid #d9faff29;
+  box-shadow: inset 0 1px 0 #ffffff20, 0 14px 36px #020c192e;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .card, .summary a, .rail {
+    background: linear-gradient(135deg, #284655b8, #111c30cf 68%, #252443b8);
+    backdrop-filter: blur(24px) saturate(145%);
+  }
+}
+.rail a.on { background: linear-gradient(115deg, #28766f99, #27667d55); box-shadow: inset 0 1px #c0fff83d; }
+.service small, .proof { color: #c2d2df; }
+.dashboard > * { min-width: 0; }
+:is(a, button, input, select):focus-visible { outline: 3px solid #94fff1; outline-offset: 3px; }
+@media (max-width: 540px) {
+  .service { flex-wrap: wrap; gap: 8px; }
+  .service small { white-space: normal; }
+  .rail a { min-height: 44px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card, .summary a, .rail { background: #142435; backdrop-filter: none; }
+}

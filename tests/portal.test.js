@@ -2,6 +2,14 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
+test("generated Blood portal loads the referenced WASM and runs its island self-test", async () => {
+  const page = readFileSync(new URL("../web/portal/index.html", import.meta.url), "utf8");
+  const path = page.match(/src="(\/portal\/assets\/live\.[a-f0-9]+\.wasm)"/)[1];
+  const wasm = readFileSync(new URL("../web" + path, import.meta.url));
+  const { instance } = await WebAssembly.instantiate(wasm, {});
+  expect(instance.exports.bw_root(0)).toBe(0x42574f50);
+});
+
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 

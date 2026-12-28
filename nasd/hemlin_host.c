@@ -733,6 +733,17 @@ static void resp_init(Resp *r, int fd) {
 
 static void resp_free(Resp *r) { free(r->body.buf); }
 
+static bool send_bytes(int fd, const char *data, size_t size) {
+    while (size) {
+        ssize_t n = write(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        data += n;
+        size -= (size_t)n;
+    }
+    return true;
+}
+
 static void resp_send(Resp *r) {
     char head[256];
     int hn = snprintf(head, sizeof(head),
@@ -740,12 +751,8 @@ static void resp_send(Resp *r) {
                       "Content-Length: %zu\r\nConnection: close\r\n"
                       "Cache-Control: no-store\r\n\r\n",
                       r->status, r->status == 200 ? "OK" : "Error", r->ctype, r->body.len);
-    ssize_t w = write(r->fd, head, (size_t)hn);
-    (void)w;
-    if (r->body.len) {
-        w = write(r->fd, r->body.buf, r->body.len);
-        (void)w;
-    }
+    if (send_bytes(r->fd, head, (size_t)hn))
+        send_bytes(r->fd, r->body.buf, r->body.len);
 }
 
 /* The job record every writer answers with. The captured output rides
@@ -1053,6 +1060,24 @@ static const char *process_status(const char *file, const char *name) {
         ? "running" : "unknown";
 }
 
+static bool portal_readonly(void);
+
+/* Check absolute PATH entries without launching privileged programs. */
+static bool portal_tool(const char *name) {
+    const char *dir = getenv("PATH");
+    while (dir && *dir) {
+        size_t len = strcspn(dir, ":");
+        char path[4096];
+        struct stat st;
+        if (*dir == '/' && len < sizeof(path) &&
+            snprintf(path, sizeof(path), "%.*s/%s", (int)len, dir, name) < (int)sizeof(path) &&
+            !stat(path, &st) && S_ISREG(st.st_mode) && !access(path, X_OK)) return true;
+        dir += len;
+        if (*dir) dir++;
+    }
+    return false;
+}
+
 static void route_system(Resp *r) {
     long long mem_total = 0, mem_avail = 0;
     FILE *f = fopen("/proc/meminfo", "r");
@@ -1087,6 +1112,10 @@ static void route_system(Resp *r) {
     const char *inactive = !strcmp(role, "nas-full") ? "disabled" : "unknown";
     jb_add(&r->body, ",\"role\":");
     jb_str(&r->body, role);
+    jb_add(&r->body, ",\"writes_allowed\":%s,\"tools\":{\"lsblk\":%s,\"zfs\":%s,\"smbd\":%s,\"hemvm\":%s}",
+           portal_readonly() ? "false" : "true", portal_tool("lsblk") ? "true" : "false",
+           portal_tool("zfs") && portal_tool("zpool") ? "true" : "false",
+           portal_tool("smbd") ? "true" : "false", portal_tool("hemvm") ? "true" : "false");
     jb_add(&r->body, ",\"local_setup\":%s,\"services\":{\"docker\":\"%s\",\"k3s\":\"%s\"}}",
            local_setup() ? "true" : "false",
            runtime ? process_status("/run/dockerd.pid", "dockerd") : inactive,
@@ -1987,8 +2016,8 @@ static char *WEB_HTML = NULL;
 static char WEB_ROOT[512] = "";
 
 static char *web_load(void) {
-    const char *cands[] = {hemlin_setting("HEMLIN_WEB"), "web/index.html",
-                           "/usr/share/hemlin/web/index.html",
+    const char *cands[] = {hemlin_setting("HEMLIN_WEB"), "web/portal/index.html",
+                           "web/index.html", "/usr/share/hemlin/web/portal/index.html",
                            "/usr/share/hemlin/web/index.html"};
     for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
         if (!cands[i]) continue;
@@ -2033,10 +2062,25 @@ static void web_serve_asset(Resp *r, const char *rel) {
             return;
         }
     }
+    const char *pages[] = {"inventory", "disks", "shares", "users", "jobs"};
+    char index[64];
+    int allowed = !strcmp(rel, "index.html");
+    for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
+        snprintf(index, sizeof index, "%s/index.html", pages[i]);
+        size_t n = strlen(pages[i]);
+        if (!strcmp(rel, index) || (!strncmp(rel, pages[i], n) &&
+            (!rel[n] || !strcmp(rel + n, "/")))) {
+            rel = index;
+            allowed = 1;
+            break;
+        }
+    }
+    if (!strncmp(rel, "assets/", 7) && rel[7] && rel[7] != '.' &&
+        !strchr(rel + 7, '/')) allowed = 1;
     char file[640];
-    if (WEB_ROOT[0]) snprintf(file, sizeof(file), "%s/%s", WEB_ROOT, rel);
-    else snprintf(file, sizeof(file), "%s", rel);
-    FILE *f = fopen(file, "rb");
+    int len = snprintf(file, sizeof file, "%s/%s", WEB_ROOT, rel);
+    FILE *f = allowed && WEB_ROOT[0] && len > 0 && (size_t)len < sizeof file
+        ? fopen(file, "rb") : NULL;
     if (!f) {
         r->status = 404;
         jb_add(&r->body, "{\"error\":\"not found\"}");
@@ -2057,6 +2101,11 @@ static void web_serve_asset(Resp *r, const char *rel) {
     free(buf);
 }
 
+static bool portal_readonly(void) {
+    const char *role = hemlin_env("HEMLIN_ROLE", "");
+    return *role && strcmp(role, "nas-full") && strcmp(role, "runtime");
+}
+
 static void handle_client(int fd, const char *req, size_t reqlen) {
     (void)reqlen;
     Resp r;
@@ -2068,7 +2117,11 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     const char *body = strstr(req, "\r\n\r\n");
     body = body ? body + 4 : "";
 
-    if (strcmp(method, "GET") == 0 && strcmp(path, "/api/health") == 0) {
+    if (!strncmp(path, "/portal/", 8)) path[strcspn(path, "?")] = '\0';
+    if (portal_readonly() && strcmp(method, "GET")) {
+        r.status = 403;
+        jb_add(&r.body, "{\"error\":\"Read-only portal on this image\"}");
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/health") == 0) {
         route_health(&r);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/inventory") == 0) {
         route_inventory(&r);
@@ -2116,7 +2169,8 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_share_remove(&r, path + 12);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/onboarding") == 0) {
         route_onboarding(&r);
-    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/") == 0 && WEB_HTML) {
+    } else if (!strcmp(method, "GET") && WEB_HTML &&
+               (!strcmp(path, "/") || !strcmp(path, "/portal") || !strcmp(path, "/portal/"))) {
         r.ctype = "text/html; charset=utf-8";
         jb_ensure(&r.body, strlen(WEB_HTML) + 1);
         memcpy(r.body.buf, WEB_HTML, strlen(WEB_HTML) + 1);
@@ -2229,8 +2283,8 @@ static void state_reconcile(void) {
 
 uint64_t hemlin_srv_start(int port) {
     signal(SIGPIPE, SIG_IGN);
-    if (!mkdir_p(state_dir())) { perror("hemlin: state directory"); return 0; }
-    if (!state_load()) {
+    if (!portal_readonly() && !mkdir_p(state_dir())) { perror("hemlin: state directory"); return 0; }
+    if (!portal_readonly() && !state_load()) {
         fprintf(stderr, "hemlin: unreadable or malformed state file\n");
         return 0;
     }
@@ -2251,8 +2305,8 @@ uint64_t hemlin_srv_start(int port) {
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
     LISTEN_FD = fd;
-    state_reconcile();
-    if (publishing() || STATE.n_shares) {
+    if (!portal_readonly()) state_reconcile();
+    if (!portal_readonly() && (publishing() || STATE.n_shares)) {
         char *failure = exports_apply(true);
         if (failure) fprintf(stderr, "hemlin: %s\n", failure);
         free(failure);
