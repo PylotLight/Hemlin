@@ -682,6 +682,16 @@ gone, so the cluster is an empty faithful shell, not the old state.
 The backup stays deleted. Disk stays ~365Gi free (a fresh sparse
 datadisk allocates little until used).
 
+**Recovery checked (~18:3x): no Time Machine destinations, no APFS
+snapshots** — the old datadisk and the backup are unrecoverable
+locally. The `-d` flag was the culprit: a plain `colima delete` keeps
+the datadisk (only the instance shell goes; `colima start` re-attaches
+it). Owner directive: **colima `default` and the `default` docker
+context are not touched or deleted again.** The active fleet is
+unaffected — the legacy six-check is served by the `hemlin` lima guest
+and the native by the native instance; colima was the dormant
+fallback.
+
 Three separate things had to happen, and only the first was a bug.
 
 - **Native `workloads` failed before dockerd.** The instance had been
