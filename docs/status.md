@@ -1,7 +1,37 @@
 # Hemlin status — milestones, done and left
 
-Status: 2026-12-28. Historical live results below predate the storage,
+Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
+
+**2026-12-29 hemvm 0.3.5 + validation baseline.** The grouped cluster
+CLI (`hemvm cluster up|status|connect`; hyphenated forms removed, no
+compatibility aliases — hemvm `e147875`) and the native-image validation
+fixes + signed artifact workflow (`257f71d`) shipped as **v0.3.5**
+(release tarball + SHA256SUMS assets; tap `64c904a`, test-assertion fix
+`367e2ea`); `brew test hemvm` exits 0 and `cluster status` was verified
+live (node Ready, pods Running). Validation baseline before the image
+qualification: vm Blood suite **955/955** (the slots suite resolves
+`../bin` CWD-relative and must run from `boot/`), `bin/hemlin-tests cli`
+integration **passed**, portal bun suite **7/7 (43 assertions)**.
+
+**2026-12-28/29 native recovery + colima restore.** The native leg came
+back: the instance and bundle MANIFESTs upgraded in place, then
+`hemvm native run --images bin/runtime` (vm repo; `target=nas-full`,
+digests 3af4bd55/b5a87ea9) run detached — supervisor 86064 + VZ VM
+86134 + ssh forward 86758 (28199/28080/28081/28082/26443 + docker.sock
+→ 192.168.64.69). Six-check ALL GREEN (28199/18199/28081/18081 = 200,
+k3s n/l 401). Colima restored as the running fallback (k3s Ready, 16
+images, litellm-pattern app). Hemlin committed + pushed: runtime split
+(`2a99fac` — runtime is an independent NAS-free image target) and the
+portal capability pass (`14b9505` — nasd capability detection,
+profile-aware controls, glass UI; portal packaged into images).
+
+**In flight (2026-12-29).** The minimal-VM-image qualification (qwen)
+is building a fresh ARM64 runtime image in the guest builder; the
+tooling→Blood migration (qwen) is auditing root-relative paths toward
+`ci.blood`. Fresh image → Apple VZ qualification, the nas-full build
+with the packaged portal, image publishing and the full NAS install
+test remain open.
 
 **2026-12-28 item-30 second pass (late).** The giant checklist was
 re-walked against the live fleet: [full-stack-inventory.md](full-stack-inventory.md)
