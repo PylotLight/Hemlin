@@ -1,0 +1,184 @@
+namespace hemlin.tools
+
+// The tools package's own suite: the pure contracts the build, guest and
+// CI verbs are built on — version shapes, the word splitter, the CI
+// column padding, the image builder's config and MANIFEST checks, the
+// staleness gate and the CI stage probes. The probes run for real
+// (cc, blood, the checkout's scripts/); the live fleet — guest, k3s,
+// the native reference — is never touched.
+
+test "version_ok takes the publish contract" {
+    assert version_ok("0.3.4")
+    assert version_ok("1.2.3+git.abc-def")
+    assert version_ok("6.18.5")
+    assert !version_ok("")
+    assert !version_ok("v0.3.4")
+    assert !version_ok(".1.0")
+    assert !version_ok("0 3.4")
+    assert !version_ok("0.3_4")
+}
+
+test "split_words splits codegen flags" {
+    let words = split_words("--opt z --lto full")
+    assert words.len() == 4u64
+    assert words[0] == "--opt"
+    assert words[1] == "z"
+    assert words[3] == "full"
+    assert split_words("").len() == 0u64
+    assert split_words("   ").len() == 0u64
+}
+
+test "valid_target takes the four profiles" {
+    assert valid_target("sbc-minimal")
+    assert valid_target("cloud-base")
+    assert valid_target("nas-full")
+    assert valid_target("runtime")
+    assert !valid_target("")
+    assert !valid_target("desktop")
+}
+
+test "platform_for resolves the vendor platforms" {
+    match platform_for("linux/arm64") {
+        .Some(picked) => {
+            assert picked.artifact == "hemlin-nasd"
+            assert picked.machine == "aarch64"
+        },
+        .None => assert false,
+    }
+    match platform_for("linux/amd64") {
+        .Some(picked) => assert picked.artifact == "hemlin-nasd-amd64",
+        .None => assert false,
+    }
+    match platform_for("windows/arm64") {
+        .Some(_) => assert false,
+        .None => assert true,
+    }
+}
+
+test "pad pads the summary columns" {
+    assert pad("ab", 5) == "ab   "
+    assert pad("abcdef", 3) == "abcdef"
+    assert pad("", 2) == "  "
+}
+
+// --- the image builder's contracts (hemlin.guestbuilder) -------------------
+
+test "config_problems names the drifted line" {
+    let good = r#"BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+BR2_PACKAGE_DROPBEAR=y
+board/virt/cloud-base.fragment"
+"#
+    match hemlin.guestbuilder.config_problems(good, "cloud-base", "cloud-base") {
+        .None => assert true,
+        .Some(_) => assert false,
+    }
+    match hemlin.guestbuilder.config_problems("BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64=y\n",
+            "cloud-base", "cloud-base") {
+        .Some(what) => assert what == "BR2_PACKAGE_UTIL_LINUX_BINARIES",
+        .None => assert false,
+    }
+    let minimal = r#"BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+# BR2_PACKAGE_DROPBEAR is not set
+BR2_TARGET_ROOTFS_EXT2_SIZE="64M"
+board/virt/sbc-minimal.fragment"
+"#
+    match hemlin.guestbuilder.config_problems(minimal, "sbc-minimal", "sbc-minimal") {
+        .None => assert true,
+        .Some(_) => assert false,
+    }
+}
+
+test "manifest_text assembles the product contract" {
+    let text = hemlin.guestbuilder.manifest_text("nas-full", "source=checkout", "0.3.4",
+        "6.18.5", "0.0.25", true, ["sha256 Image abc", "sha256 rootfs.ext2 def"])
+    assert text.contains("product=hemlin-os")
+    assert text.contains("arch=aarch64")
+    assert text.contains("profile=nas-full")
+    assert text.contains("source=checkout")
+    assert text.contains("format=ext2")
+    assert text.contains("version=0.3.4")
+    assert text.contains("kernel=6.18.5")
+    assert text.contains("blood=0.0.25")
+    assert text.contains("guestagent=lima-2.3.2")
+    assert text.contains("sha256 Image abc")
+    assert !text.contains("k3s=")
+    let runtime = hemlin.guestbuilder.manifest_text("runtime", "", "0.3.4", "6.18.5",
+        "0.0.25", false, Vec.new())
+    assert runtime.contains("k3s=")
+    assert !runtime.contains("guestagent=")
+}
+
+test "sha256_line formats a digest entry" {
+    assert hemlin.guestbuilder.sha256_line("rootfs.ext2", "deadbeef") == "sha256 rootfs.ext2 deadbeef"
+}
+
+// --- staleness, packaging and the CI probes --------------------------------
+
+test "the staleness gate follows -nt" {
+    provide { std.sys.Host } {
+        let dir = hemlin.boot.scratch()?
+        defer hemlin.boot.clean(dir)
+        let pkg = "$dir/pkg"
+        std.sys.Fs.make_dir_all(pkg)?
+        hemlin.boot.save("$pkg/a.blood", "namespace a\n")?
+        hemlin.boot.save("$pkg/b.blood", "namespace b\n")?
+        hemlin.boot.save("$pkg/package.lock", "lock\n")?
+        hemlin.boot.save("$pkg/notes.txt", "not an input\n")?
+        let found = glob_files(pkg, ".blood")?
+        assert found.len() == 2u64
+        let inputs = package_inputs(pkg)?
+        assert inputs.len() == 3u64
+        // A missing output always rebuilds...
+        let stale = needs_rebuild("$pkg/out.bin", inputs.clone())?
+        assert stale
+        hemlin.boot.save("$pkg/out.bin", "built\n")?
+        // ...and a fresh output does not.
+        let fresh = needs_rebuild("$pkg/out.bin", inputs.clone())?
+        assert !fresh
+        // A newer input rebuilds again — the mtime contract is set
+        // directly instead of slept for.
+        std.sys.Fs.set_times("$pkg/out.bin", .Omit, .At { value: std.time.Timestamp { ns: 0 } })?
+        let stale_again = needs_rebuild("$pkg/out.bin", inputs.clone())?
+        assert stale_again
+    }
+}
+
+test "input_paths carries the base contract" {
+    provide { std.sys.Host } {
+        let paths = input_paths("/no/such/buildroot")?
+        assert paths.len() == 17u64
+        assert paths[0] == "Config.in"
+        for path in paths { assert !path.starts_with("dl/") }
+    }
+}
+
+fn probe_ctx() -> Context {
+    Context { root: "..", tools: ".", seed: "seed.img", firmware: "fw.fd",
+        archive: "agent.gz", version: "0.3.4", hemvm_bin: "hemvm", root_abs: ".." }
+}
+
+test "ci probes plan stages and degrade" {
+    provide { std.sys.Host } {
+        // host-c: cc exists — the tools' own test verb, one step from
+        // the tools directory.
+        let plan = stage_plan("host-c", probe_ctx())?
+        let skip = plan.skip
+        let steps = plan.steps
+        match skip {
+            .None => {
+                assert steps.len() == 1u64
+                assert steps[0].dir == "."
+            },
+            .Some(_) => assert false,
+        }
+        // An unknown stage skips with its reason.
+        let unknown = stage_plan("nope", probe_ctx())?
+        assert unknown.skip.unwrap_or("") == "unknown stage"
+        // A gated stage plans when 0.0.25 is installed; without the
+        // toolchain the gate degrades it to a skip.
+        let gated = stage_plan_gated("blood-boot", probe_ctx())?
+        if gated.skip.is_none() { assert gated.steps.len() == 3u64 }
+    }
+}

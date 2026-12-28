@@ -1,0 +1,1411 @@
+namespace hemlin.tools
+
+// The build, run, guest and test verbs — the port of scripts/build-os.sh,
+// build-runtime.sh (delegated to guestbuilder.blood), build-boot.sh,
+// build-cli.sh, build-portal.sh, build.sh, run.sh, guestagent.sh,
+// x86_64.sh, minimal.sh, hemlin-in-hemlin.sh, mac-proof.sh,
+// test-host.sh and test-native.sh. Every verb keeps its bash contract:
+// the same arguments, the same outputs, the same exit codes.
+
+// --- staleness and packaging helpers ----------------------------------------
+
+fn newer_than(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sa = std.sys.Fs.stat(a)?
+    let sb = std.sys.Fs.stat(b)?
+    sa.modified.ns > sb.modified.ns
+}
+
+// Rebuild when the output is missing or any input is newer than it —
+// the `-nt` contract of the build scripts, with no `find` subprocess.
+fn needs_rebuild(out: str, inputs: Vec<str>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(out)? { return true }
+    for input in inputs {
+        if !std.sys.Fs.exists(input)? { return true }
+        if newer_than(input, out)? { return true }
+    }
+    false
+}
+
+fn glob_files(dir: str, suffix: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = Vec.new()
+    for entry in std.sys.Fs.list(dir)? {
+        let name = entry.name.clone()
+        if entry.kind == .File && name.ends_with(suffix) { out.push("$dir/$name") }
+    }
+    out
+}
+
+fn package_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let inputs = glob_files(dir, ".blood")?
+    inputs.push("$dir/package.lock".clone())
+    inputs
+}
+
+fn print_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$text\n"))?
+}
+
+fn split_words(text: str) -> Vec<str> { text.split_whitespace() }
+
+// The vendored Linux ARM64 compiler the guest builds with (build.sh's
+// BLOOD_DIR contract; the pin defaults the way the bash did).
+fn vendored_compiler(default_version: str) -> str needs { std.sys.Env } {
+    let home = home_dir()
+    let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
+    let vendor = if !flagged.is_empty() { flagged } else { "$home/repos/Personal/bloodos/vendor/blood-$default_version" }
+    "$vendor/blood"
+}
+
+fn pin_from_manifest(path: str, fallback: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = try { hemlin.boot.load(path.clone())? } catch { std.sys.IoError { .. } => return fallback.clone() }
+    for line in text.lines() {
+        if line.contains("toolchain:") { return line.split("\"")[1].clone() }
+    }
+    fallback.clone()
+}
+
+fn expect_elf(path: str, machine: str) -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let desc = try { hemlin.boot.capture(["file", "-L", path.clone()])? } catch { std.sys.IoError { .. } => return false }
+    if desc.contains("ELF") && desc.contains(machine) { return true }
+    std.sys.Stdio.eprintln("Expected $machine binary: $desc")
+    false
+}
+
+// --- build boot / build cli ---------------------------------------------------
+
+// The boot-qualification CLI (boot/) — the OS repo's entry point for the
+// image and boot stages (docs/repo-split.md). The lifecycle CLI stays
+// build cli; in this checkout it is absent and the verb is a no-op.
+pub fn build_boot(root: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    let pkg = "$root/boot"
+    if !std.sys.Fs.exists("$pkg/package.blood")? { return 0u8 }
+    let flags = blood_flags()
+    let out = "$root/bin/hemlin-boot"
+    let stale = try { needs_rebuild(out, package_inputs(pkg)?)? } catch { std.sys.IoError { .. } => return 1u8 }
+    if !stale { return 0u8 }
+    std.sys.Fs.make_dir_all("$root/bin")?
+    let cmd = hemlin.boot.command_at(pkg, ["blood", "build", "--release"])
+    for flag in split_words(flags) { std.sys.arg(mut cmd, flag) }
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, out.clone())
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 1800000000000u64
+    let status = std.sys.Process.run_status(cmd)?
+    if !exit_ok(status) { std.sys.Stdio.eprintln("blood build failed"); return 1u8 }
+    0u8
+}
+
+pub fn build_cli(root: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("$root/cli/package.blood")? { return 0u8 }
+    let flags = blood_flags()
+    let out = "$root/bin/hemlin"
+    let stale = try { needs_rebuild(out, package_inputs("$root/cli")?)? } catch { std.sys.IoError { .. } => return 1u8 }
+    if !stale { return 0u8 }
+    std.sys.Fs.make_dir_all("$root/bin")?
+    let cmd = hemlin.boot.command_at("$root/cli", ["blood", "build", "--release"])
+    for flag in split_words(flags) { std.sys.arg(mut cmd, flag) }
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, out.clone())
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 1800000000000u64
+    let status = std.sys.Process.run_status(cmd)?
+    if !exit_ok(status) { std.sys.Stdio.eprintln("blood build failed"); return 1u8 }
+    0u8
+}
+
+// --- build portal ---------------------------------------------------------------
+
+// Build the blood-web portal: the live-data island (freestanding
+// wasm32) and the static site (SSR chrome + hashed assets) under
+// web/portal/. Requires Blood 0.0.25 and lld for the wasm link.
+pub fn build_portal(root: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all("$root/target")?
+    let live = hemlin.boot.command_at(root, ["blood", "build", "portal_live.root", "-o", "target/live.wasm",
+        "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z"])
+    live.stdout = .Inherit
+    live.stderr = .Inherit
+    live.timeout_ns = 1800000000000u64
+    let lstatus = std.sys.Process.run_status(live)?
+    if !exit_ok(lstatus) { return 1u8 }
+    let site = hemlin.boot.command_at(root, ["blood", "build", "portal.main", "-o", "target/portal-build"])
+    site.stdout = .Inherit
+    site.stderr = .Inherit
+    site.timeout_ns = 1800000000000u64
+    let sstatus = std.sys.Process.run_status(site)?
+    if !exit_ok(sstatus) { return 1u8 }
+    // The render leg chdirs to the checkout; the exec'd program path
+    // resolves after the chdir, so it must be absolute.
+    let root_abs = std.path.resolve(root)?
+    let render = hemlin.boot.command_at(root, ["$root_abs/target/portal-build"])
+    render.stdout = .Inherit
+    render.stderr = .Inherit
+    render.timeout_ns = 600000000000u64
+    let rstatus = std.sys.Process.run_status(render)?
+    if !exit_ok(rstatus) { return 1u8 }
+    // Keep the previous bundle intact if compilation or rendering fails:
+    // drop only the stale hashed assets no page references any more.
+    let page = try { hemlin.boot.load("$root/web/portal/index.html")? } catch { std.sys.IoError { .. } => return 1u8 }
+    let assets = glob_files("$root/web/portal/assets", ".wasm")?
+    for asset in assets {
+        let name = asset.split("/")[asset.split("/").len() - 1u64]
+        if !name.starts_with("live.") { continue }
+        if !page.contains("/portal/assets/$name") {
+            std.sys.Fs.remove(asset)?
+        }
+    }
+    0u8
+}
+
+// --- build nasd / run ----------------------------------------------------------
+
+struct Platform { machine: str, artifact: str, vendor: str, image: str }
+
+fn platform_for(value: str) -> Option<Platform> {
+    if value == "linux/arm64" {
+        return .Some(Platform { machine: "aarch64", artifact: "hemlin-nasd",
+            vendor: "blood-@V@", image: "hemlin-build:fedora45-arm64" })
+    }
+    if value == "linux/amd64" {
+        return .Some(Platform { machine: "x86-64", artifact: "hemlin-nasd-amd64",
+            vendor: "blood-@V@-x86_64", image: "hemlin-build:fedora45-amd64" })
+    }
+    .None
+}
+
+// Resolve the platform's vendored toolchain directory (BLOOD_DIR wins).
+fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
+    let home = home_dir()
+    let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
+    if !flagged.is_empty() { return flagged }
+    let suffix = picked.vendor.replace("@V@", version)
+    "$home/repos/Personal/bloodos/vendor/$suffix"
+}
+
+// Build hemlin-nasd with the vendored Blood compiler inside a container
+// (scripts/build.sh): the Fedora builder needs a network on first use;
+// the toolchain is mounted and compilation runs offline.
+pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.25")?
+    let plat = platform.clone()
+    let picked = match platform_for(plat) {
+        .Some(value) => value,
+        .None => {
+            std.sys.Stdio.eprintln("Unsupported platform: $plat")
+            return 2u8
+        },
+    }
+    let image = picked.image.clone()
+    let artifact_name = picked.artifact.clone()
+    let machine = picked.machine.clone()
+    let vendor = vendor_dir(picked, version)
+    let compiler = "$vendor/blood"
+    if !std.sys.Fs.exists(compiler)? || !std.sys.Fs.exists("$vendor/std-store/sysroot.k2")?
+            || !std.sys.Fs.exists("$vendor/share")? {
+        std.sys.Stdio.eprintln("Incomplete Blood toolchain: $vendor")
+        return 1u8
+    }
+    if !expect_elf(compiler, picked.machine)? { return 1u8 }
+    for source in ["nasd/main.blood", "nasd/sysfs.blood", "nasd/package.blood", "nasd/package.lock", "nasd/hemlin_host.c"] {
+        let path = "$root/$source"
+        if !std.sys.Fs.exists(path.clone())? || std.sys.Fs.stat(path.clone())?.len == 0u64 {
+            std.sys.Stdio.eprintln("Missing source: $source")
+            return 1u8
+        }
+    }
+    if check {
+        print_line("Inputs ready for $image")?
+        return 0u8
+    }
+    let inspected = try { let _ = hemlin.boot.capture(["docker", "image", "inspect", picked.image.clone()])?; true }
+        catch { std.sys.IoError { .. } => false }
+    if !inspected {
+        let build = hemlin.boot.command_at("", ["docker", "build", "--platform", plat.clone(), "-q",
+            "-t", picked.image.clone(), "-f", "$root/scripts/Dockerfile.build", "$root/scripts"])
+        build.stdout = .Inherit
+        build.stderr = .Inherit
+        build.timeout_ns = 1800000000000u64
+        let bstatus = std.sys.Process.run_status(build)?
+        if !exit_ok(bstatus) { return 1u8 }
+    }
+    let actual = hemlin.boot.capture(["docker", "image", "inspect", picked.image.clone(), "--format", "{{.Os}}/{{.Architecture}}"])?
+    if actual.trim() != platform {
+        std.sys.Stdio.eprintln("Wrong builder platform for $image")
+        return 1u8
+    }
+    std.sys.Fs.make_dir_all("$root/bin")?
+    let repo = std.path.resolve(root)?
+    let flags = blood_flags()
+    let run = hemlin.boot.command_at("", ["docker", "run", "--rm", "--network", "none", "--platform", plat.clone(),
+        "-e", "BLOOD_CPU=generic", "-e", "BLOOD_BUILD_FLAGS=$flags",
+        "-v", "$repo:/src:ro", "-v", "$repo/bin:/out", "-v", "$vendor:/blood:ro",
+        picked.image.clone(), "bash", "-ec",
+        r#"mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/package.lock /src/nasd/*.c /tmp/nasd/
+    cd /tmp/nasd && /blood/blood build --release $BLOOD_BUILD_FLAGS -o "/out/$1""#,
+        "bash", picked.artifact.clone()])
+    run.stdout = .Inherit
+    run.stderr = .Inherit
+    run.timeout_ns = 1800000000000u64
+    let rstatus = std.sys.Process.run_status(run)?
+    if !exit_ok(rstatus) { return 1u8 }
+    if !expect_elf("$root/bin/$artifact_name", machine)? { return 1u8 }
+    print_line("built: $root/bin/$artifact_name ($platform)")?
+    0u8
+}
+
+// Run the PoC daemon in a container and smoke-test it (scripts/run.sh).
+pub fn run_daemon(root: str, platform: str, smoke: bool, check: bool, port: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError } {
+    let plat = platform.clone()
+    let picked = match platform_for(plat) {
+        .Some(value) => value,
+        .None => {
+            std.sys.Stdio.eprintln("Unsupported platform: $plat")
+            return 2u8
+        },
+    }
+    let image = picked.image.clone()
+    let artifact_name = picked.artifact.clone()
+    let machine = picked.machine.clone()
+    let artifact = "$root/bin/$artifact_name"
+    let inputs = glob_files("$root/nasd", ".blood")?
+    inputs.push("$root/nasd/package.lock")
+    for entry in std.sys.Fs.list("$root/nasd")? {
+        let name = entry.name.clone()
+        if entry.kind == .File && name.ends_with(".c") { inputs.push("$root/nasd/$name") }
+    }
+    let stale = try { needs_rebuild(artifact, inputs)? } catch { std.sys.IoError { .. } => true }
+    if stale {
+        std.sys.Stdio.eprintln("Run build nasd --platform $platform before starting Docker")
+        return 1u8
+    }
+    if !expect_elf(artifact, machine)? { return 1u8 }
+    if check {
+        print_line("Artifact ready for $image")?
+        return 0u8
+    }
+    let actual = hemlin.boot.capture(["docker", "image", "inspect", picked.image.clone(), "--format", "{{.Os}}/{{.Architecture}}"])?
+    if actual.trim() != platform {
+        std.sys.Stdio.eprintln("Build the matching image (build nasd --platform $platform)")
+        return 1u8
+    }
+    let repo = std.path.resolve(root)?
+    let number = std.text.parse_u64(port) ?? 0u64
+    if number == 0 || number > 65535 { return 2u8 }
+    let shared: Vec<str> = ["--platform", plat.clone(), "-e", "HEMLIN_CONTAINER=1", "-e", "HEMLIN_STATE=/state",
+        "--tmpfs", "/state", "-p", "127.0.0.1:$port:8199", "-v", "$repo:/src:ro", "-w", "/src"]
+    if smoke {
+        let spawn: Vec<str> = ["docker", "run", "--detach", "--rm"]
+        for flag in shared { spawn.push(flag.clone()) }
+        spawn.push(picked.image.clone())
+        spawn.push("bin/$artifact_name")
+        let id = hemlin.boot.capture(spawn)?.trim().clone()
+        if id.len() != 64u64 { return 1u8 }
+        for i in 0..id.len() {
+            let c = id.byte(i)
+            if !(c >= 48u8 && c <= 57u8 || c >= 97u8 && c <= 102u8) { return 1u8 }
+        }
+        defer {
+            let _ = try { hemlin.boot.capture(["docker", "stop", id.clone()])? } catch {
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Failed to stop smoke container $id"); "" }
+            }
+        }
+        for _ in 0..5u64 {
+            let probe = std.sys.Process.run_status(hemlin.boot.command_at("",
+                ["curl", "-q", "--noproxy", "*", "-fsS", "http://127.0.0.1:$port/api/health"]))?
+            if exit_ok(probe) { break }
+            std.sys.Clock.sleep(std.time.millis(1000))
+        }
+        smoke_leg("health", "http://127.0.0.1:$port/api/health", [])?
+        smoke_leg("system", "http://127.0.0.1:$port/api/system", [])?
+        smoke_leg("inventory", "http://127.0.0.1:$port/api/inventory", [])?
+        smoke_leg("job", "http://127.0.0.1:$port/api/jobs", ["-X", "POST", "-H", "content-type: application/json", "-d", "{\"verb\":\"lsblk\"}"])?
+        smoke_leg("jobs", "http://127.0.0.1:$port/api/jobs", [])?
+        smoke_leg("user", "http://127.0.0.1:$port/api/users", ["-X", "POST", "-H", "content-type: application/json", "-d", "{\"name\":\"smoke\"}"])?
+        smoke_leg("users", "http://127.0.0.1:$port/api/users", [])?
+        let portal = smoke_capture("http://127.0.0.1:$port/", [])?
+        if !portal.contains("<title>Hemlin — Blood NAS</title>") {
+            std.sys.Stdio.eprintln("Portal title missing from the smoke response")
+            return 1u8
+        }
+        print_line("== portal")?
+        print_line(portal)?
+        0u8
+    } else {
+        let run: Vec<str> = ["docker", "run", "--rm"]
+        for flag in shared { run.push(flag.clone()) }
+        run.push(picked.image.clone())
+        run.push("bin/$artifact_name")
+        let cmd = hemlin.boot.command_at("", run)
+        cmd.stdout = .Inherit
+        cmd.stderr = .Inherit
+        cmd.timeout_ns = 0u64
+        let status = std.sys.Process.run_status(cmd)?
+        if exit_ok(status) { 0u8 } else { 1u8 }
+    }
+}
+
+fn smoke_leg(label: str, url: str, extra: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    print_line("== $label")?
+    let text = smoke_capture(url, extra)?
+    print_line(text)?
+    0u8
+}
+
+fn smoke_capture(url: str, extra: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let argv: Vec<str> = ["curl", "-q", "--noproxy", "*", "-fsS"]
+    for flag in extra { argv.push(flag.clone()) }
+    argv.push(url.clone())
+    let cmd = hemlin.boot.command_at("", argv)
+    cmd.timeout_ns = 30000000000u64
+    hemlin.boot.checked(cmd)?
+}
+// --- build runtime / build os ------------------------------------------------
+
+// The ARM64 image builder (build-runtime.sh) — one definition, run as
+// the standalone guestbuilder script on the host or the guest.
+pub fn build_runtime(root: str, target: str, check: bool) -> u8 needs {
+    std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let script = "$root/tools/guestbuilder.blood"
+    let argv: Vec<str> = ["blood", "run", script, "--"]
+    if check { argv.push("--check") }
+    argv.push("--target")
+    argv.push(target.clone())
+    let cmd = hemlin.boot.command_at(root, argv)
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 0u64
+    let status = std.sys.Process.run_status(cmd)?
+    if exit_ok(status) { 0u8 } else { 1u8 }
+}
+
+// The buildroot input set the guest build needs (build-os.sh): the tree
+// minus the host-only halves, plus the relevant local download caches.
+const BUILDROOT_INPUTS: [str; 17] = ["Config.in", "Config.in.legacy", "Makefile", "Makefile.legacy",
+    "COPYING", "arch", "board", "boot", "configs", "docs", "fs", "linux", "package", "support",
+    "system", "toolchain", "utils"]
+const DL_PACKAGES: [str; 22] = ["busybox", "linux", "toolchain-external-arm-aarch64", "e2fsprogs",
+    "util-linux", "fakeroot", "libzlib", "libarchive", "acl", "attr", "pkgconf", "patchelf", "m4",
+    "autoconf", "automake", "libtool", "gettext-tiny", "bison", "flex", "libopenssl", "dropbear",
+    "libxcrypt"]
+
+fn input_paths(br: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths: Vec<str> = Vec.new()
+    for path in BUILDROOT_INPUTS { paths.push(path.clone()) }
+    // Reuse only relevant archives from the local Buildroot download cache.
+    for pkg in DL_PACKAGES {
+        if std.sys.Fs.exists("$br/dl/$pkg")? { paths.push("dl/$pkg") }
+    }
+    paths
+}
+
+fn valid_target(target: str) -> bool {
+    target == "sbc-minimal" || target == "cloud-base" || target == "nas-full" || target == "runtime"
+}
+
+// Build Hemlin from source in the Fedora VM. No mounted host directories:
+// the guest transport, build-host guard and make progress reporting are
+// the shared ones in host.blood (docs/os-core.md).
+pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    if !valid_target(target) {
+        std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime")
+        return 2u8
+    }
+    let home = home_dir()
+    let flagged = std.sys.Env.var("BUILDROOT").unwrap_or("")
+    let br = if !flagged.is_empty() { flagged } else { "$home/repos/Personal/bloodos/buildroot" }
+    let makefile = try { hemlin.boot.load("$br/Makefile")? } catch { std.sys.IoError { .. } => return 1u8 }
+    if !makefile.lines().contains("export BR2_VERSION := 2026.11") {
+        std.sys.Stdio.eprintln("Unexpected Buildroot in $br")
+        return 1u8
+    }
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.25")?
+    let compiler = vendored_compiler(version)
+    if !expect_elf(compiler, "aarch64")? { return 1u8 }
+
+    let inputs = input_paths(br)?
+    if check {
+        // The same input walk, listed instead of streamed.
+        let tmp = hemlin.boot.capture(["mktemp", "-d"])?.trim().clone()
+        defer clean_tree_local(tmp.clone())
+        let listing = "$tmp/listing"
+        let producer: Vec<str> = ["tar", "-C", br.clone(), "-cf", "-"]
+        for path in inputs { producer.push(path.clone()) }
+        let pumped = pump(producer, br, env_with(Vec.new()), ["tar", "-tf", "-"], "", env_with(Vec.new()), listing)?
+        if !pumped {
+            std.sys.Stdio.eprintln("Buildroot input listing failed")
+            return 1u8
+        }
+        let text = hemlin.boot.load(listing)?
+        if !text.lines().contains("board/qemu/aarch64-virt/linux.config") {
+            std.sys.Stdio.eprintln("Buildroot tree lacks board/qemu/aarch64-virt/linux.config")
+            return 1u8
+        }
+        for profile in ["sbc-minimal", "cloud-base", "nas-full", "runtime"] {
+            let code = build_runtime(root, profile, true)?
+            if code != 0u8 { return code }
+        }
+        return 0u8
+    }
+
+    if !guest_pin(root)? { return 1u8 }
+    let setup = std.text.concat(GUEST_GUARD, "\n")
+    let setup = std.text.concat(setup, r#"sudo -n dnf -y install clang lld make cmake gcc-c++ rsync unzip wget which patch diffutils \
+    perl perl-Data-Dumper perl-FindBin perl-File-Compare perl-File-Copy \
+    perl-Thread-Queue bc bison flex xz bzip2 gzip cpio file git openssl-devel \
+    ncurses-devel findutils gawk sed
+mkdir -p "$HOME/hemlin-build/buildroot""#)
+    let setup_out = guest(["bash", "-ec", setup])?
+    if !exit_ok(setup_out) {
+        std.sys.Stdio.write_out(std.bytes.of_str(setup_out.stdout))?
+        return 1u8
+    }
+    if !guest_send(root, br, "hemlin-build/buildroot", inputs)? {
+        std.sys.Stdio.eprintln("Buildroot input stream failed")
+        return 1u8
+    }
+    let archive = env_value("GUESTAGENT", "")
+    let agent = false
+    if !archive.is_empty() {
+        if !std.sys.Fs.exists(archive.clone())? {
+            std.sys.Stdio.eprintln("Missing agent archive: $archive")
+            return 1u8
+        }
+        let script = r#"cd "$HOME/hemlin-build"
+cat > lima-guestagent
+echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-guestagent" | sha256sum -c -"#
+        if !guest_pipe(root, ["gzip", "-dc", archive.clone()], script)? {
+            std.sys.Stdio.eprintln("Guest agent stream failed")
+            return 1u8
+        }
+        agent = true
+    }
+    let vendor = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
+    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Personal/bloodos/vendor/blood-$version" }
+    if !guest_send(root, vendor, "hemlin-build/compiler", ["blood", "std-store", "share"])? {
+        std.sys.Stdio.eprintln("Compiler stream failed")
+        return 1u8
+    }
+    let tree: Vec<str> = ["os", "VERSION"]
+    if target != "runtime" { tree.push("nasd"); tree.push("web/index.html"); tree.push("web/portal") }
+    if !guest_send(root, root, "hemlin-build", tree)? {
+        std.sys.Stdio.eprintln("Tree stream failed")
+        return 1u8
+    }
+    if !guest_send(root, "$root/tools", "hemlin-build", ["guestbuilder.blood"])? {
+        std.sys.Stdio.eprintln("Builder stream failed")
+        return 1u8
+    }
+    let thorn = std.sys.Env.var("HEMLIN_THORN").unwrap_or("")
+    if !thorn.is_empty() {
+        if !guest_pipe(root, ["cat", thorn.clone()], r#"cat > "$HOME/hemlin-build/thorn""#)? {
+            std.sys.Stdio.eprintln("Thorn stream failed")
+            return 1u8
+        }
+    }
+    // The guest-side build: the shared logged pattern (buildroot's ">>>
+    // pkg" lines stream live; the failure tail explains a broken build).
+    let remote: Vec<str> = [r#"cd "$HOME/hemlin-build""#,
+        r#"export BUILDROOT="$PWD/buildroot" BLOOD_DIR="$PWD/compiler" BR2_DL_DIR="$PWD/buildroot/dl""#]
+    if agent { remote.push(r#"export HEMLIN_AGENT="$PWD/lima-guestagent""#) }
+    if !thorn.is_empty() { remote.push(r#"export HEMLIN_THORN="$PWD/thorn""#) }
+    let logged = r#"set -o pipefail
+if "$BLOOD_DIR/blood" run guestbuilder.blood -- --target TARGET 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then
+  exit 0
+fi
+tail -60 build.log >&2
+exit 1"#.replace("TARGET", target)
+    remote.push(logged)
+    let script = std.text.join(remote, "\n")
+    if !guest_script_live(script)? {
+        std.sys.Stdio.eprintln("The guest build failed")
+        return 1u8
+    }
+    std.sys.Fs.make_dir_all("$root/bin/$target")?
+    if !guest_fetch(root, "hemlin-build/bin/$target", "$root/bin/$target", ["Image", "rootfs.ext2", "MANIFEST"])? {
+        std.sys.Stdio.eprintln("Artifact fetch failed")
+        return 1u8
+    }
+    print_line("Built $root/bin/$target/Image and bin/$target/rootfs.ext2")?
+    if agent {
+        let cmd = hemlin.boot.command_at(root, ["bun", "run", "tests/guestagent.ts", archive.clone(), "--embedded"])
+        cmd.env = .Some(env_with(["IMAGES=bin/$target"]))
+        cmd.stdout = .Inherit
+        cmd.stderr = .Inherit
+        cmd.timeout_ns = 1800000000000u64
+        let status = std.sys.Process.run_status(cmd)?
+        if !exit_ok(status) { return 1u8 }
+    }
+    0u8
+}
+
+fn clean_tree_local(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Could not clean $path ($kind)") }
+}
+
+// Best-effort cleanup commands: the outcome never fails the caller.
+fn try_quiet(cmd: std.sys.Command) -> bool needs { std.sys.Process } {
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => std.sys.Output { status: std.sys.Exit.Unknown, stdout: "", stderr: "", timed_out: false }
+    }
+    exit_ok(out)
+}
+
+// --- guestagent ----------------------------------------------------------------
+
+// Pin the Lima guest agent on the running Fedora reference guest: the
+// digest os/external.mk embeds in the image and tests/guestagent.ts
+// qualifies; the payload never enters the base instance template.
+pub fn pin_guestagent(root: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let pin = "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c"
+    let archive = env_value("GUESTAGENT", "/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz")
+    if !std.sys.Fs.exists(archive.clone())? {
+        std.sys.Stdio.eprintln("Missing agent archive: $archive")
+        return 1u8
+    }
+    if !guest_pin(root)? { return 1u8 }
+    let cmd = hemlin.boot.command_at("", ["limactl", "list", "--format", "{{.Status}}", "hemlin"])
+    cmd.env = .Some(guest_env())
+    let status = hemlin.boot.checked(cmd) ?? ""
+    if status.trim() != "Running" {
+        std.sys.Stdio.eprintln("Hemlin is not running")
+        return 1u8
+    }
+    let tcmd = hemlin.boot.command_at("", ["gunzip", "-t", archive.clone()])
+    tcmd.stderr = .Inherit
+    let tstatus = std.sys.Process.run_status(tcmd)?
+    if !exit_ok(tstatus) {
+        std.sys.Stdio.eprintln("Agent archive failed gunzip -t")
+        return 1u8
+    }
+    let script = r#"set -uo pipefail
+bin=/usr/local/bin/lima-guestagent
+unit=lima-guestagent.service
+exec 9>/run/hemlin-agent.lock
+flock -w 60 9
+tmp=$(mktemp "$bin.XXXXXX")
+trap "rm -f $tmp" EXIT
+cat > "$tmp"
+got=$(sha256sum "$tmp" | cut -d " " -f1)
+[[ $got == "$HEMLIN_PIN" ]] || { echo "agent digest $got != $HEMLIN_PIN" >&2; exit 1; }
+running_pin() {
+  local pid digest
+  pid=$(systemctl show -p MainPID --value "$unit") || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+  digest=$(sha256sum "/proc/$pid/exe") || return 1
+  [[ ${digest%% *} == "$HEMLIN_PIN" ]] && systemctl is-active --quiet "$unit"
+}
+cur=$(sha256sum "$bin" 2>/dev/null || true)
+if [[ ${cur%% *} != "$HEMLIN_PIN" || ! -x $bin ]]; then
+  chmod 0755 "$tmp"
+  mv -fT "$tmp" "$bin"
+elif running_pin; then
+  echo "guest agent already pinned: $got (installed and running)"
+  exit 0
+fi
+systemctl restart "$unit"
+running_pin || { echo "running guest agent does not match $HEMLIN_PIN" >&2; exit 1; }
+echo "guest agent pinned: $got (installed and running)""#
+    let words: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "sudo", "-n", "env",
+        "HEMLIN_PIN=$pin", "bash", "-ec", script]
+    if !pump(["gunzip", "-c", archive.clone()], root, env_with(Vec.new()), words, root, guest_env(), "")? {
+        std.sys.Stdio.eprintln("Guest agent pinning failed")
+        return 1u8
+    }
+    0u8
+}
+
+// --- x86_64 ---------------------------------------------------------------------
+
+// The x86-64 tree (scripts/x86_64.sh): exclusively inside the existing
+// Fedora Lima instance — the shared transport, build-host guard and make
+// progress reporting (docs/os-core.md, docs/x86_64.md).
+pub fn x86_64_tree(root: str, verb: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    let action = if verb.is_empty() { "all" } else { verb.clone() }
+    if action != "deps" && action != "build" && action != "run" && action != "all"
+            && action != "iso" && action != "live" && action != "live-gui" {
+        std.sys.Stdio.eprintln("Usage: x86_64 [deps|build|run|all|iso|live|live-gui]")
+        return 2u8
+    }
+    if !guest_pin(root)? { return 1u8 }
+    if action == "deps" {
+        let cmd = hemlin.boot.command_at("", ["limactl", "shell", "--workdir=/", "hemlin", "sudo", "-n",
+            "nice", "-n", "10", "dnf", "-y", "--setopt=install_weak_deps=False", "install",
+            "gcc-x86_64-linux-gnu", "qemu-system-x86-core", "edk2-ovmf", "mtools", "dosfstools",
+            "elfutils-libelf-devel", "xorriso"])
+        cmd.env = .Some(guest_env())
+        cmd.stdout = .Inherit
+        cmd.stderr = .Inherit
+        cmd.timeout_ns = 3600000000000u64
+        let status = std.sys.Process.run_status(cmd)?
+        if exit_ok(status) { 0u8 } else { 1u8 }
+    }
+    // The tree and its helpers travel together; the guest-side dispatch
+    // runs inside its own lock.
+    if !guest_send(root, root, "hemlin-x86_64", ["os/x86_64", "os/identity"])? {
+        std.sys.Stdio.eprintln("x86_64 tree stream failed")
+        return 1u8
+    }
+    let remote = r#"set -o pipefail
+mkdir -p "$HOME/hemlin-x86_64"
+cd "$HOME/hemlin-x86_64"
+exec 9>.lock
+flock -n 9
+if [ "VERB" = live-gui ]; then
+  export HEMLIN_DL_DIR="$PWD/dl"
+  mkdir -p gui
+  cd gui
+fi
+tar -xf -
+GUARD
+free -h
+df -h .
+if [ "VERB" = live ] || [ "VERB" = live-gui ]; then
+  bash os/x86_64/build-live.sh "VERB"
+  bash os/x86_64/mkisolive.sh "VERB"
+  bash os/x86_64/liveboot.sh
+  bash os/x86_64/liveproof.sh
+elif [ "VERB" = iso ]; then
+  bash os/x86_64/mkiso.sh
+  bash os/x86_64/isoboot.sh
+else
+  if [ "VERB" != run ]; then
+    if bash os/x86_64/build.sh 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then :; else tail -60 build.log >&2; exit 1; fi
+  fi
+  if [ "VERB" != build ]; then
+    bash os/x86_64/run.sh
+  fi
+fi
+free -h
+df -h ."#
+    let script = remote.replace("VERB", action.clone()).replace("GUARD", GUEST_GUARD)
+    let consumer: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "nice", "-n", "10",
+        "bash", "-ec", script, "bash", action.clone()]
+    let producer: Vec<str> = ["tar", "--no-xattrs", "-C", root.clone(), "-cf", "-", "os/x86_64", "os/identity"]
+    if !pump(producer, root, env_with(["COPYFILE_DISABLE=1"]), consumer, root, guest_env(), "")? {
+        std.sys.Stdio.eprintln("The guest x86_64 build failed")
+        return 1u8
+    }
+    if action != "iso" && action != "live" && action != "live-gui" { return 0u8 }
+    // Publish the fetched files under their versioned product names.
+    let dest = if action == "live-gui" { "$root/bin/gui" } else { "$root/bin" }
+    let profile = if action == "iso" { "minimal-base" } else { "live" }
+    let guest_out = if action == "iso" { "out" } else if action == "live" { "out-live" } else { "gui/out-live" }
+    let guest_stem = if action == "iso" { "hemlin-x86_64" } else { "hemlin-x86_64-live" }
+    let defconfig = if action == "iso" { "$root/os/x86_64/configs/hemlin_x86_64_defconfig" }
+        else if action == "live" { "$root/os/x86_64/configs/hemlin_x86_64_live_defconfig" }
+        else { "$root/os/x86_64/configs/hemlin_x86_64_live_gui_defconfig" }
+    let version = project_version(root)?
+    if !version_ok(version) {
+        std.sys.Stdio.eprintln("Invalid project version")
+        return 1u8
+    }
+    let stem = "hemlin-os-$version-x86_64-$profile"
+    std.sys.Fs.make_dir_all(dest)?
+    let stage = hemlin.boot.capture(["mktemp", "-d", "$dest/.hemlin-os-x86_64.XXXXXXXX"])?.trim().clone()
+    defer clean_tree_local(stage.clone())
+    let fetch_script = r#"cd "$HOME/hemlin-x86_64/$1/images"; tar -cf - "$2.img" "$2.iso""#
+    let fetch: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-ec", fetch_script]
+    fetch.push("bash")
+    fetch.push(guest_out.clone())
+    fetch.push(guest_stem.clone())
+    let fetched = pump(fetch,
+        root, guest_env(), ["tar", "-xf", "-", "-C", stage.clone()], root, env_with(Vec.new()), "")?
+    if !fetched {
+        std.sys.Stdio.eprintln("Artifact fetch failed")
+        return 1u8
+    }
+    let virt = hemlin.boot.load(defconfig)?
+    let pin = ""
+    for line in virt.lines() {
+        if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") { pin = line.split("\"")[1].clone() }
+    }
+    if pin.is_empty() {
+        std.sys.Stdio.eprintln("No kernel pin in $defconfig")
+        return 1u8
+    }
+    let manifest: Vec<str> = ["product=hemlin-os", "arch=x86_64", "profile=$profile",
+        "format=img,iso", "version=$version", "kernel=$pin"]
+    for ext in ["img", "iso"] {
+        let artifact = "$stage/$guest_stem.$ext"
+        if !std.sys.Fs.exists(artifact.clone())? || std.sys.Fs.stat(artifact.clone())?.len == 0u64 {
+            std.sys.Stdio.eprintln("Missing $artifact")
+            return 1u8
+        }
+        let hash = hemlin.boot.file_hash(artifact)?
+        manifest.push("sha256 $stem.$ext $hash")
+    }
+    hemlin.boot.save("$stage/MANIFEST", std.text.join(manifest, "\n"))?
+    for ext in ["img", "iso"] {
+        std.sys.Fs.rename("$stage/$guest_stem.$ext", "$dest/$stem.$ext")?
+    }
+    std.sys.Fs.rename("$stage/MANIFEST", "$dest/$stem.MANIFEST")?
+    print_line("Fetched $dest/$stem.{img,iso,MANIFEST}")?
+    0u8
+}
+
+// --- minimal ----------------------------------------------------------------------
+
+// The 16 MiB Hemlin OS boot artifact that Hemlin VM serves (minimal.sh):
+// budget + sha256 evidence, or a boot under the VM layer itself.
+pub fn minimal_base(root: str, verb: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    let action = if verb.is_empty() { "check" } else { verb }
+    if action != "check" && action != "vm" {
+        std.sys.Stdio.eprintln("usage: minimal [check|vm]")
+        return 2u8
+    }
+    let version = project_version(root)?
+    let stem = "$root/bin/hemlin-os-$version-x86_64-minimal-base"
+    let artifact = "$stem.img"
+    let budget = 16u64 * 1024u64 * 1024u64
+    // check_artifact: budget, digest and the deploy-manifest agreement.
+    if !std.sys.Fs.exists(artifact.clone())? || std.sys.Fs.stat(artifact.clone())?.len == 0u64 {
+        std.sys.Stdio.eprintln("Missing $artifact — run x86_64 iso")
+        return 1u8
+    }
+    let size = std.sys.Fs.stat(artifact.clone())?.len
+    print_line("$artifact: $size bytes (budget $budget)")?
+    if size > budget {
+        std.sys.Stdio.eprintln("$artifact is over its budget")
+        return 1u8
+    }
+    let sha = hemlin.boot.file_hash(artifact.clone())?
+    print_line("sha256 ${artifact.split("/")[artifact.split("/").len() - 1u64]} $sha")?
+    let manifest = "$stem.MANIFEST"
+    if !std.sys.Fs.exists(manifest)? {
+        std.sys.Stdio.eprintln("Missing $manifest — run x86_64 iso")
+        return 1u8
+    }
+    let asset = artifact.split("/")[artifact.split("/").len() - 1u64]
+    let recorded = hemlin.boot.load(manifest)?
+    let verified = false
+    for line in recorded.lines() {
+        let fields = line.split_whitespace()
+        if fields.len() == 3u64 && fields[0] == "sha256" && fields[1] == asset {
+            verified = fields[2] == sha
+        }
+    }
+    if !verified {
+        std.sys.Stdio.eprintln("$manifest disagrees with the artifact — rerun x86_64 iso")
+        return 1u8
+    }
+    print_line("manifest: verified")?
+    if action == "check" { return 0u8 }
+    if !have("limactl") {
+        std.sys.Stdio.eprintln("Need limactl for the VM-layer boot")
+        return 1u8
+    }
+    // lima's ssh ControlPath must stay under UNIX_PATH_MAX — the scratch
+    // home lives in /tmp, never the long per-user TMPDIR.
+    let home = hemlin.boot.capture(["mktemp", "-d", "/tmp/hemlin-min.XXXXXXXX"])?.trim().clone()
+    let abs = std.path.resolve(artifact)?
+    let template = r#"vmType: qemu
+arch: x86_64
+cpus: 1
+memory: 256MiB
+plain: true
+# Serve the artifact as-is: 16MiB == the image's own size, so lima's
+# prepareDisk is a no-op and the serial check below sees the artifact's
+# exact 32768-sector boot volume.
+disk: 16MiB
+images:
+  - location: "ABS"
+    arch: x86_64
+mounts: []
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+provision: []
+portForwards: []
+"#.replace("ABS", abs)
+    hemlin.boot.save("$home/minimal.yaml", template)?
+    let log = "$home/hemlin-minimal/serial.log"
+    let start_log = "$home/start.log"
+    let cmd = hemlin.boot.command_at("", ["limactl", "start", "--name=hemlin-minimal", "$home/minimal.yaml", "--timeout=90s"])
+    cmd.env = .Some(env_with(["LIMA_HOME=$home"]))
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdin = .Null
+    opts.stdout = .File { path: start_log.clone(), append: false }
+    opts.stderr = .File { path: start_log.clone(), append: true }
+    let child = std.sys.spawn_io(cmd, opts)?
+    // start gives up on SSH (or on the VM's own poweroff) while the guest
+    // may still be writing the marker — poll the serial log for the full
+    // budget instead. The console lands \r\n (ONLCR), so strip the CR.
+    let booted = false
+    let deadline = std.sys.Clock.now() + 90000000000u64
+    while std.sys.Clock.now() < deadline {
+        let text = hemlin.boot.load(log) ?? ""
+        for line in text.split("\n") {
+            if line.replace("\r", "") == "HEMLIN_X86_64_MINIMAL_OK" { booted = true; break }
+        }
+        if booted { break }
+        std.sys.Clock.sleep(std.time.millis(1000))
+    }
+    if booted {
+        // The guest powered itself off; stop makes the background start return.
+        let stop = hemlin.boot.command_at("", ["limactl", "stop", "-f", "hemlin-minimal"])
+        stop.env = .Some(env_with(["LIMA_HOME=$home"]))
+        let _ = try_quiet(stop)
+        let _ = std.sys.IoChild.close(child)?
+        let text = hemlin.boot.load(log) ?? ""
+        for line in text.split("\n") {
+            let clean = line.replace("\r", "")
+            if clean.starts_with("Hemlin OS") || clean.starts_with("bare ") || clean.starts_with("HEMLIN_") {
+                print_line(clean)?
+            }
+        }
+        print_line("hemlin-minimal: the VM layer booted the artifact and it self-checked off")?
+        let del = hemlin.boot.command_at("", ["limactl", "delete", "-f", "hemlin-minimal"])
+        del.env = .Some(env_with(["LIMA_HOME=$home"]))
+        let _ = std.sys.Process.run_status(del)?
+        clean_tree_local(home.clone())
+        return 0u8
+    }
+    std.sys.IoChild.abort(child)
+    std.sys.Stdio.eprintln("The VM layer did not boot the artifact:")
+    let text = hemlin.boot.load(log) ?? ""
+    let lines = text.split("\n")
+    let from = if lines.len() > 30u64 { lines.len() - 30u64 } else { 0u64 }
+    for line in lines.slice(from, lines.len()) { std.sys.Stdio.eprintln(line) }
+    let start = hemlin.boot.load(start_log) ?? ""
+    let start_lines = start.split("\n")
+    let sfrom = if start_lines.len() > 20u64 { start_lines.len() - 20u64 } else { 0u64 }
+    for line in start_lines.slice(sfrom, start_lines.len()) { std.sys.Stdio.eprintln(line) }
+    let stop = hemlin.boot.command_at("", ["limactl", "stop", "-f", "hemlin-minimal"])
+    stop.env = .Some(env_with(["LIMA_HOME=$home"]))
+    let _ = std.sys.Process.run_status(stop)?
+    let del = hemlin.boot.command_at("", ["limactl", "delete", "-f", "hemlin-minimal"])
+    del.env = .Some(env_with(["LIMA_HOME=$home"]))
+    let _ = std.sys.Process.run_status(del)?
+    clean_tree_local(home.clone())
+    1u8
+}
+
+// --- in-hemlin --------------------------------------------------------------------
+
+// Boot the Hemlin OS image inside the running Fedora guest: hemlin in
+// hemlin (scripts/hemlin-in-hemlin.sh). Nothing is mounted. The images
+// are streamed over SSH, booted under QEMU TCG and qualified from their
+// serial console. The host VM keeps its k3s cluster.
+const NESTED_CHECK: str = r#"set -euo pipefail
+source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
+printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
+printf 'qemu\t%s\n' "$(command -v qemu-system-aarch64 || echo not-installed)"
+printf 'free\t%s\n' "$(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')""#
+
+const NESTED_BOOT: str = r#"set -euo pipefail
+# Runs inside the Fedora guest. MODE and EXPECTED arrive from the Mac checkout.
+dir=$HOME/hemlin-in-hemlin
+source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
+printf 'guest\t%s %s %s\n' "$PRETTY_NAME" "$(uname -r)" "$(uname -m)"
+
+# Protect extraction as well as boot so a queued run cannot replace a
+# kernel or disk between verification and QEMU opening it.
+mkdir -p "$dir/images"
+exec 9>"$dir/.lock"
+flock -w 600 9
+cd "$dir/images"
+tar -xf -
+exec </dev/null
+printf '%s\n' "$EXPECTED" | sha256sum -c -
+if ! command -v qemu-system-aarch64 >/dev/null; then
+  sudo -n dnf -y -q install qemu-system-aarch64
+fi
+printf 'qemu\t%s\n' "$(qemu-system-aarch64 --version | head -1)"
+
+qemu_pid=
+boot_log=
+qemu_deadline=0
+# launch <log> <seconds> [QEMU arguments]. QEMU outlives this call on purpose.
+launch() {
+  local log=$1 limit=$2
+  shift 2
+  : > "$log"
+  boot_log=$log
+  qemu_deadline=$(( $(date +%s) + limit ))
+  nice -n 10 timeout --kill-after=10s "${limit}s" qemu-system-aarch64 "$@" \
+    </dev/null >"$log" 2>&1 &
+  qemu_pid=$!
+}
+# await <marker>. A QEMU that exits early ends the wait instead of the deadline.
+await() {
+  local marker=$1 state
+  while (( $(date +%s) < qemu_deadline )); do
+    grep -aEqx "$marker"$'\r?' "$boot_log" && return 0
+    state=$(ps -o stat= -p "$qemu_pid" 2>/dev/null) || state=
+    # A zombie still answers kill -0, so read the process state instead.
+    [[ -n $state && ${state:0:1} != Z ]] || break
+    sleep 1
+  done
+  echo "No $marker before the guest stopped." >&2
+  # The guest console writes CRLF. Keep the reported log readable.
+  tail -20 "$boot_log" | tr -d '\r' >&2
+  return 1
+}
+stop() {
+  [[ -n $qemu_pid ]] || return 0
+  kill "$qemu_pid" 2>/dev/null || true
+  wait "$qemu_pid" 2>/dev/null || true
+  qemu_pid=
+}
+trap stop EXIT
+# The kernel handoff to PID 1 and every startup check the image prints.
+evidence() { grep -aE 'Linux version|Run /sbin/init|HEMLIN_[A-Z_]*_OK' "$boot_log" | tr -d '\r'; }
+markers() { tr -d '\r' < "$boot_log" | grep -axE 'HEMLIN_[A-Z0-9_]+_OK' | sort -u | paste -sd ' ' -; }
+
+# Direct kernel boot. The read-only root and the startup checks are the subject.
+launch "$dir/serial.log" 180 \
+  -machine virt -cpu cortex-a72 -accel tcg -m 512 -nic none -nographic \
+  -monitor none -no-reboot -device virtio-rng-pci \
+  -kernel Image -drive if=none,file=rootfs.ext2,format=raw,id=system,readonly=on \
+  -device virtio-blk-pci,drive=system \
+  -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1'
+await HEMLIN_BOOT_OK
+evidence
+printf 'base\tmarkers %s\n' "$(markers)"
+stop
+
+if [[ $MODE == efi ]]; then
+  # EDK II boots the same image. pflash wants 64 MiB banks while the shipped
+  # firmware files are the smaller -bios sizes, so pad them here.
+  work=$dir/work
+  rm -rf -- "$work"
+  mkdir -p "$work"
+  ssh-keygen -q -t ed25519 -N '' -f "$work/client"
+  mkfs.ext4 -q -t ext4 -F "$work/state" 32M
+  for pair in "QEMU_EFI.fd code.fd" "QEMU_VARS.fd vars.fd"; do
+    set -- $pair
+    truncate -s 64M "$work/$2"
+    dd if="$1" of="$work/$2" conv=notrunc bs=1M status=none
+  done
+  # Reserve a loopback port for the SSH forward. -H drops the header, which
+  # would otherwise match an empty result and spin forever.
+  port=
+  for candidate in $(seq 20022 20122); do
+    if ! ss -Hltn "sport = :$candidate" | grep -q .; then port=$candidate; break; fi
+  done
+  [[ -n $port ]] || { echo "No free loopback port near 20022." >&2; exit 1; }
+
+  launch "$dir/serial-efi.log" 240 \
+    -machine virt -cpu max -accel tcg -m 512 -nographic -monitor none -no-reboot \
+    -drive if=pflash,format=raw,readonly=on,file="$work/code.fd" \
+    -drive if=pflash,format=raw,file="$work/vars.fd" \
+    -kernel Image \
+    -drive if=none,id=os,file=rootfs.ext2,format=raw,readonly=on \
+    -device virtio-blk-pci,drive=os \
+    -drive if=none,id=data,file="$work/state",format=raw \
+    -device virtio-blk-pci,drive=data,serial=hemlin-test-state \
+    -device virtio-rng-pci \
+    -nic "user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" \
+    -fw_cfg "name=opt/hemlin/key,file=$work/client.pub" \
+    -append 'console=ttyAMA0 root=/dev/vda rootwait ro panic=1 hemlin_qualify'
+  await HEMLIN_EFI_SSH_OK
+  # S98qualify runs before S99hemlin. Wait for the last marker so the report
+  # describes a complete boot rather than a truncated one.
+  await HEMLIN_BOOT_OK
+  grep -aq 'UEFI firmware' "$boot_log" || { echo "No EDK II banner." >&2; exit 1; }
+  evidence
+  printf 'efi\tmarkers %s\n' "$(markers)"
+
+  # Trust the serial console for enrollment, then require the same host key.
+  key=$(grep -aoE '^HEMLIN_HOSTKEY ssh-ed25519 [A-Za-z0-9+/=]+' "$boot_log" | sort -u || true)
+  [[ -n $key && $key != *$'\n'* ]] || { echo "Expected one SSH host key on the console." >&2; exit 1; }
+  printf 'hemlin-test %s\n' "${key#HEMLIN_HOSTKEY }" > "$work/hosts"
+  out=$(timeout 45s ssh -F /dev/null -i "$work/client" -p "$port" -o HostKeyAlias=hemlin-test \
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/hosts" \
+    -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none \
+    -o BatchMode=yes -o ConnectTimeout=20 probe@127.0.0.1 \
+    'id -un; hostname; uname -srmo')
+  printf '%s\n' "$out" | sed 's/^/ssh\t/'
+  stop
+  [[ $(printf '%s\n' "$out" | sed -n 1p) == probe ]] || { echo "Not the probe user." >&2; exit 1; }
+  case $(printf '%s\n' "$out" | sed -n 2p) in
+    hemlin) ;;
+    *) echo "Wrong hostname." >&2; exit 1 ;;
+  esac
+  printf '%s\n' "$out" | sed -n 3p | grep -q ' aarch64 ' || { echo "Not an aarch64 kernel." >&2; exit 1; }
+fi
+echo HEMLIN_NESTED_COMPLETE"#
+
+pub fn nested_boot(root: str, mode: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    // IMAGES selects the bundle; relative paths are checkout-relative.
+    let selected = std.sys.Env.var("IMAGES").unwrap_or("")
+    let images = if selected.is_empty() { "$root/bin/nas-full" }
+        else if selected.starts_with("/") { selected }
+        else { "$root/$selected" }
+    // EDK II files live beside the cloud image. An explicit IMAGES
+    // directory still supplies the complete bundle, including firmware.
+    let firmware = if selected.is_empty() { "$root/bin/cloud-base" } else { images.clone() }
+    let names: [str; 2] = ["Image", "rootfs.ext2"]
+    let missing: Vec<str> = Vec.new()
+    for name in names {
+        let path = "$images/$name"
+        if !std.sys.Fs.exists(path.clone())? || std.sys.Fs.stat(path.clone())?.len == 0u64
+                || std.sys.Fs.lstat(path.clone())?.kind == .Symlink {
+            missing.push(name.clone())
+        }
+    }
+    if !missing.is_empty() {
+        let listed = std.text.join(missing, " ")
+        std.sys.Stdio.eprintln("Missing $listed in $images. Run build os --target nas-full first.")
+        return 1u8
+    }
+    let roms: [str; 2] = ["QEMU_EFI.fd", "QEMU_VARS.fd"]
+    if mode == "efi" {
+        for name in roms {
+            let path = "$firmware/$name"
+            if !std.sys.Fs.exists(path.clone())? || std.sys.Fs.stat(path.clone())?.len == 0u64
+                    || std.sys.Fs.lstat(path.clone())?.kind == .Symlink {
+                std.sys.Stdio.eprintln("Missing $name in $firmware")
+                return 1u8
+            }
+        }
+    }
+    if !have("limactl") {
+        std.sys.Stdio.eprintln("Need limactl on the Mac.")
+        return 1u8
+    }
+    if !guest_pin(root)? { return 1u8 }
+    let cmd = hemlin.boot.command_at("", ["limactl", "list", "--format", "{{.Status}}", "hemlin"])
+    cmd.env = .Some(guest_env())
+    let status = hemlin.boot.checked(cmd) ?? ""
+    let state = status.trim()
+    if state != "Running" {
+        std.sys.Stdio.eprintln("Hemlin guest is $state. Run the VM layer's start verb.")
+        return 1u8
+    }
+    if mode == "check" {
+        // Send the guest script over stdin: the argv form loses inner
+        // quotes when limactl re-parses the command on the guest.
+        let out = guest_script(root, NESTED_CHECK)?
+        if !exit_ok(out) { return 1u8 }
+        std.sys.Stdio.write_out(std.bytes.of_str(out.stdout))?
+        print_line("images\t$images")?
+        return 0u8
+    }
+    // Stream the selected artifacts once, then verify them inside the guest.
+    let sums = capture_in(images.clone(), ["shasum", "-a", "256", "Image", "rootfs.ext2"])?
+    if mode == "efi" {
+        sums = std.text.concat(sums, "\n")
+        sums = std.text.concat(sums, capture_in(firmware.clone(), ["shasum", "-a", "256", "QEMU_EFI.fd", "QEMU_VARS.fd"])?)
+    }
+    let firmware_abs = std.path.resolve(firmware)?
+    let producer: Vec<str> = ["tar", "--no-xattrs", "-cf", "-", "-C", images.clone()]
+    for name in names { producer.push(name.clone()) }
+    if mode == "efi" {
+        producer.push("-C")
+        producer.push(firmware_abs.clone())
+        for name in roms { producer.push(name.clone()) }
+    }
+    let consumer: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "env",
+        "MODE=$mode", "EXPECTED=$sums", "bash", "-c", NESTED_BOOT]
+    if !pump(producer, root, env_with(["COPYFILE_DISABLE=1"]), consumer, root, guest_env(), "")? {
+        std.sys.Stdio.eprintln("The nested boot failed")
+        return 1u8
+    }
+    0u8
+}
+
+// --- mac-proof --------------------------------------------------------------------
+
+// mac-proof.sh <idecd|usbstick> — the §7.1 Mac verbs, one boot path:
+// the verified live ISO as the sole medium under Mac QEMU TCG with the
+// cocoa display + VGA/xhci/usb-kbd + the hostfwd ssh verb, serial to a
+// log. Interaction (tty1 login, enroll, capture commands) happens at
+// the console window; this only launches and waits.
+pub fn mac_boot_proof(root: str, path: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    if path != "idecd" && path != "usbstick" {
+        std.sys.Stdio.eprintln("expected idecd or usbstick")
+        return 2u8
+    }
+    let version = project_version(root)?
+    let stem = "$root/bin/hemlin-os-$version-x86_64-live"
+    let brew = hemlin.boot.capture(["brew", "--prefix", "qemu"])?
+    let firmware = "$brew/share/qemu/edk2-x86_64-code.fd".trim()
+    if !std.sys.Fs.exists(firmware.clone())? || std.sys.Fs.stat(firmware.clone())?.len == 0u64 {
+        std.sys.Stdio.eprintln("Missing firmware: $firmware")
+        return 1u8
+    }
+    let iso = "$stem.iso"
+    if !std.sys.Fs.exists(iso.clone())? || std.sys.Fs.stat(iso.clone())?.len == 0u64 {
+        std.sys.Stdio.eprintln("Missing $iso — run x86_64 live")
+        return 1u8
+    }
+    let manifest = "$stem.MANIFEST"
+    let contract = try { hemlin.boot.load(manifest)? } catch { std.sys.IoError { .. } => return 1u8 }
+    if !contract.lines().contains("profile=live") {
+        std.sys.Stdio.eprintln("$manifest lacks profile=live")
+        return 1u8
+    }
+    let hash = hemlin.boot.file_hash(iso.clone())?
+    let iso_name = iso.split("/")[iso.split("/").len() - 1u64]
+    if !contract.lines().contains("sha256 $iso_name $hash") {
+        std.sys.Stdio.eprintln("$manifest disagrees with $iso")
+        return 1u8
+    }
+    let log = "/tmp/mac-$path.log"
+    let argv: Vec<str> = ["qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max", "-m", "1024",
+        "-nodefaults", "-no-reboot", "-monitor", "none", "-serial", "stdio", "-name", "HemVM",
+        "-display", "cocoa,zoom-to-fit=on,full-screen=on",
+        "-drive", "if=pflash,format=raw,readonly=on,file=$firmware",
+        "-device", "VGA", "-device", "qemu-xhci", "-device", "usb-kbd",
+        "-nic", "user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:22220-:22"]
+    if path == "idecd" {
+        argv.push("-drive")
+        argv.push("if=none,id=cd,file=$iso,format=raw,media=cdrom,readonly=on")
+        argv.push("-device")
+        argv.push("ide-cd,drive=cd,bootindex=1")
+    } else {
+        argv.push("-drive")
+        argv.push("if=none,id=stick,file=$iso,format=raw,readonly=on")
+        argv.push("-device")
+        argv.push("usb-storage,drive=stick,bootindex=1")
+    }
+    let cmd = hemlin.boot.command_at("", argv)
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdin = .Null
+    opts.stdout = .File { path: log.clone(), append: false }
+    opts.stderr = .File { path: log.clone(), append: true }
+    opts.own_group = true
+    let child = std.sys.spawn_io(cmd, opts)?
+    let pid = std.sys.IoChild.pid(child)
+    print_line("qemu pid $pid — log $log") ?? ()
+    // The serial log carries \r before each line (cocoa/serial mixing);
+    // strip it before the anchored match — the guest's liveproof.sh
+    // does the same on its cleaned logs.
+    let deadline = std.sys.Clock.now() + 240000000000u64
+    let outcome = 1u8
+    let died = false
+    while std.sys.Clock.now() < deadline {
+        let text = hemlin.boot.load(log) ?? ""
+        for line in text.split("\n") {
+            if line.replace("\r", "") == "hemlin login:" {
+                print_line("LOGIN PROMPT UP") ?? ()
+                outcome = 0u8
+                break
+            }
+        }
+        if outcome == 0u8 { break }
+        let polled = try { std.sys.IoChild.wait_within(mut child, 1000000000u64)? }
+            catch { std.sys.IoError { .. } => std.Option.Some(std.sys.Exit.Code { code: 0 }) }
+        match polled {
+            .Some(_) => { died = true; break },
+            .None => {},
+        }
+        std.sys.Clock.sleep(std.time.millis(1000))
+    }
+    // One consumption point per path: a live console detaches (the
+    // window stays up, as the bash proof left it), a dead one is reaped.
+    if died {
+        let _ = std.sys.IoChild.close(move child)?
+        std.sys.Stdio.eprintln("QEMU DIED")
+    } else {
+        // detach's Err hands the untouched child back — abort it, never leak it.
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {},
+            .Err(std.sys.IoDetachError { child: held, error: _ }) => {
+                std.sys.Stdio.eprintln("Detaching the console failed")
+                std.sys.IoChild.abort(move held)
+            },
+        }
+        if outcome == 1u8 { std.sys.Stdio.eprintln("TIMEOUT WAITING FOR PROMPT") }
+    }
+    let text = hemlin.boot.load(log) ?? ""
+    let lines = text.split("\n")
+    let from = if lines.len() > 5u64 { lines.len() - 5u64 } else { 0u64 }
+    for line in lines.slice(from, lines.len()) {
+        if outcome == 1u8 || died { std.sys.Stdio.eprintln(line) } else { std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))? }
+    }
+    outcome
+}
+
+// --- test host / test native -------------------------------------------------------
+
+// Exercises the real C request handler, the state file and the verb
+// allowlist with synthetic stand-ins (test-host.sh): one test binary
+// plays lsblk and every Phase-2 write tool on a private PATH.
+pub fn host_c_test(root: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let tmp = hemlin.boot.capture(["mktemp", "-d"])?.trim().clone()
+    defer clean_tree_local(tmp.clone())
+    let cc = hemlin.boot.command_at("", ["cc", "-Wall", "-Wextra", "-Werror", "$root/tests/host.c", "-o", "$tmp/hemlin-test"])
+    cc.timeout_ns = 300000000000u64
+    let status = std.sys.Process.run_status(cc)?
+    if !exit_ok(status) { return 1u8 }
+    for tool in ["lsblk", "truncate", "losetup", "mkfs.ext4", "mount", "umount", "useradd", "userdel", "exportfs", "nsenter", "chown"] {
+        let link = hemlin.boot.command_at("", ["ln", "-s", "hemlin-test", "$tmp/$tool"])
+        let lstatus = std.sys.Process.run_status(link)?
+        if !exit_ok(lstatus) { return 1u8 }
+    }
+    // The suite reads the portal assets cwd-relative: the bash contract
+    // ran it from the checkout root, and so does this.
+    let cmd = hemlin.boot.command_at(root, ["$tmp/hemlin-test"])
+    cmd.env = .Some(env_with(["PATH=$tmp"]))
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 300000000000u64
+    let run = std.sys.Process.run_status(cmd)?
+    if exit_ok(run) { 0u8 } else { 1u8 }
+}
+
+// Exercise the real Blood entry point and HTTP stack with synthetic
+// disks (test-native.sh). --offline stops after the inventory legs.
+pub fn native_daemon_test(root: str, offline: bool) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    let flags = blood_flags()
+    std.sys.Fs.make_dir_all("$root/bin")?
+    let build = hemlin.boot.command_at("$root/nasd", ["blood", "build", "--release"])
+    for flag in split_words(flags) { std.sys.arg(mut build, flag) }
+    std.sys.arg(mut build, "-o")
+    std.sys.arg(mut build, "$root/bin/hemlin-nasd-native")
+    build.stdout = .Inherit
+    build.stderr = .Inherit
+    build.timeout_ns = 1800000000000u64
+    let bstatus = std.sys.Process.run_status(build)?
+    if !exit_ok(bstatus) { return 1u8 }
+
+    let tmp = hemlin.boot.capture(["mktemp", "-d"])?.trim().clone()
+    // The legs chdir to the checkout; an exec'd program path resolves
+    // after the chdir, so the daemon's own path must be absolute.
+    let root_abs = std.path.resolve(root)?
+    let fixture = hemlin.boot.command_at("", ["cc", "-Wall", "-Wextra", "-Werror", "$root/tests/host.c", "-o", "$tmp/lsblk"])
+    fixture.timeout_ns = 300000000000u64
+    let fstatus = std.sys.Process.run_status(fixture)?
+    if !exit_ok(fstatus) {
+        clean_tree_local(tmp.clone())
+        return 1u8
+    }
+    std.sys.Fs.make_dir_all("$tmp/state")?
+    let base = env_minus(["HEMLIN_CONTAINER", "HEMLIN_WEB", "HEMLIN_STATE", "HEMLIN_MOUNTS", "PATH"])
+    base.push("HEMLIN_STATE=$tmp/state")
+    base.push("PATH=$tmp")
+    base.push("FIXTURE=ok")
+    let inventory = hemlin.boot.command_at(root, ["$root_abs/bin/hemlin-nasd-native", "--inventory"])
+    inventory.env = .Some(base.clone())
+    inventory.timeout_ns = 60000000000u64
+    let first = try { hemlin.boot.checked(inventory)? } catch {
+        std.sys.IoError { .. } => { clean_tree_local(tmp.clone()); return 1u8 }
+    }
+    if !first.contains("\"parent\":\"vda\",\"read_only\":true") {
+        std.sys.Stdio.eprintln("Inventory leg failed the vda fixture")
+        clean_tree_local(tmp.clone())
+        return 1u8
+    }
+    let quiet = hemlin.boot.command_at(root, ["$root_abs/bin/hemlin-nasd-native", "--inventory"])
+    quiet.env = .Some(base.clone())
+    quiet.timeout_ns = 60000000000u64
+    let _ = try { hemlin.boot.checked(quiet)? } catch { std.sys.IoError { .. } => { clean_tree_local(tmp.clone()); return 1u8 } }
+    let truncated = env_minus(["HEMLIN_CONTAINER", "HEMLIN_WEB", "HEMLIN_STATE", "HEMLIN_MOUNTS", "FIXTURE", "PATH"])
+    truncated.push("HEMLIN_STATE=$tmp/state")
+    truncated.push("PATH=$tmp")
+    truncated.push("FIXTURE=truncated")
+    let partial = hemlin.boot.command_at(root, ["$root_abs/bin/hemlin-nasd-native", "--inventory"])
+    partial.env = .Some(truncated)
+    partial.stderr = .Inherit
+    partial.timeout_ns = 60000000000u64
+    let pstatus = std.sys.Process.run_status(partial)?
+    if exit_ok(pstatus) {
+        std.sys.Stdio.eprintln("Accepted a partial inventory")
+        clean_tree_local(tmp.clone())
+        return 1u8
+    }
+    print_line("Native Blood inventory tests passed")?
+    if offline {
+        clean_tree_local(tmp.clone())
+        return 0u8
+    }
+    let daemon = hemlin.boot.command_at(root, ["$root_abs/bin/hemlin-nasd-native"])
+    daemon.env = .Some(base.clone())
+    daemon.timeout_ns = 0u64
+    let dopts = std.sys.SpawnOptions.piped()
+    dopts.stdin = .Null
+    dopts.stdout = .Inherit
+    dopts.stderr = .Inherit
+    let child = std.sys.spawn_io(daemon, dopts)?
+    let url = "http://127.0.0.1:8199"
+    let healthy = false
+    for _ in 0..20u64 {
+        let alive = try { std.sys.IoChild.wait_within(mut child, 0u64)? }
+            catch { std.sys.IoError { .. } => std.Option.Some(std.sys.Exit.Code { code: 0 }) }
+        if alive.is_some() { break }
+        let probe = hemlin.boot.command_at("", ["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", "-f", "$url/api/health"])
+        probe.timeout_ns = 10000000000u64
+        if try_quiet(probe) { healthy = true; break }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    if !healthy {
+        std.sys.IoChild.abort(child)
+        clean_tree_local(tmp.clone())
+        std.sys.Stdio.eprintln("The daemon never answered")
+        return 1u8
+    }
+    let legs_ok = try {
+        daemon_leg("health", "$url/api/health", [], "\"name\":\"hemlin\"")?
+            && daemon_leg("inventory", "$url/api/inventory", [], "\"parent\":\"vda\",\"read_only\":true")?
+            && daemon_leg("portal", "$url/", [], "<title>Hemlin — Blood NAS</title>")?
+            && daemon_leg("jobs-done", "$url/api/jobs", ["-f", "-d", "{\"verb\":\"lsblk\"}"], "\"state\":\"done\"")?
+            && daemon_leg("jobs-error", "$url/api/jobs", ["-f", "-d", "{\"verb\":\"zpool\"}"], "\"state\":\"error\"")?
+            && invalid_job_ok()?
+            && daemon_leg("health-ok", "$url/api/health", [], "\"ok\":true")?
+    } catch { std.sys.IoError { .. } => false }
+    std.sys.IoChild.abort(child)
+    clean_tree_local(tmp.clone())
+    if !legs_ok { return 1u8 }
+    print_line("Native Blood HTTP tests passed")?
+    0u8
+}
+
+// The invalid job must answer 404, not fail the transfer.
+fn invalid_job_ok() -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let cmd = hemlin.boot.command_at("", ["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", "-o", "/dev/null", "-w", "%{http_code}", "-d", "{\"verb\":\"invalid\"}", "http://127.0.0.1:8199/api/jobs"])
+    cmd.timeout_ns = 10000000000u64
+    let code = hemlin.boot.checked(cmd)?
+    if code.trim() != "404" {
+        std.sys.Stdio.eprintln("The invalid job answered $code, expected 404")
+        return false
+    }
+    true
+}
+
+fn daemon_leg(label: str, url: str, extra: Vec<str>, needle: str) -> bool needs {
+    std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let argv: Vec<str> = ["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", "-f"]
+    for flag in extra { argv.push(flag.clone()) }
+    argv.push(url.clone())
+    let cmd = hemlin.boot.command_at("", argv)
+    cmd.timeout_ns = 10000000000u64
+    let text = hemlin.boot.checked(cmd)?
+    if !text.contains(needle) {
+        std.sys.Stdio.eprintln("$label leg missed $needle")
+        return false
+    }
+    true
+}

@@ -1,16 +1,19 @@
-# CI — one script, a summary matrix, graceful skips
+# CI — one tool, a summary matrix, graceful skips
 
-`scripts/ci.sh` runs the Hemlin test suite and prints a timed
-summary matrix. Every stage degrades to **SKIPPED with a reason** when a
-dependency or build artifact is missing (qemu, debugfs, blood, the
-live Lima guest, `bin/cloud-base` images, …). By default skips leave the exit
-status unchanged. Unknown stage names and failed tests always fail the run.
+The `hemlin.tools` package (`tools/`, queue item 33) runs the Hemlin test
+suite and prints a timed summary matrix — the port of `scripts/ci.sh`,
+with the same stage contracts. Every stage degrades to **SKIPPED with a
+reason** when a dependency or build artifact is missing (qemu, debugfs,
+blood, the live Lima guest, `bin/cloud-base` images, …). By default skips
+leave the exit status unchanged. Unknown stage names and failed tests
+always fail the run.
 
 ```sh
-bash scripts/ci.sh                  # the whole matrix
-bash scripts/ci.sh boot-image efi   # only the named stages (repeatable)
-bash scripts/ci.sh --release        # require every stage, including live tests
-bash scripts/ci.sh --strict slots guestagent  # require both offline stages
+cd tools && blood run -- ci                  # the whole matrix
+cd tools && blood run -- ci boot-image efi  # only the named stages
+cd tools && blood run -- ci --release       # require every stage, including live tests
+cd tools && blood run -- ci --strict slots guestagent  # require both offline stages
+# from the checkout root: blood run tools -- ci [options] [stages...]
 ```
 
 `--release` and `--strict` fail on any selected skip, including a missing
@@ -18,13 +21,13 @@ x86-64 artifact boot. Use the full matrix for release evidence. A filtered
 run covers only the named stages. Stage logs land in a temp directory
 printed at the end. The host harness uses Blood 0.0.25.
 Selected stages build `bin/hemlin` (the lifecycle CLI) and
-`bin/hemlin-boot` (the boot-qualification tool, `scripts/build-boot.sh`)
+`bin/hemlin-boot` (the boot-qualification tool, the `build boot` verb)
 as needed. The lifecycle stage also builds `bin/hemlin-tests` from
 `tests/package.blood`. The test executable supplies its own isolated
 transport doubles. The boot package's test batch carries the slots
 integration suite. The `blood-boot` stage excludes only the `slots` tag
 so a fresh checkout can run the serial marker and dependent tests.
-Run `bash scripts/ci.sh --strict slots` with the daemon images to
+Run `blood run -- ci --strict slots` with the daemon images to
 exercise A/B fallback. This stage disables Blood's verdict cache because
 the images can change independently of the test source. HemVM also
 stages its generated Thorn SDK before resolving the Blood workspace.
@@ -44,8 +47,8 @@ for the seed boot tests, default
 `~/repos/Personal/bloodos/sdcard.img.gz`) and `HEMLIN_FIRMWARE` (EDK II
 aarch64 firmware for the EFI test, default
 `/opt/homebrew/share/qemu/edk2-aarch64-code.fd`). These resolve through
-`hemlin_env`, so `HEMLIN_*` is the only key. The VM-side scripts
-(`scripts/build-in-guest.sh`, `scripts/cutover.sh`) resolve through
+the tools' env policy (`tools/host.blood`'s `env_value`), so `HEMLIN_*`
+is the only key. The VM-side tooling resolves through
 `hemvm_env` instead: there `HEMVM_*` is primary and `HEMLIN_*` is the
 compatibility alias, and setting the pair to different values fails
 early rather than guessing.
@@ -123,12 +126,12 @@ matching the tests' own fallback.
 
 | Stage | Command | Requires | Skips when |
 |---|---|---|---|
-| host-c | `bash scripts/test-host.sh` | cc | no cc |
+| host-c | `blood run -- test host` | cc | no cc |
 | portal | `bash tests/portal.sh` | — (static greps) | never |
-| blood-cli | `cd cli && blood test hemlin.cli && blood lint && blood build --release --opt z --lto full -o ../bin/hemlin` | blood 0.0.25 | no blood/toolchain |
-| blood-boot | `cd boot && blood build --release --opt z --lto full -o ../bin/hemlin-boot && blood test hemlin.boot --skip-tag slots && blood lint` | blood 0.0.25 | no blood/toolchain |
+| blood-cli | `blood test hemlin.cli && blood lint` in `cli/`, then the `build cli` verb | blood 0.0.25 | no blood/toolchain |
+| blood-boot | the `build boot` verb, then `blood test hemlin.boot --skip-tag slots && blood lint` in `boot/` | blood 0.0.25 | no blood/toolchain |
 | blood-reconcile | Test, lint and build the boot role selector in `os/reconcile` | Blood 0.0.25 | no toolchain |
-| blood-nasd | `cd nasd && blood test && blood lint && blood build --release --opt z --lto full -o ../bin/hemlin-nasd-native` | blood 0.0.25 | no blood/toolchain |
+| blood-nasd | `blood test && blood lint` in `nasd/`, then the `build nasd` verb | blood 0.0.25 | no blood/toolchain |
 | docker-mock | `bash tests/docker.sh` | — (fully mocked) | never |
 | cli-lifecycle | `bin/hemlin-tests cli` including SSH tunnel rollback, lifecycle guards and template drift | Blood, jq | any missing |
 | instances | `bash tests/instances.sh` | limactl and reference template | either missing |
@@ -137,32 +140,32 @@ matching the tests' own fallback.
 | native-vm | `cd cli && blood test hemlin.cli` checks boot markers, host identity, forwarding and qualification guards | Blood | missing Blood |
 | native-qemu | `hemvm native test-qemu --images bin/nas-full` boots twice with a private disk | HemVM on PATH or `HEMVM_BIN`, qemu-aarch64, ssh-keygen, e2fsprogs, NAS image and manifest | any missing |
 | native-restore | `bash tests/native-restore.sh bin/nas-full` checks role isolation, fresh onboarding JSON and seeded restore | Bun, timeout, qemu-aarch64, ssh-keygen, e2fsprogs, NAS image | any missing |
-| native-daemon | `bash scripts/test-native.sh --offline` | blood, cc | no blood/cc |
+| native-daemon | `blood run -- test native --offline` | blood, cc | no blood/cc |
 | onboard | `bash tests/onboard.sh` | Blood, cc, Bun | any missing |
 | boot-seed | `bin/hemlin-boot boot --seed …` | qemu-aarch64, debugfs, cpio, seed image | any missing |
 | boot-seed-daemon | `bin/hemlin-boot boot --seed … --daemon bin/hemlin-nasd` | + the ARM64 daemon | any missing |
 | boot-image | `bin/hemlin-boot boot --images bin/cloud-base` | qemu-aarch64, `bin/cloud-base` | any missing |
 | boot-image-daemon | `bin/hemlin-boot boot --images bin/nas-full --require-blood` | qemu-aarch64, `bin/nas-full` | any missing |
 | efi | `bin/hemlin-boot efi --images bin/nas-full` | qemu, EDK II firmware, mke2fs, ssh, `bin/nas-full` | any missing |
-| slots | `cd boot && BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots` drives `bin/hemlin-boot` | qemu, debugfs, `bin/nas-full`, Blood | any missing |
+| slots | `blood test hemlin.boot --tag slots` in `boot/` drives `bin/hemlin-boot` | qemu, debugfs, `bin/nas-full`, Blood | any missing |
 | guestagent | `bun run tests/guestagent.ts` | Bun, qemu, debugfs, `bin/cloud-base`, Lima ARM64 agent archive | any missing |
 | x86_64 | `bash tests/x86_64.sh` | running guest + built x86-64 image inside it | guest down / no image |
-| minimal-vm | `bash scripts/minimal.sh vm` serves the minimal-base image in a disposable Lima/QEMU instance. The guest emits `HEMLIN_X86_64_MINIMAL_OK` and powers off. | limactl and the output of `bash scripts/x86_64.sh iso` | limactl or artifact missing |
-| hemlin-in-hemlin | `bash tests/hemlin-in-hemlin.sh` | running guest, `bin/nas-full`, firmware in `bin/cloud-base` | guest or image missing |
+| minimal-vm | `blood run -- minimal vm` serves the minimal-base image in a disposable Lima/QEMU instance. The guest emits `HEMLIN_X86_64_MINIMAL_OK` and powers off. | limactl and the output of the `x86_64 iso` verb | limactl or artifact missing |
+| hemlin-in-hemlin | `bash tests/hemlin-in-hemlin.sh` (drives the `in-hemlin` verb) | running guest, `bin/nas-full`, firmware in `bin/cloud-base` | guest or image missing |
 | guestagent-vz | `bash tests/guestagent-vz.sh` | running guest + curl with HTTP/2 and Unix socket support inside it | guest down / missing Blood |
 | share-publish | `bash tests/share-publish.sh` | limactl + `bin/hemlin-nasd` (disposable guest under a scratch LIMA_HOME) | limactl or artifact missing |
 | k3s | `bash tests/k3s.sh` | guest + k3s (kubeconfig present) | guest/k3s down |
 | e2e | `bash tests/e2e.sh` | guest + k3s (pulls images) | guest/k3s down |
-| cutover | `bash scripts/cutover.sh gates` | running native runtime and inspectable runtime image | native portal unreachable |
+| cutover | `bash scripts/cutover.sh gates` (VM-side) | running native runtime and inspectable runtime image | native portal unreachable |
 
 The `blood-nasd` stage writes the host build to
-`bin/hemlin-nasd-native` (same artifact as `test-native.sh`); the
-Linux ARM64 daemon at `bin/hemlin-nasd` stays owned by
-`scripts/build.sh` / `scripts/build-in-guest.sh` so the boot stages keep
-testing the real target binary.
+`bin/hemlin-nasd-native` (same artifact as the `test native` verb); the
+Linux ARM64 daemon at `bin/hemlin-nasd` stays owned by the container
+build (`scripts/Dockerfile.build`) so the boot stages keep testing the
+real target binary.
 
-Every Blood build — CI, `test-native.sh`, `onboard.sh`, `vm.sh`,
-`build.sh`, `build-in-guest.sh` and the integration tests — uses
+Every Blood build — CI, the `test native` verb, `onboard.sh`, the VM
+tooling and the integration tests — uses
 `--release --opt z --lto full` (the size-first codegen the perf pass
 measured: see [perf.md](perf.md)), overridable with
 `HEMLIN_BLOOD_BUILD_FLAGS`.
@@ -399,7 +402,7 @@ execution on the release runner.
    kubeconfigs. The full matrix shares guest and artifact paths across
    stages. The `k3s` stage deletes `hemlin-test-*` namespaces on its
    configured guest, so keep the release run off the active fleet.
-3. Run `bash scripts/ci.sh --release` serially and save the stage summary
+3. Run `blood run -- ci --release` (the tools package) serially and save the stage summary
    and logs with the tested SHA. Require zero skips and zero failures.
    Run `bin/hemlin native qualify --images bin/runtime` separately on
    the exact runtime image being published. The `native-qemu` stage
@@ -410,8 +413,8 @@ execution on the release runner.
 ## GitHub Actions
 
 The umbrella workflow in `PylotLight/hemlin` uses `macos-latest`, installs
-Blood, QEMU and e2fsprogs, and runs `scripts/ci.sh` with the normal skip
-policy. A dedicated runner supplies the release evidence above.
+Blood, QEMU and e2fsprogs, and runs the tools' `ci` verb with the normal
+skip policy. A dedicated runner supplies the release evidence above.
 [Current workflow](../.github/workflows/ci.yml)
 
 At `2329c03` neither the workflow nor `--release` builds or boots the
@@ -469,7 +472,7 @@ jobs:
           blood toolchain install 0.0.25
 
       - name: Run the Hemlin matrix
-        run: bash scripts/ci.sh
+        run: cd tools && blood run -- ci
 ```
 
 Notes:

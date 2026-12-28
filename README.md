@@ -135,6 +135,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 
 ## Documentation
 
+- [Thorn package delivery: offline installs, ARM64 trials and rollback](docs/thorn-delivery.md)
 - [Build targets and first setup](docs/targets.md) · [Native VM qualification](docs/native-vm.md)
 - [Thin-base roadmap: per-device packages and kernel switching](docs/thin-base-plan.md)
 
@@ -143,7 +144,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 - [Portal decision](docs/compositor-review.md#7-owner-decision) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
 - [HemVM](https://github.com/PylotLight/hemvm) — the macOS VM manager that runs Hemlin by default
 
-<sub>Development requires Blood 0.0.25 (`blood toolchain install 0.0.25`) and Bun. Run `bash scripts/ci.sh --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
+<sub>Development requires Blood 0.0.25 (`blood toolchain install 0.0.25`) and Bun. Run `cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
 
 ## License
 

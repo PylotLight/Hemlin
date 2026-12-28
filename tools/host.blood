@@ -1,0 +1,382 @@
+namespace hemlin.tools
+
+// Shared host plumbing for the Blood tooling: checkout resolution, the
+// HEMLIN_* environment policy, the dependency probes every CI stage
+// degrades on, and the Lima guest transport the build paths share
+// (the port of scripts/lib-env.sh + scripts/lib-guest.sh, docs/os-core.md).
+//
+// The process vocabulary (command_at, checked, capture, scratch, clean,
+// say, load, save, file_hash, e2tool, require, invalid) is the boot-
+// qualification package's — consumed as a path dependency, never
+// re-implemented.
+
+// --- checkout resolution -------------------------------------------------
+
+// The repository root, however the tool was invoked: an explicit
+// HEMLIN_CHECKOUT, the checkout root itself, or the tools/ directory
+// one level down (`cd tools && blood run`). Relative roots are fine —
+// every child runs with the same cwd-relative contract.
+pub fn tool_root() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let flagged = std.sys.Env.var("HEMLIN_CHECKOUT").unwrap_or("")
+    if !flagged.is_empty() && std.sys.Fs.exists("$flagged/boot/contract.blood")? {
+        return flagged.clone()
+    }
+    if std.sys.Fs.exists("boot/contract.blood")? { return "." }
+    if std.sys.Fs.exists("package.blood")? && std.sys.Fs.exists("../boot/contract.blood")? {
+        return ".."
+    }
+    fail hemlin.boot.invalid("Run from the checkout root or tools/, or set HEMLIN_CHECKOUT")
+}
+
+// --- environment policy --------------------------------------------------
+
+// Resolve a public Hemlin setting (the port of scripts/lib-env.sh):
+// HEMLIN_<suffix> when present, else the fallback. The OS clone reads
+// its own key only — the HEMVM_* pair lives on the VM side.
+pub fn env_value(suffix: str, fallback: str) -> str needs { std.sys.Env } {
+    let key = "HEMLIN_$suffix"
+    std.sys.Env.var(key).unwrap_or(fallback.clone())
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME").unwrap_or("")
+}
+
+// The ambient environment plus extra KEY=VALUE pairs. A pair the extras
+// replace wins (the shell-assignment contract of the bash originals):
+// the ambient copy of that key is dropped, never shadowed.
+pub fn env_with(extra: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let replaced: Vec<str> = Vec.new()
+    for entry in extra {
+        let parts = entry.split("=")
+        if parts.len() > 0u64 { replaced.push(parts[0].clone()) }
+    }
+    let words: Vec<str> = Vec.new()
+    for pair in std.sys.Env.vars() {
+        let key = pair.0
+        if replaced.contains(key) { continue }
+        words.push("$key=${pair.1}")
+    }
+    for entry in extra { words.push(entry.clone()) }
+    words
+}
+
+// Perf pass (docs/perf.md): size-first codegen for every Blood build,
+// so CI artifacts match the build verbs. Override for experiments.
+pub fn blood_flags() -> str needs { std.sys.Env } {
+    env_value("BLOOD_BUILD_FLAGS", "--opt z --lto full")
+}
+
+// --- dependency probes ----------------------------------------------------
+
+pub fn have(program: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    std.sys.which(program, .BinaryOnly).is_some()
+}
+
+pub fn which(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    std.sys.which(program, .BinaryOnly).unwrap_or("")
+}
+
+// The manifests pin toolchain 0.0.25; brew's launcher may be older.
+pub fn blood_ok() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !have("blood") { return false }
+    let listed = try { hemlin.boot.capture(["blood", "toolchain", "list"])? } catch { std.sys.IoError { .. } => return false }
+    listed.contains("0.0.25")
+}
+
+// e2fsprogs ships off-PATH on this host; the sbin fallback is the
+// documented one (boot/contract.blood's e2tool does the same for debugfs).
+pub fn debugfs_path() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let on_path = which("debugfs")
+    if !on_path.is_empty() { return on_path }
+    let fallback = "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
+    if std.sys.Fs.exists(fallback)? { return fallback }
+    ""
+}
+
+pub fn mke2fs_path() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let on_path = which("mke2fs")
+    if !on_path.is_empty() { return on_path }
+    let fallback = "/opt/homebrew/opt/e2fsprogs/sbin/mke2fs"
+    if std.sys.Fs.exists(fallback)? { return fallback }
+    ""
+}
+
+// --- the running fleet ----------------------------------------------------
+
+pub fn guest_home() -> str needs { std.sys.Env } {
+    let home = home_dir()
+    "$home/.hemlin-lima-hemlin"
+}
+
+pub fn guest_env() -> Vec<str> needs { std.sys.Env } {
+    let home = guest_home()
+    env_with(["LIMA_HOME=$home"])
+}
+
+// The reference guest is up when lima reports it Running in the
+// dedicated home (the fleet's own LIMA_HOME, never the ambient one).
+pub fn guest_up() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !have("limactl") { return false }
+    let cmd = hemlin.boot.command_at("", ["limactl", "list"])
+    cmd.env = .Some(guest_env())
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    if !exit_ok(out) { return false }
+    for line in out.stdout.lines() {
+        let fields = line.split_whitespace()
+        if fields.len() >= 2 && fields[0] == "hemlin" && fields[1] == "Running" { return true }
+    }
+    false
+}
+
+pub fn k3s_ready() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !guest_up()? { return false }
+    let home = guest_home()
+    std.sys.Fs.exists("$home/hemlin/kubeconfig")?
+}
+
+// The gate-4 reference instance serves when its supervisor is running.
+pub fn native_up() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    if !have("curl") { return false }
+    let cmd = hemlin.boot.command_at("", ["curl", "-q", "--noproxy", "*", "-fsS", "--max-time", "3", "http://127.0.0.1:28199/api/health"])
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    exit_ok(out) && out.stdout.contains("\"name\":\"hemlin\"")
+}
+
+pub fn images_ok(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists("$dir/Image")? && std.sys.Fs.exists("$dir/rootfs.ext2")?
+}
+
+pub fn daemon_ok(nas: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(nas)?
+}
+
+pub fn project_version(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let manifest = "$root/VERSION"
+    let version = hemlin.boot.load(manifest)?.trim().clone()
+    hemlin.boot.require(!version.is_empty(), "Empty VERSION")?
+    version
+}
+
+fn exit_ok(out: std.sys.Output) -> bool {
+    !out.timed_out && out.status == std.sys.Exit.Code { code: 0 }
+}
+
+// --- guest transport (the lib-guest.sh port) --------------------------------
+
+// Refuse a drifted guest definition before anything else runs.
+pub fn guest_pin(root: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let home = guest_home()
+    let template = try { hemlin.boot.load("$root/vm/lima.yaml")? } catch { std.sys.IoError { .. } => return false }
+    let live = try { hemlin.boot.load("$home/hemlin/lima.yaml")? } catch { std.sys.IoError { .. } => return false }
+    if template != live {
+        std.sys.Stdio.eprintln("Guest definition drifted from vm/lima.yaml")
+        return false
+    }
+    true
+}
+
+// Run a command in the hemlin guest (stdout captured, stderr inherited).
+pub fn guest(argv: Vec<str>) -> std.sys.Output needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin"]
+    for arg in argv { words.push(arg.clone()) }
+    let cmd = hemlin.boot.command_at("", words)
+    cmd.env = .Some(guest_env())
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 720000000000u64
+    std.sys.Process.run_status(cmd)?
+}
+
+// Run a shell script in the guest over stdin and return its stdout —
+// limactl re-parses argv and would mangle inner quotes, so scripts
+// travel on stdin (the ci.sh probe convention).
+pub fn guest_script(root: str, script: str) -> std.sys.Output needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let work = hemlin.boot.scratch()?
+    defer hemlin.boot.clean(work)
+    let payload = "$work/script"
+    hemlin.boot.save(payload, script)?
+    let cmd = hemlin.boot.command_at(root, ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-s"])
+    cmd.env = .Some(guest_env())
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 720000000000u64
+    let child = std.sys.spawn_io(cmd, .piped())?
+    defer std.sys.IoChild.abort(move child)
+    let data = std.sys.Fs.read(payload)?
+    child.write_all(data.view_of())?
+    child.close_stdin()
+    let log = ""
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = try { child.read_stdout_within(mut chunk, 300000000u64)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => continue,
+            _ => ?,
+        }
+        if n == 0u64 { break }
+        log = std.text.concat(log, std.bytes.Bytes.into_str_lossy(move chunk))
+    }
+    let status = wait_child(mut child)?
+    std.sys.Output { status: status, stdout: log, stderr: "", timed_out: false }
+}
+
+// Pump one producer's stdout into one consumer's stdin — the tar
+// pipelines the bash transport built. Two-phase: the producer runs to
+// completion into a payload file, then the payload feeds the consumer.
+// Both must exit 0. Empty stdout_file sends the consumer's stdout to
+// the console; the consumer's stderr always inherits.
+pub fn pump(producer: Vec<str>, producer_dir: str, producer_env: Vec<str>,
+            consumer: Vec<str>, consumer_dir: str, consumer_env: Vec<str>,
+            stdout_file: str) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let work = hemlin.boot.scratch()?
+    defer hemlin.boot.clean(work)
+    let payload = "$work/payload"
+    let pcmd = hemlin.boot.command_at(producer_dir, producer)
+    pcmd.env = .Some(producer_env.clone())
+    pcmd.stdout = .File { path: payload.clone(), append: false }
+    pcmd.stderr = .Inherit
+    pcmd.timeout_ns = 720000000000u64
+    let pstatus = std.sys.Process.run_status(pcmd)?
+    if !exit_ok(pstatus) { return false }
+    let copts = std.sys.SpawnOptions.piped()
+    copts.stdin = .Pipe
+    copts.stderr = .Inherit
+    if stdout_file.is_empty() { copts.stdout = .Inherit } else { copts.stdout = .File { path: stdout_file.clone(), append: false } }
+    let consumer_cmd = hemlin.boot.command_at(consumer_dir, consumer)
+    consumer_cmd.env = .Some(consumer_env.clone())
+    let child = std.sys.spawn_io(consumer_cmd, copts)?
+    defer std.sys.IoChild.abort(move child)
+    // Keep the producer success gate without loading a multi-GiB archive into RAM.
+    let input = std.sys.SpawnOptions.piped()
+    input.stdin = .Null
+    input.stderr = .Inherit
+    let reader = std.sys.spawn_io(hemlin.boot.command_at("", ["cat", payload]), input)?
+    defer std.sys.IoChild.abort(move reader)
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = reader.read_stdout_within(mut chunk, 60000000000u64)?
+        if n == 0u64 { break }
+        let sent = try { child.write_all(chunk.view_of())?; true } catch {
+            std.sys.IoError { kind: .BrokenPipe, .. } => false,
+            _ => ?,
+        }
+        if !sent { return false }
+    }
+    child.close_stdin()
+    if wait_child(mut reader)? != (std.sys.Exit.Code { code: 0 }) { return false }
+    let ccode = wait_child(mut child)?
+    ccode == std.sys.Exit.Code { code: 0 }
+}
+
+pub fn wait_child(mut child: std.sys.IoChild) -> std.sys.Exit fails { std.sys.IoError } {
+    loop {
+        match child.wait_within(1000000000u64)? {
+            .Some(code) => return code,
+            .None => {}
+        }
+    }
+}
+
+// Stream <paths...> from <src> (this side) into <dest> inside the guest.
+// <dest> is relative to the guest's $HOME — the argument crosses the
+// SSH boundary, so the guest expands it, never the Mac.
+pub fn guest_send(root: str, src: str, dest: str, paths: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let producer: Vec<str> = ["tar", "--no-xattrs", "-C", src.clone(), "-cf", "-"]
+    for path in paths { producer.push(path.clone()) }
+    let script = r#"mkdir -p "$HOME/DEST"; tar -xf - -C "$HOME/DEST""#.replace("DEST", dest)
+    let consumer: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-ec", script]
+    let tar_env: Vec<str> = Vec.new()
+    tar_env.push("COPYFILE_DISABLE=1")
+    pump(producer, src, env_with(tar_env), consumer, root, guest_env(), "")?
+}
+
+// Fetch <paths...> from <src> inside the guest (relative to its $HOME)
+// into <dest> on this side.
+pub fn guest_fetch(root: str, src: str, dest: str, paths: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let script = r#"cd "$HOME/SRC"; tar -cf - "${@:2}""#.replace("SRC", src)
+    let producer: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-ec", script, "bash", src.clone()]
+    for path in paths { producer.push(path.clone()) }
+    let consumer: Vec<str> = ["tar", "-xf", "-", "-C", dest.clone()]
+    for path in paths { consumer.push(path.clone()) }
+    pump(producer, root, guest_env(), consumer, root, env_with(Vec.new()), "")?
+}
+
+// Pipe a producer's bytes into a guest `bash -ec <script>` stdin —
+// the agent/thorn archive legs (gunzip -c archive | limactl ...).
+pub fn guest_pipe(root: str, producer: Vec<str>, script: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let words: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-ec", script.clone()]
+    pump(producer, root, env_with(Vec.new()), words, root, guest_env(), "")?
+}
+
+// --- guest-side helpers (embedded: both sides of the streamed
+// lib-guest.sh become one definition) ---
+
+// The pinned build host, as a guard for the guest-side build script.
+pub const GUEST_GUARD: str = r#"source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]"#
+
+// Run <command...> with the shared build-log pattern: Buildroot's
+// ">>> pkg" progress lines stream live, and the failure tail of
+// build.log explains a broken build.
+pub const GUEST_LOGGED: str = r#"set -o pipefail
+if "$@" 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then
+  exit 0
+fi
+tail -60 build.log >&2
+exit 1"#
+// Run a guest command with both streams inherited — the long builds
+// stream their progress to the console, never a buffer.
+pub fn guest_live(script: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let cmd = hemlin.boot.command_at("", ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-ec", script.clone()])
+    cmd.env = .Some(guest_env())
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 0u64
+    let out = std.sys.Process.run_status(cmd)?
+    exit_ok(out)
+}
+
+// The ambient environment minus the named keys — the daemon fixture's
+// unset contract (test-native.sh).
+pub fn env_minus(keys: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let words: Vec<str> = Vec.new()
+    for pair in std.sys.Env.vars() {
+        let key = pair.0
+        let value = pair.1
+        if !keys.contains(key) { words.push("$key=$value") }
+    }
+    words
+}
+
+// A version is a leading digit plus alphanumerics, dots, plus and
+// minus (the x86_64 publish contract).
+pub fn version_ok(text: str) -> bool {
+    if text.is_empty() { return false }
+    let first = text.byte(0)
+    if !(first >= 48u8 && first <= 57u8) { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let allowed = (c >= 48u8 && c <= 57u8) || (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8)
+            || c == 46u8 || c == 43u8 || c == 45u8
+        if !allowed { return false }
+    }
+    true
+}
+
+// Run a script in the guest over stdin with both streams inherited —
+// the safe form for long builds: the script travels on stdin (limactl
+// re-parses argv and would mangle inner quotes) and the progress streams
+// live instead of buffering.
+pub fn guest_script_live(script: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let work = hemlin.boot.scratch()?
+    defer hemlin.boot.clean(work)
+    let file = "$work/script"
+    hemlin.boot.save(file, script)?
+    let words: Vec<str> = ["limactl", "shell", "--workdir=/", "hemlin", "bash", "-s"]
+    pump(["cat", file], ".", env_with(Vec.new()), words, ".", guest_env(), "")?
+}
+
+// Capture a command's stdout in a directory (shasum/tar legs).
+pub fn capture_in(dir: str, argv: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = hemlin.boot.command_at(dir, argv)
+    cmd.timeout_ns = 600000000000u64
+    hemlin.boot.checked(cmd)?
+}

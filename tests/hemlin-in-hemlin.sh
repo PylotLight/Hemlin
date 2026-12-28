@@ -9,7 +9,7 @@ pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/c
 
 # --efi runs both boots. Require fresh kernel, init and startup evidence
 # between summaries so the first boot cannot satisfy the second.
-efi=$(bash scripts/hemlin-in-hemlin.sh --efi)
+efi=$(blood run tools -- in-hemlin --efi)
 printf '%s\n' "$efi"
 awk -v pin="$pin" '
   index($0, "Linux version " pin " ") { kernel=1 }
@@ -32,7 +32,7 @@ grep -Fq $'ssh\t'"Linux $pin aarch64 " <<< "$efi"
 grep -Fxq HEMLIN_NESTED_COMPLETE <<< "$efi"
 
 # A missing artifact must fail before any guest work starts.
-if error=$(IMAGES=/dev/null bash scripts/hemlin-in-hemlin.sh 2>&1); then
+if error=$(IMAGES=/dev/null blood run tools -- in-hemlin 2>&1); then
   echo "Expected a failure for a missing image." >&2
   exit 1
 fi

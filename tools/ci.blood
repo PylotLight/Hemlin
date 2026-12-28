@@ -1,0 +1,440 @@
+namespace hemlin.tools
+
+// The full hemlin matrix (scripts/ci.sh), offline-first. Every stage
+// degrades to SKIPPED with a reason when a dependency or artifact is
+// missing — qemu, debugfs, blood, the live guest, a build artifact —
+// and --strict makes skips fatal too. Each stage is timed (the perf item
+// reuses the numbers) and the summary matrix prints at the end. Stage
+// logs land in a temp directory printed on exit.
+
+struct Step {
+    argv: Vec<str>,
+    dir: str,
+    env: Vec<str>,
+}
+
+struct Plan {
+    // Some(reason) — the stage skips with that reason.
+    skip: Option<str>,
+    steps: Vec<Step>,
+    // Run every step even after a failure (the lima-offline rc contract).
+    persist: bool,
+}
+
+struct Context {
+    root: str,
+    tools: str,
+    seed: str,
+    firmware: str,
+    archive: str,
+    version: str,
+    hemvm_bin: str,
+    root_abs: str,
+}
+
+const STAGES: [str; 31] = ["host-c", "portal", "blood-cli", "blood-boot", "blood-reconcile",
+    "blood-nasd", "docker-mock", "workspace-mock", "lima-offline", "native-vm", "native-qemu",
+    "native-restore", "cli-lifecycle", "instances", "native-daemon", "onboard", "boot-seed",
+    "boot-seed-daemon", "boot-image", "boot-image-daemon", "efi", "slots", "guestagent",
+    "x86_64", "minimal-vm", "hemlin-in-hemlin", "guestagent-vz", "share-publish", "k3s", "e2e",
+    "cutover"]
+
+fn step(argv: Vec<str>, dir: str) -> Step {
+    Step { argv: argv.clone(), dir: dir.clone(), env: Vec.new() }
+}
+
+fn step_env(argv: Vec<str>, dir: str, env: Vec<str>) -> Step {
+    Step { argv: argv.clone(), dir: dir.clone(), env: env.clone() }
+}
+
+// A tool verb as a step: the tool re-runs itself in a child so every
+// stage's output lands in the stage log, exactly like the bash runner.
+fn verb(tools: str, args: Vec<str>) -> Step {
+    let argv: Vec<str> = ["blood", "run", "--"]
+    for arg in args { argv.push(arg.clone()) }
+    Step { argv: argv, dir: tools.clone(), env: Vec.new() }
+}
+
+// A boot-tool leg (bin/hemlin-boot ...), staged after the build-boot verb.
+fn boot_leg(args: Vec<str>, root: str) -> Step {
+    let argv: Vec<str> = ["bin/hemlin-boot"]
+    for arg in args { argv.push(arg.clone()) }
+    Step { argv: argv, dir: root.clone(), env: Vec.new() }
+}
+
+fn skip_plan(reason: str) -> Plan { Plan { skip: .Some(reason.clone()), steps: Vec.new(), persist: false } }
+
+fn plan_of(steps: Vec<Step>) -> Plan { Plan { skip: .None, steps: steps.clone(), persist: false } }
+
+fn build_release_flags() -> Vec<str> needs { std.sys.Env } {
+    let flags = blood_flags()
+    split_words(flags)
+}
+
+fn guest_image_present(root: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    // The probe goes over stdin: limactl re-parses argv and would mangle
+    // inner quotes, and the guest's $HOME differs from the Mac's.
+    let out = guest_script(root, "test -s \"$$HOME/hemlin-x86_64/out/images/bzImage\"")?
+    exit_ok(out)
+}
+
+fn stage_plan(name: str, ctx: Context) -> Plan needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let tools = ctx.tools.clone()
+    let root = ctx.root.clone()
+    // ---------------------------------------------------------------- C host --
+    if name == "host-c" {
+        // The suite is the tools' own verb now (the scripts/test-host.sh
+        // port); only the compiler gates it.
+        if !have("cc") { return skip_plan("no cc") }
+        return plan_of([verb(tools, ["test", "host"])])
+    }
+    // ------------------------------------------------------------------ portal --
+    if name == "portal" {
+        if !std.sys.Fs.exists("$root/tests/portal.sh")? { return skip_plan("no portal test in this checkout") }
+        return plan_of([step(["bash", "tests/portal.sh"], root)])
+    }
+    // ------------------------------------------------------- blood package legs --
+    if name == "blood-cli" {
+        if !blood_ok()? || !std.sys.Fs.exists("$root/cli")? {
+            return skip_plan("no blood or toolchain 0.0.25, or no lifecycle CLI here")
+        }
+        return plan_of([step(["blood", "test", "hemlin.cli"], "$root/cli"),
+            step(["blood", "lint"], "$root/cli"),
+            verb(tools, ["build", "cli"])])
+    }
+    if name == "blood-boot" {
+        if !blood_ok()? { return skip_plan("no blood or toolchain 0.0.25 not installed") }
+        return plan_of([verb(tools, ["build", "boot"]),
+            step(["blood", "test", "hemlin.boot", "--skip-tag", "slots"], "$root/boot"),
+            step(["blood", "lint"], "$root/boot")])
+    }
+    if name == "blood-reconcile" {
+        if !blood_ok()? { return skip_plan("need Blood 0.0.25") }
+        let build: Vec<str> = ["blood", "build", "--release"]
+        for flag in build_release_flags() { build.push(flag.clone()) }
+        build.push("-o")
+        build.push("../../bin/hemlin-reconcile-native")
+        return plan_of([step(["blood", "test"], "$root/os/reconcile"),
+            step(["blood", "lint"], "$root/os/reconcile"),
+            step(build, "$root/os/reconcile")])
+    }
+    if name == "blood-nasd" {
+        if !blood_ok()? || !std.sys.Fs.exists("$root/nasd")? {
+            return skip_plan("no blood or toolchain 0.0.25, or no daemon package here")
+        }
+        let build: Vec<str> = ["blood", "build", "--release"]
+        for flag in build_release_flags() { build.push(flag.clone()) }
+        build.push("-o")
+        build.push("../bin/hemlin-nasd-native")
+        return plan_of([step(["blood", "test"], "$root/nasd"),
+            step(["blood", "lint"], "$root/nasd"),
+            step(build, "$root/nasd")])
+    }
+    // ------------------------------------------------------------------- mocks --
+    if name == "docker-mock" {
+        if !std.sys.Fs.exists("$root/tests/docker.sh")? { return skip_plan("no docker mock in this checkout") }
+        return plan_of([step(["bash", "tests/docker.sh"], root)])
+    }
+    if name == "workspace-mock" {
+        if !std.sys.Fs.exists("$root/tests/workspace.sh")? { return skip_plan("needs macOS path semantics and the workspace mock") }
+        return plan_of([step(["bash", "tests/workspace.sh"], root)])
+    }
+    if name == "lima-offline" {
+        let steps: Vec<Step> = Vec.new()
+        if std.sys.Fs.exists("$root/tests/lima-offline.sh")? { steps.push(step(["bash", "tests/lima-offline.sh"], root)) }
+        if std.sys.Fs.exists("$root/tests/x86_64-artifacts.sh")? { steps.push(step(["bash", "tests/x86_64-artifacts.sh"], root)) }
+        if steps.is_empty() { return skip_plan("no lima offline tests in this checkout") }
+        return Plan { skip: .None, steps: steps, persist: true }
+    }
+    // ------------------------------------------------------------------ native --
+    if name == "native-vm" {
+        if !std.sys.Fs.exists("$root/cli")? { return skip_plan("no lifecycle CLI in this checkout") }
+        return plan_of([step(["blood", "test", "hemlin.cli"], "$root/cli")])
+    }
+    if name == "native-qemu" {
+        let root_abs = ctx.root_abs.clone()
+        if !(have(ctx.hemvm_bin.clone()) && have("qemu-system-aarch64") && have("ssh-keygen")
+                && !debugfs_path()?.is_empty() && !mke2fs_path()?.is_empty()
+                && images_ok("$root/bin/nas-full")? && std.sys.Fs.exists("$root/bin/nas-full/MANIFEST")?) {
+            return skip_plan("need hemvm (or HEMVM_BIN) + qemu + ssh-keygen + e2fsprogs + bin/nas-full with manifest")
+        }
+        return plan_of([step([ctx.hemvm_bin.clone(), "native", "test-qemu", "--images", "$root_abs/bin/nas-full"], root)])
+    }
+    if name == "native-restore" {
+        if !(have("bun") && have("timeout") && have("qemu-system-aarch64") && have("ssh-keygen")
+                && !mke2fs_path()?.is_empty() && images_ok("$root/bin/nas-full")?) {
+            return skip_plan("need bun + timeout + qemu + ssh-keygen + e2fsprogs + bin/nas-full")
+        }
+        return plan_of([step(["bash", "tests/native-restore.sh", "bin/nas-full"], root)])
+    }
+    if name == "cli-lifecycle" {
+        if !std.sys.Fs.exists("$root/cli")? { return skip_plan("no lifecycle CLI in this checkout") }
+        let build: Vec<str> = ["blood", "build", "--release"]
+        for flag in build_release_flags() { build.push(flag.clone()) }
+        build.push("-o")
+        build.push("../bin/hemlin-tests")
+        return plan_of([step(["blood", "lint"], "$root/tests"), step(build, "$root/tests"),
+            step(["bin/hemlin-tests", "cli"], root)])
+    }
+    if name == "instances" {
+        let home = guest_home()
+        if !(have("limactl") && std.sys.Fs.exists("$root/tests/instances.sh")?
+                && std.sys.Fs.exists("$home/hemlin/lima.yaml")?) {
+            return skip_plan("need limactl + a hemlin guest + the instance test")
+        }
+        return plan_of([step(["bash", "tests/instances.sh"], root)])
+    }
+    if name == "native-daemon" {
+        if !(blood_ok()? && have("cc") && std.sys.Fs.exists("$root/nasd")?) {
+            return skip_plan("need blood + cc + the daemon package")
+        }
+        return plan_of([verb(tools, ["test", "native", "--offline"])])
+    }
+    if name == "onboard" {
+        if !(blood_ok()? && have("cc") && have("bun") && std.sys.Fs.exists("$root/nasd")?) {
+            return skip_plan("need blood + cc + bun + the daemon package")
+        }
+        return plan_of([step(["bash", "tests/onboard.sh"], root)])
+    }
+    // -------------------------------------------------------------------- boots --
+    if name == "boot-seed" {
+        if !(have("qemu-system-aarch64") && !debugfs_path()?.is_empty() && have("cpio")
+                && std.sys.Fs.exists(ctx.seed.clone())?) {
+            return skip_plan("need qemu-system-aarch64 + debugfs + cpio + seed image")
+        }
+        return plan_of([verb(tools, ["build", "boot"]),
+            boot_leg(["boot", "--seed", ctx.seed.clone()], root)])
+    }
+    if name == "boot-seed-daemon" {
+        if !(have("qemu-system-aarch64") && !debugfs_path()?.is_empty() && have("cpio")
+                && std.sys.Fs.exists(ctx.seed.clone())? && daemon_ok("$root/bin/hemlin-nasd")?) {
+            return skip_plan("need qemu + debugfs + cpio + seed + bin/hemlin-nasd")
+        }
+        return plan_of([verb(tools, ["build", "boot"]),
+            boot_leg(["boot", "--seed", ctx.seed.clone(), "--daemon", "bin/hemlin-nasd"], root)])
+    }
+    if name == "boot-image" {
+        if !(have("qemu-system-aarch64") && images_ok("$root/bin/cloud-base")?) {
+            return skip_plan("need qemu-system-aarch64 + bin/cloud-base images")
+        }
+        return plan_of([verb(tools, ["build", "boot"]),
+            boot_leg(["boot", "--check-kernel", "bin/cloud-base"], root),
+            boot_leg(["boot", "--images", "bin/cloud-base"], root)])
+    }
+    if name == "boot-image-daemon" {
+        if !(have("qemu-system-aarch64") && images_ok("$root/bin/nas-full")?) {
+            return skip_plan("need qemu and bin/nas-full")
+        }
+        return plan_of([verb(tools, ["build", "boot"]),
+            boot_leg(["boot", "--check-kernel", "bin/nas-full"], root),
+            boot_leg(["boot", "--images", "bin/nas-full", "--require-blood"], root)])
+    }
+    if name == "efi" {
+        if !(have("qemu-system-aarch64") && !mke2fs_path()?.is_empty() && have("ssh-keygen")
+                && have("ssh") && std.sys.Fs.exists(ctx.firmware.clone())? && images_ok("$root/bin/nas-full")?) {
+            return skip_plan("need qemu + EDK II firmware + mke2fs + bin/nas-full images")
+        }
+        return plan_of([verb(tools, ["build", "boot"]),
+            boot_leg(["boot", "--check-kernel", "bin/nas-full"], root),
+            boot_leg(["efi", "--images", "bin/nas-full", "--firmware", ctx.firmware.clone()], root)])
+    }
+    if name == "slots" {
+        if !(have("qemu-system-aarch64") && !debugfs_path()?.is_empty() && images_ok("$root/bin/nas-full")?) {
+            return skip_plan("need qemu + debugfs + bin/nas-full images")
+        }
+        // The slots suite lives in the boot package's test batch (it drives
+        // bin/hemlin-boot against the daemon images).
+        return plan_of([verb(tools, ["build", "boot"]),
+            step_env(["blood", "test", "hemlin.boot", "--tag", "slots"], "$root/boot", ["BLOOD_NO_VERDICT_CACHE=1"])])
+    }
+    // ------------------------------------------------------------------ agents --
+    if name == "guestagent" {
+        if !(have("bun") && have("qemu-system-aarch64") && !debugfs_path()?.is_empty()
+                && std.sys.Fs.exists(ctx.archive.clone())? && images_ok("$root/bin/cloud-base")?) {
+            return skip_plan("need bun + qemu + debugfs + bin/cloud-base images + Lima guest agent archive")
+        }
+        return plan_of([step(["bun", "run", "tests/guestagent.ts", ctx.archive.clone()], root)])
+    }
+    if name == "x86_64" {
+        if !guest_up()? { return skip_plan("guest hemlin not running") }
+        if !guest_image_present(root)? {
+            return skip_plan("no x86-64 image in the guest — run x86_64 build first")
+        }
+        return plan_of([step(["bash", "tests/x86_64.sh"], root)])
+    }
+    if name == "minimal-vm" {
+        let version = ctx.version.clone()
+        let artifact = "$root/bin/hemlin-os-$version-x86_64-minimal-base.img"
+        if !(have("limactl") && std.sys.Fs.exists(artifact)?) {
+            return skip_plan("need limactl + a minimal-base image (run x86_64 iso)")
+        }
+        return plan_of([verb(tools, ["minimal", "vm"])])
+    }
+    if name == "hemlin-in-hemlin" {
+        if !(guest_up()? && images_ok("$root/bin/nas-full")?) {
+            return skip_plan("need running guest + bin/nas-full images")
+        }
+        return plan_of([verb(tools, ["build", "cli"]),
+            step(["bash", "tests/hemlin-in-hemlin.sh"], root)])
+    }
+    if name == "guestagent-vz" {
+        if !guest_up()? { return skip_plan("guest hemlin not running") }
+        if !std.sys.Fs.exists("$root/tests/guestagent-vz.sh")? { return skip_plan("no guestagent-vz test in this checkout") }
+        return plan_of([step(["bash", "tests/guestagent-vz.sh"], root)])
+    }
+    if name == "share-publish" {
+        if !(have("limactl") && daemon_ok("$root/bin/hemlin-nasd")? && std.sys.Fs.exists("$root/tests/share-publish.sh")?) {
+            return skip_plan("need limactl + bin/hemlin-nasd + the share test")
+        }
+        return plan_of([step(["bash", "tests/share-publish.sh"], root)])
+    }
+    if name == "k3s" {
+        if !k3s_ready()? || !std.sys.Fs.exists("$root/tests/k3s.sh")? {
+            return skip_plan("guest hemlin/k3s not ready, or no k3s test here")
+        }
+        return plan_of([step(["bash", "tests/k3s.sh"], root)])
+    }
+    if name == "e2e" {
+        if !k3s_ready()? || !std.sys.Fs.exists("$root/tests/e2e.sh")? { return skip_plan("guest hemlin/k3s not ready, or no e2e test here") }
+        return plan_of([step(["bash", "tests/e2e.sh"], root)])
+    }
+    if name == "cutover" {
+        if !native_up()? || !std.sys.Fs.exists("$root/scripts/cutover.sh")? {
+            return skip_plan("native reference instance not running, or no cutover script")
+        }
+        return plan_of([step(["bash", "scripts/cutover.sh", "gates"], root)])
+    }
+    skip_plan("unknown stage")
+}
+
+// The blood_ok gate the bash runner applied by stage name.
+fn stage_plan_gated(name: str, ctx: Context) -> Plan needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError } {
+    let gated = ["blood-boot", "cli-lifecycle", "boot-seed", "boot-seed-daemon", "boot-image",
+        "boot-image-daemon", "efi", "slots", "guestagent", "guestagent-vz", "lima-offline",
+        "native-vm", "native-qemu", "hemlin-in-hemlin"]
+    let gated_hit = false
+    for entry in gated { if entry == name { gated_hit = true } }
+    if gated_hit && !blood_ok()? { return skip_plan("need Blood 0.0.25") }
+    stage_plan(name, ctx)?
+}
+
+fn pad(text: str, width: u64) -> str {
+    let out = text.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+pub fn ci(root: str, strict: bool, only: Vec<str>) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    let tools = if root == "." { "tools" } else if root == ".." { "." } else { "$root/tools" }
+    let home = home_dir()
+    let seed = env_value("SEED", "$home/repos/Personal/bloodos/sdcard.img.gz")
+    let firmware = env_value("FIRMWARE", "/opt/homebrew/share/qemu/edk2-aarch64-code.fd")
+    let archive = env_value("GUESTAGENT", "/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz")
+    let version = project_version(root)?
+    let hemvm_bin = std.sys.Env.var("HEMVM_BIN").unwrap_or("hemvm")
+    let root_abs = std.path.resolve(root)?
+    let ctx = Context { root: root.clone(), tools: tools, seed: seed, firmware: firmware,
+        archive: archive, version: version, hemvm_bin: hemvm_bin, root_abs: root_abs }
+
+    let tmpdir = std.sys.Env.var("TMPDIR").unwrap_or("/tmp")
+    let logdir = hemlin.boot.capture(["mktemp", "-d", "$tmpdir/hemlin-ci.XXXXXX"])?
+        .split_whitespace()[0].clone()
+    let matrix: Vec<str> = Vec.new()
+    let passes = 0u64
+    let fails = 0u64
+    let skips = 0u64
+    let unknown: Vec<str> = Vec.new()
+
+    for name in STAGES {
+        let wanted = only.is_empty()
+        for requested in only { if requested == name { wanted = true } }
+        if !wanted { continue }
+        let plan = stage_plan_gated(name, ctx)?
+        let reason = plan.skip.unwrap_or("")
+        let persist = plan.persist
+        let steps = plan.steps
+        if !reason.is_empty() {
+            std.sys.Stdio.write_out(std.bytes.of_str("==> $name\n"))?
+            print_line("SKIP ($reason)")?
+            matrix.push("SKIP\t$name\t0\t$reason")
+            skips += 1u64
+            continue
+        }
+        let started = std.sys.Clock.now()
+        std.sys.Stdio.write_out(std.bytes.of_str("==> $name\n"))?
+        let log = "$logdir/$name.log"
+        let failed = false
+        let index = 0u64
+        for step in steps {
+            let cmd = hemlin.boot.command_at(step.dir.clone(), step.argv.clone())
+            cmd.timeout_ns = 0u64
+            // The bash runner's children never saw the launcher's
+            // BLOOD_TOOLCHAIN_ACTIVE marker: under it the test query
+            // re-checks reached definitions in a reduced context and
+            // refuses them (pre-existing in slots_cmd and web_tests).
+            // Strip the marker so every stage keeps its shell contract.
+            let words = env_minus(["BLOOD_TOOLCHAIN_ACTIVE"])
+            for entry in step.env { words.push(entry.clone()) }
+            cmd.env = .Some(words)
+            cmd.stdout = .File { path: log.clone(), append: index > 0u64 }
+            cmd.stderr = .MergeStdout
+            let out = try { std.sys.Process.run_status(cmd)? } catch {
+                std.sys.IoError { .. } => std.sys.Output { status: std.sys.Exit.Code { code: 1 }, stdout: "", stderr: "", timed_out: false }
+            }
+            index += 1u64
+            if !exit_ok(out) {
+                failed = true
+                if !persist { break }
+            }
+        }
+        let seconds = (std.sys.Clock.now() - started) / 1000000000u64
+        if failed {
+            std.sys.Stdio.write_out(std.bytes.of_str("    FAIL ($seconds s)\n"))?
+            matrix.push("FAIL\t$name\t$seconds\tlog: $log")
+            fails += 1u64
+            // The failure tail explains the stage, as the bash runner's did.
+            let tail = hemlin.boot.load(log) ?? ""
+            let lines = tail.split("\n")
+            let from = if lines.len() > 20u64 { lines.len() - 20u64 } else { 0u64 }
+            for line in lines.slice(from, lines.len()) {
+                std.sys.Stdio.eprintln("    $line")
+            }
+        } else {
+            std.sys.Stdio.write_out(std.bytes.of_str("    PASS ($seconds s)\n"))?
+            matrix.push("PASS\t$name\t$seconds\t")
+            passes += 1u64
+        }
+    }
+    for requested in only {
+        let seen = false
+        for row in matrix {
+            let fields = row.split("\t")
+            if fields.len() > 1u64 && fields[1] == requested { seen = true }
+        }
+        if !seen { unknown.push(requested.clone()) }
+    }
+
+    std.sys.Stdio.write_out(std.bytes.of_str("\n== Hemlin CI matrix ==\n"))?
+    print_line("${pad("RESULT", 6)} ${pad("STAGE", 18)} ${pad("SECONDS", 8)}  DETAIL")?
+    print_line("${pad("------", 6)} ${pad("------------------", 18)} ${pad("--------", 8)}  ------")?
+    for row in matrix {
+        let fields = row.split("\t")
+        let result = fields[0]
+        let stage = if fields.len() > 1u64 { fields[1] } else { "" }
+        let seconds = if fields.len() > 2u64 { fields[2] } else { "" }
+        let detail = if fields.len() > 3u64 { fields[3] } else { "" }
+        print_line("${pad(result, 6)} ${pad(stage, 18)} ${pad(seconds, 8)}  $detail")?
+    }
+    print_line("$passes passed, $fails failed, $skips skipped — logs in $logdir")?
+    if !unknown.is_empty() {
+        std.sys.Stdio.eprintln("Unknown stage: $unknown")
+        return 2u8
+    }
+    if fails == 0u64 && (!strict || skips == 0u64) { 0u8 } else { 1u8 }
+}

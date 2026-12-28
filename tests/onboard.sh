@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-boot onboarding, end to end: the real Blood daemon over HTTP with
 # synthetic loop-file disks. This is the sequence the portal banner and
-# `bash scripts/vm.sh onboard` drive: user -> data disk -> share -> done.
+# the VM CLI's onboard verb drive: user -> data disk -> share -> done.
 # Every write verb is a stand-in that records its argv array, so the script
 # proves what the allowlist executed, not just what answered.
 set -euo pipefail
@@ -17,8 +17,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-source scripts/lib-env.sh
-flags=$(hemlin_env BLOOD_BUILD_FLAGS '--opt z --lto full')
+# The public Hemlin setting, the tools' env policy: HEMLIN_<suffix> when
+# present, else the fallback (the port of scripts/lib-env.sh's hemlin_env).
+flags="${HEMLIN_BLOOD_BUILD_FLAGS:---opt z --lto full}"
 (cd nasd && blood build --release $flags -o ../bin/hemlin-nasd-native)
 cc -Wall -Wextra -Werror tests/host.c -o "$tmp/lsblk"
 for tool in chown losetup mkfs.ext4 mount umount useradd userdel exportfs nsenter setfacl smbcontrol; do

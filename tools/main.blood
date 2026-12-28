@@ -1,0 +1,215 @@
+namespace hemlin.tools
+
+// The Blood tooling of the hemlin-os checkout (queue item 33): one
+// package replacing the scripts/ shell surface — the build verbs, the
+// guest transport, the CI matrix and the test legs. Every verb keeps
+// its bash contract: the same arguments, outputs and exit codes.
+//
+//   cd tools && blood run -- <verb> [options]
+//   blood run tools -- <verb>   (from the checkout root)
+
+const USAGE: str = r#"Hemlin tools — the Blood tooling of the hemlin-os checkout.
+
+Usage:
+  cd tools && blood run -- <verb> [options]
+  blood run tools -- <verb>   (from the checkout root)
+
+  build os [--check | --target sbc-minimal|cloud-base|nas-full|runtime]
+      Build Hemlin from source in the Fedora guest; publish bin/<target>.
+  build runtime [--check | --target sbc-minimal|cloud-base|nas-full|runtime]
+      The ARM64 image builder itself (Buildroot + the image contract).
+  build boot
+      The boot-qualification CLI (bin/hemlin-boot), staleness-gated.
+  build cli
+      The lifecycle CLI (bin/hemlin) when this checkout carries cli/.
+  build portal
+      The blood-web portal: the wasm32 island + the static site.
+  build nasd [--check] [--platform linux/arm64|linux/amd64]
+      Build hemlin-nasd with the vendored compiler in the builder container.
+  run [smoke | --check] [--port N] [--platform P]
+      Run the daemon container; smoke curls the API and checks the portal.
+  ci [--strict] [stages...]
+      The full hemlin matrix, offline-first; --strict makes skips fatal.
+  guestagent
+      Pin the Lima guest agent on the running reference guest.
+  x86_64 [deps|build|run|all|iso|live|live-gui]
+      The x86-64 tree inside the Fedora guest; publish bin/hemlin-os-*.
+  minimal [check|vm]
+      The 16 MiB boot artifact: budget + sha256 evidence, or a VM-layer boot.
+  in-hemlin [--check|--efi]
+      Boot the OS image inside the running Fedora guest (IMAGES= selects).
+  mac-proof <idecd|usbstick>
+      The §7.1 Mac verbs: the live ISO under Mac QEMU TCG.
+  test host
+      The C request handler suite with synthetic stand-ins.
+  test native [--offline]
+      The real daemon entry point + HTTP stack with synthetic disks.
+
+Environment:
+  HEMLIN_BLOOD_BUILD_FLAGS  buildroot/blood codegen flags (perf default)
+  HEMLIN_GUESTAGENT         the compressed Lima guest agent archive
+  HEMLIN_THORN / HEMLIN_AGENT   optional thorn / guest-agent payloads
+  HEMLIN_SEED / HEMLIN_FIRMWARE  seed image / EDK II firmware overrides
+  HEMVM_BIN                  the hemvm binary the ci native-qemu stage uses
+  BUILDROOT, BLOOD_DIR, JOBS, PLATFORM, PORT, IMAGES, HEMLIN_CHECKOUT
+"#
+
+fn arg_value(args: Vec<str>, index: u64, flag: str) -> Option<str> {
+    if index < args.len() && args[index] == flag && index + 1u64 < args.len() {
+        return .Some(args[index + 1u64].clone())
+    }
+    .None
+}
+
+fn build_cmd(root: str, args: Vec<str>) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: build os|runtime|boot|cli|portal|nasd [options]")
+        return 2u8
+    }
+    let what = args[0].clone()
+    let check = false
+    let target = ""
+    let platform = std.sys.Env.var("PLATFORM").unwrap_or("linux/arm64")
+    let skip = false
+    for i in 1..args.len() {
+        if skip { skip = false; continue }
+        if args[i] == "--check" { check = true }
+        else if args[i] == "--target" {
+            if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--target needs a value"); return 2u8 }
+            target = args[i + 1u64].clone()
+            skip = true
+        } else if args[i] == "--platform" {
+            if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--platform needs a value"); return 2u8 }
+            platform = args[i + 1u64].clone()
+            skip = true
+        } else {
+            std.sys.Stdio.eprintln("usage: build os|runtime|boot|cli|portal|nasd [options]")
+            return 2u8
+        }
+    }
+    if what == "boot" { return build_boot(root)? }
+    if what == "cli" { return build_cli(root)? }
+    if what == "portal" { return build_portal(root)? }
+    if what == "nasd" { return build_nasd(root, platform, check)? }
+    if what == "runtime" || what == "os" {
+        let profile = if target.is_empty() { if what == "os" { "nas-full" } else { "runtime" } } else { target }
+        if !valid_target(profile) {
+            std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime")
+            return 2u8
+        }
+        if what == "runtime" { return build_runtime(root, profile, check)? }
+        return build_os(root, profile, check)?
+    }
+    std.sys.Stdio.eprintln("Use build os|runtime|boot|cli|portal|nasd")
+    2u8
+}
+
+fn run_cmd(root: str, args: Vec<str>) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    let smoke = false
+    let check = false
+    let port = std.sys.Env.var("PORT").unwrap_or("8199")
+    let platform = std.sys.Env.var("PLATFORM").unwrap_or("linux/arm64")
+    let skip = false
+    for i in 0..args.len() {
+        if skip { skip = false; continue }
+        if args[i] == "smoke" { smoke = true }
+        else if args[i] == "--check" { check = true }
+        else if args[i] == "--port" {
+            if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--port needs a value"); return 2u8 }
+            port = args[i + 1u64].clone()
+            skip = true
+        } else if args[i] == "--platform" {
+            if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--platform needs a value"); return 2u8 }
+            platform = args[i + 1u64].clone()
+            skip = true
+        } else {
+            std.sys.Stdio.eprintln("usage: run [--check|smoke] [--port N] [--platform P]")
+            return 2u8
+        }
+    }
+    run_daemon(root, platform, smoke, check, port)?
+}
+
+fn ci_cmd(root: str, args: Vec<str>) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    let strict = false
+    let only: Vec<str> = Vec.new()
+    for i in 0..args.len() {
+        if args[i] == "--strict" || args[i] == "--release" { strict = true }
+        else { only.push(args[i].clone()) }
+    }
+    ci(root, strict, only)?
+}
+
+fn test_cmd(root: str, args: Vec<str>) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError, std.Malformed } {
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: test host|native [--offline]")
+        return 2u8
+    }
+    if args[0] == "host" { return host_c_test(root)? }
+    if args[0] == "native" {
+        let offline = false
+        for i in 1..args.len() {
+            if args[i] == "--offline" { offline = true }
+            else { std.sys.Stdio.eprintln("usage: test native [--offline]"); return 2u8 }
+        }
+        return native_daemon_test(root, offline)?
+    }
+    std.sys.Stdio.eprintln("usage: test host|native [--offline]")
+    2u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2u8
+        }
+        if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+            try {
+                std.sys.Stdio.write_out(std.bytes.of_str(USAGE))?
+                return 0u8
+            } catch { std.sys.IoError { .. } => return 1u8 }
+        }
+        let verb = args[0].clone()
+        let rest: Vec<str> = args.slice(1, args.len())
+        let root = try { std.path.resolve(tool_root()?)? } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Cannot locate the checkout"); return 1u8 }
+        }
+        let code = try {
+            if verb == "build" { build_cmd(root, rest)? }
+            else if verb == "run" { run_cmd(root, rest)? }
+            else if verb == "ci" { ci_cmd(root, rest)? }
+            else if verb == "guestagent" { pin_guestagent(root)? }
+            else if verb == "x86_64" { x86_64_tree(root, if rest.is_empty() { "" } else { rest[0].clone() })? }
+            else if verb == "minimal" { minimal_base(root, if rest.is_empty() { "" } else { rest[0].clone() })? }
+            else if verb == "in-hemlin" {
+                let mode = "base"
+                for i in 0..rest.len() {
+                    if rest[i] == "--check" { mode = "check" }
+                    else if rest[i] == "--efi" { mode = "efi" }
+                    else { std.sys.Stdio.eprintln("usage: in-hemlin [--check|--efi]"); return 2u8 }
+                }
+                nested_boot(root, mode)?
+            }
+            else if verb == "mac-proof" {
+                if rest.is_empty() { std.sys.Stdio.eprintln("usage: mac-proof <idecd|usbstick>"); return 2u8 }
+                mac_boot_proof(root, rest[0].clone())?
+            }
+            else if verb == "test" { test_cmd(root, rest)? }
+            else { std.sys.Stdio.eprintln(USAGE); 2u8 }
+        } catch {
+            std.sys.IoError { path, kind, .. } => { std.sys.Stdio.eprintln("$kind at $path"); 1u8 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Invalid UTF-8 in an input"); 1u8 },
+        }
+        code
+    }
+}

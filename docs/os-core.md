@@ -14,14 +14,14 @@ profiles. The x86 musl installer still needs its own ABI qualification.
 
 | Target | What it is | Artifact | Build | Boot gate | Deploy |
 |---|---|---|---|---|---|
-| **NAS** | The bare-metal x86-64 image with musl, BusyBox PID 1 and the S98storage data path | `bin/hemlin-os-<version>-x86_64-minimal-base.{img,iso,MANIFEST}` | `bash scripts/x86_64.sh deps && bash scripts/x86_64.sh iso` | `bash tests/x86_64.sh` verifies OVMF boot and the storage persistence markers | The [recovery gates](nas.md) govern real hardware writes. |
-| **EMBEDDED** | ARM64 virt with a read-only root and persistent state | `bin/<target>/{Image,rootfs.ext2,MANIFEST}` | [Build targets](targets.md) · `bash scripts/build-os.sh` defaults to nas-full | `bin/hemlin-boot boot --images bin/cloud-base` · `bin/hemlin-boot boot --images bin/nas-full --require-blood` | Apple silicon VM and ARM64 virt (physical boards pending) |
-| **MINIMAL BASE** | The 16 MiB NAS boot volume, also served to disposable VM instances | `bin/hemlin-os-<version>-x86_64-minimal-base.img` | same as NAS | `bash scripts/minimal.sh vm` checks `HEMLIN_X86_64_MINIMAL_OK` | `scripts/minimal.sh check` verifies the size budget and manifest digest. |
+| **NAS** | The bare-metal x86-64 image with musl, BusyBox PID 1 and the S98storage data path | `bin/hemlin-os-<version>-x86_64-minimal-base.{img,iso,MANIFEST}` | `blood run -- x86_64 deps && blood run -- x86_64 iso` (the tools package, `cd tools`) | `bash tests/x86_64.sh` verifies OVMF boot and the storage persistence markers | The [recovery gates](nas.md) govern real hardware writes. |
+| **EMBEDDED** | ARM64 virt with a read-only root and persistent state | `bin/<target>/{Image,rootfs.ext2,MANIFEST}` | [Build targets](targets.md) · `blood run -- build os` defaults to nas-full | `bin/hemlin-boot boot --images bin/cloud-base` · `bin/hemlin-boot boot --images bin/nas-full --require-blood` | Apple silicon VM and ARM64 virt (physical boards pending) |
+| **MINIMAL BASE** | The 16 MiB NAS boot volume, also served to disposable VM instances | `bin/hemlin-os-<version>-x86_64-minimal-base.img` | same as NAS | `blood run -- minimal vm` checks `HEMLIN_X86_64_MINIMAL_OK` | `blood run -- minimal check` verifies the size budget and manifest digest. |
 
 The x86-64 image serves as both the NAS boot medium and the minimal base.
-`scripts/x86_64.sh iso` exports `bin/hemlin-os-<version>-x86_64-minimal-base`
+The `x86_64 iso` verb exports `bin/hemlin-os-<version>-x86_64-minimal-base`
 with `.img`, `.iso` and `.MANIFEST` extensions. `mkiso.sh` enforces
-the 16/8 MiB budgets, and `minimal.sh check` verifies the manifest digest.
+the 16/8 MiB budgets, and `minimal check` verifies the manifest digest.
 It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
 
 ## What is shared (the consolidation)
@@ -33,13 +33,16 @@ It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
   The daemon and portal install to `/usr/bin/hemlin-nasd` and
   `/usr/share/hemlin/web/index.html` in new images. The CLI reads image
   identity before injecting payloads into an older image.
-- **`scripts/lib-guest.sh`** — the one guest transport for both build
-  trees: `hemlin_guest_pin` (the lima.yaml drift guard), `hemlin_guest`,
-  `hemlin_guest_send`/`hemlin_guest_fetch` (tar streaming),
-  `hemlin_guest_guard` (the pinned Fedora 45 aarch64 build host) and
-  `hemlin_logged` (Buildroot `>>>` progress + failure tail). The build
-  scripts source it on the Mac and stream it into the guest, where the
-  locked build script sources it again — one definition, both sides.
+- **`tools/host.blood`** — the one guest transport for both build
+  trees (the `scripts/lib-guest.sh` port): `guest_pin` (the lima.yaml
+  drift guard), `guest`/`guest_script` (stdin-safe invocations),
+  `guest_send`/`guest_fetch`/`guest_pipe`/`pump` (tar streaming),
+  `GUEST_GUARD` (the pinned Fedora 45 aarch64 build host) and
+  `GUEST_LOGGED` (Buildroot `>>>` progress + failure tail). The build
+  verbs use it on the Mac and stream the guards into the guest, where
+  the locked build script carries them again — one definition, both
+  sides. `tools/guestbuilder.blood` is the guest-side twin of the
+  whole Buildroot contract (the `scripts/build-runtime.sh` port).
 - **One kernel pin** — Linux 7.3.11 in `os/configs/hemlin_virt_defconfig`
   and `os/x86_64/configs/hemlin_x86_64_defconfig`; every boot test reads
   the pin from the defconfig, never from a hardcoded string. The deploy
@@ -50,7 +53,7 @@ It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
   `HEMLIN_X86_64_FS_OK` / `PERSIST_OK` (the storage path),
   `HEMLIN_X86_64_MINIMAL_OK` (the VM-layer bare boot),
   `HEMLIN_BOOT_OK` / `HEMLIN_BLOOD_OK` (ARM).
-- **One CI matrix** — `scripts/ci.sh` runs every gate above as a stage
+- **One CI matrix** — the tools' `ci` verb runs every gate above as a stage
   (boot-image, efi, x86-64, minimal-vm, hemlin-in-hemlin, …); a
   missing dependency skips with a reason, `--strict` makes skips fatal.
   The `boot-image` stage boots cloud-base. The `boot-image-daemon` stage
@@ -63,7 +66,7 @@ It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
   with Docker and k3s. The [boot policy](targets.md#boot-policy) checks
   the embedded target and payload before starting services.
 - `bin/hemlin-os-<version>-x86_64-<profile>.MANIFEST` — kernel pin and both artifact digests,
-  regenerated by `scripts/x86_64.sh iso`; `scripts/minimal.sh check`
+  regenerated by the `x86_64 iso` verb; `minimal check`
   refuses a `bin/` that drifted from the last build.
 - The **host-side** lifecycle (the Fedora guest's `vm/install.sh`,
   `scripts/guest.sh deploy/smoke/onboard`) is the hemlin-host layer —
@@ -87,5 +90,5 @@ It also reads existing `bin/hemlin-x86_64` artifacts from earlier builds.
   the real disks.
 - **VZ direct boot of the x86 image** — Virtualization.framework is
   ARM64-only; the VM layer serves the minimal base through the qemu
-  driver (`scripts/minimal.sh vm`), and the ARM image is the VZ guest
+  driver (`blood run -- minimal vm`), and the ARM image is the VZ guest
   class.

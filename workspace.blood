@@ -5,6 +5,7 @@
 Workspace {
     members: [
         "boot",
+        "tools",
         "vendor/blood-web/web",
         "vendor/blood-web/web_build",
         "web/blood",

@@ -1,0 +1,441 @@
+namespace hemlin.guestbuilder
+
+// The ARM64 image builder — the port of scripts/build-runtime.sh, and
+// the one definition of the Buildroot build, the image contract and the
+// published MANIFEST (docs/os-core.md). Self-contained on purpose: it
+// runs three ways, and only the checkout runs it as a workspace member —
+//
+//   host, offline inputs:  blood run tools/guestbuilder.blood -- --check
+//   host, Linux ARM64:    blood run tools/guestbuilder.blood -- --target T
+//   inside the Fedora guest (build os streams this file + the vendored
+//   compiler):            $BLOOD_DIR/blood run guestbuilder.blood -- --target T
+//
+// so the guest tree needs no workspace and no boot/ dependency: the
+// process/fs vocabulary below is the guest-side twin of
+// boot/contract.blood's helpers.
+
+// --- the guest-side contract twin ------------------------------------------
+
+fn command_at(dir: str, argv: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    if dir != "" { std.sys.in_dir(mut cmd, dir) }
+    std.sys.timeout(mut cmd, 180000000000u64)
+    cmd
+}
+
+fn invalid(message: str) -> std.sys.IoError { std.sys.io(.Invalid, message) }
+
+fn require(value: bool, message: str) fails { std.sys.IoError } {
+    if !value { fail invalid(message) }
+}
+
+fn exit_ok(out: std.sys.Output) -> bool {
+    !out.timed_out && out.status == std.sys.Exit.Code { code: 0 }
+}
+
+fn checked(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let result = std.sys.Process.run_status(cmd)?
+    if !exit_ok(result) {
+        let program = cmd.program
+        let error = result.stderr.trim()
+        fail invalid("$program failed $error")
+    }
+    result.stdout
+}
+
+fn capture(argv: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    checked(command_at("", argv))?
+}
+
+fn say(message: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$message\n"))?
+}
+
+fn load(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail invalid("Invalid UTF-8 in $path"),
+        _ => ?,
+    }
+}
+
+fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+fn env_add(extra: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let words: Vec<str> = Vec.new()
+    for pair in std.sys.Env.vars() {
+        let key = pair.0
+        let value = pair.1
+        words.push("$key=$value")
+    }
+    for entry in extra { words.push(entry.clone()) }
+    words
+}
+
+fn clean_tree(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Could not clean $path ($kind)") }
+}
+
+// sha256sum -c through a check file — the pipe became a file so the
+// digest contract is one argv, not a shell line.
+fn check_digest(path: str, digest: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let check = "$path.check"
+    save(check, "$digest  $path\n")?
+    let _ = checked(command_at("", ["sha256sum", "-c", check]))?
+}
+
+// --- the build plan --------------------------------------------------------
+
+const K3S_VERSION: str = "v1.37.4%2Bk3s1"
+const K3S_DIGEST: str = "01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0"
+const RUNTIME_FILES: [str; 4] = ["usr/bin/hemlin-nasd", "usr/libexec/hemlin-restore-nas",
+                                 "usr/libexec/hemlin-nas", "usr/share/hemlin/web"]
+const RUNTIME_KERNEL_OPTS: [str; 7] = ["VETH", "BRIDGE_NETFILTER", "VXLAN", "CGROUP_BPF",
+                                       "OVERLAY_FS", "NET_NS", "NF_NAT"]
+const RUNTIME_PKGS: [str; 6] = ["DOCKER_ENGINE", "DOCKER_CLI", "CONTAINERD", "RUNC",
+                                "CGROUPFS_V2_MOUNT", "UTIL_LINUX_MOUNT"]
+
+fn line_exact(lines: Vec<str>, needle: str) -> bool {
+    for line in lines { if line == needle { return true } }
+    false
+}
+
+fn line_has(lines: Vec<str>, needle: str) -> bool {
+    for line in lines { if line.contains(needle) { return true } }
+    false
+}
+
+// The published defconfig: the virt pin plus the profile's fragments.
+// One definition — --check and the real build assemble it the same way.
+fn defconfig_text(profile: str, target: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let base = load("os/configs/hemlin_virt_defconfig")?
+    let lines: Vec<str> = base.lines()
+    lines.push("")
+    if profile == "runtime" {
+        lines.push("BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=\"$(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/linux.fragment $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/runtime.fragment\"")
+        lines.push("BR2_TARGET_ROOTFS_EXT2_SIZE=\"1536M\"")
+        let fragment = load("os/configs/runtime.fragment")?
+        for line in fragment.lines() { lines.push(line.clone()) }
+    } else {
+        let fragment = load("os/configs/$target.fragment")?
+        for line in fragment.lines() { lines.push(line.clone()) }
+    }
+    std.text.join(lines, "\n")
+}
+
+// The resolved-config contract (the port of check_config): a missing or
+// drifted line is an error naming it. None when the config holds.
+pub fn config_problems(text: str, profile: str, target: str) -> Option<str> {
+    let lines = text.split("\n")
+    if !line_exact(lines, "BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64=y") { return .Some("BR2_TOOLCHAIN_EXTERNAL_ARM_AARCH64") }
+    if !line_exact(lines, "BR2_PACKAGE_UTIL_LINUX_BINARIES=y") { return .Some("BR2_PACKAGE_UTIL_LINUX_BINARIES") }
+    if target == "sbc-minimal" {
+        if !line_exact(lines, "# BR2_PACKAGE_DROPBEAR is not set") { return .Some("dropbear-off") }
+        if !line_exact(lines, "BR2_TARGET_ROOTFS_EXT2_SIZE=\"64M\"") { return .Some("EXT2_SIZE-64M") }
+    } else if !line_exact(lines, "BR2_PACKAGE_DROPBEAR=y") {
+        return .Some("BR2_PACKAGE_DROPBEAR")
+    }
+    if profile != "runtime" {
+        if !line_has(lines, "board/virt/$target.fragment\"") { return .Some("board/virt/$target.fragment") }
+        if line_exact(lines, "BR2_PACKAGE_DOCKER_ENGINE=y") { return .Some("docker-in-nas-image") }
+        if target == "nas-full" && !line_exact(lines, "BR2_PACKAGE_UTIL_LINUX_LOSETUP=y") {
+            return .Some("BR2_PACKAGE_UTIL_LINUX_LOSETUP")
+        }
+        return .None
+    }
+    if !line_has(lines, "board/virt/runtime.fragment\"") { return .Some("board/virt/runtime.fragment") }
+    if !line_exact(lines, "BR2_TARGET_ROOTFS_EXT2_SIZE=\"1536M\"") { return .Some("EXT2_SIZE-1536M") }
+    if !line_exact(lines, "BR2_STRIP_EXCLUDE_FILES=\"k3s\"") { return .Some("BR2_STRIP_EXCLUDE_FILES") }
+    for pkg in RUNTIME_PKGS {
+        if !line_exact(lines, "BR2_PACKAGE_$pkg=y") { return .Some("BR2_PACKAGE_$pkg") }
+    }
+    .None
+}
+
+fn require_config(text: str, profile: str, target: str) fails { std.sys.IoError } {
+    match config_problems(text, profile, target) {
+        .Some(what) => fail invalid("Config check failed at $what"),
+        .None => {},
+    }
+}
+
+// The published MANIFEST (the port of the assembly subshell): the
+// product header, the image contract, the versions and the digests.
+pub fn manifest_text(profile: str, meta: str, version: str, kernel: str,
+                 blood: str, agent: bool, hashes: Vec<str>) -> str {
+    let lines: Vec<str> = ["product=hemlin-os", "arch=aarch64", "profile=$profile"]
+    for line in meta.lines() { lines.push(line.clone()) }
+    lines.push("format=ext2")
+    lines.push("version=$version")
+    lines.push("kernel=$kernel")
+    lines.push("blood=$blood")
+    if agent { lines.push("guestagent=lima-2.3.2") }
+    if profile == "runtime" { lines.push("k3s=$K3S_VERSION") }
+    for entry in hashes { lines.push(entry.clone()) }
+    std.text.join(lines, "\n")
+}
+
+pub fn sha256_line(name: str, digest: str) -> str { "sha256 $name $digest" }
+
+// --- the two modes ----------------------------------------------------------
+
+fn check_mode(br: str, profile: str, target: str, compiler: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    // Resolve the actual package dependencies without starting a VM.
+    let tmp = capture(["mktemp", "-d"])?.trim().clone()
+    defer clean_tree(tmp.clone())
+    let defconfig = "$tmp/${profile}_defconfig"
+    save(defconfig, defconfig_text(profile, target)?)?
+    let kconfig = command_at("", ["make", "-s", "-C", "$br/support/kconfig", "-f", "Makefile.br",
+        "obj=$tmp", "HOSTCC=cc", "HOSTCFLAGS=-Wno-format-security", "conf"])
+    kconfig.timeout_ns = 600000000000u64
+    kconfig.stdout = .Inherit
+    kconfig.stderr = .Inherit
+    let kstatus = std.sys.Process.run_status(kconfig)?
+    require(exit_ok(kstatus), "Buildroot kconfig failed")?
+
+    let root_abs = std.path.resolve(".")?
+    let external = "$root_abs/os"
+    // setlocalversion would refresh the checkout's Git index during a check.
+    let ceiling = std.path.parent(external) ?? ""
+    let stage = command_at(br, ["bash", "support/scripts/br2-external", "-d", tmp.clone(), external])
+    stage.env = .Some(env_add(["GIT_CEILING_DIRECTORIES=$ceiling"]))
+    stage.timeout_ns = 600000000000u64
+    stage.stdout = .Inherit
+    stage.stderr = .Inherit
+    let sstatus = std.sys.Process.run_status(stage)?
+    require(exit_ok(sstatus), "br2-external failed")?
+
+    let conf = command_at(br, ["$tmp/conf", "--defconfig=$defconfig", "Config.in"])
+    conf.env = .Some(env_add(["HOSTARCH=aarch64", "HOST_GCC_VERSION=15", "BR2_VERSION_FULL=2026.11",
+        "BASE_DIR=$tmp", "BR2_CONFIG=$tmp/.config", "SKIP_LEGACY=", "BR2_DEFCONFIG=$defconfig"]))
+    conf.timeout_ns = 600000000000u64
+    conf.stdout = .Inherit
+    conf.stderr = .Inherit
+    let cstatus = std.sys.Process.run_status(conf)?
+    require(exit_ok(cstatus), "kconfig conf failed")?
+
+    require_config(load("$tmp/.config")?, profile, target)?
+    let fragment = "os/board/virt/$target.fragment"
+    require(std.sys.Fs.exists(fragment)? && std.sys.Fs.stat(fragment)?.len > 0u64, "Empty $fragment")?
+    let desc = capture(["file", "-L", compiler.clone()])?
+    require(desc.contains("ELF") && desc.contains("aarch64"), "Expected an aarch64 compiler: $desc")?
+    say("Inputs checked for $profile")?
+    0u8
+}
+
+fn build_locked(br: str, profile: str, target: str, compiler: str, out: str, dest: str,
+                version: str, kernel: str, blood: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    let root_abs = std.path.resolve(".")?
+    let out_abs = std.path.resolve(out)?
+    let desc = capture(["file", "-L", compiler.clone()])?
+    require(desc.contains("ELF") && desc.contains("aarch64"), "Expected an aarch64 compiler: $desc")?
+
+    // Exercise the image contract's reconcile early: the builders below
+    // are the same vendored compiler the contract runs under.
+    let reconcile = "$out_abs/hemlin-reconcile"
+    let rcmd = command_at("os/reconcile", [compiler.clone(), "build", "--release", "--opt", "z", "--lto", "full", "-o", reconcile.clone()])
+    rcmd.env = .Some(env_add(["BLOOD_CPU=generic"]))
+    rcmd.stdout = .Inherit
+    rcmd.stderr = .Inherit
+    rcmd.timeout_ns = 1800000000000u64
+    let rstatus = std.sys.Process.run_status(rcmd)?
+    require(exit_ok(rstatus), "hemlin-reconcile build failed")?
+
+    let opts: Vec<str> = ["-C", br.clone(), "O=$out_abs", "BR2_EXTERNAL=$root_abs/os",
+        "HEMLIN_TARGET=$target", "HEMLIN_RECONCILE=$reconcile"]
+    let agent_env = std.sys.Env.var("HEMLIN_AGENT").unwrap_or("")
+    if profile != "runtime" {
+        let nasd = "$out_abs/hemlin-nasd"
+        let ncmd = command_at("nasd", [compiler.clone(), "build", "--release", "--opt", "z", "--lto", "full", "-o", nasd.clone()])
+        ncmd.env = .Some(env_add(["BLOOD_CPU=generic"]))
+        ncmd.stdout = .Inherit
+        ncmd.stderr = .Inherit
+        ncmd.timeout_ns = 1800000000000u64
+        let nstatus = std.sys.Process.run_status(ncmd)?
+        require(exit_ok(nstatus), "hemlin-nasd build failed")?
+        opts.push("HEMLIN_NASD=$nasd")
+    }
+    let thorn = std.sys.Env.var("HEMLIN_THORN").unwrap_or("")
+    if !thorn.is_empty() {
+        let real = capture(["realpath", thorn.clone()])?.trim().clone()
+        opts.push("HEMLIN_THORN=$real")
+    }
+    if !agent_env.is_empty() {
+        let real = capture(["realpath", agent_env.clone()])?.trim().clone()
+        opts.push("HEMLIN_GUESTAGENT=$real")
+    }
+    if profile == "runtime" {
+        let k3s = "$out_abs/k3s"
+        if !std.sys.Fs.exists(k3s)? {
+            let url = "https://github.com/k3s-io/k3s/releases/download/$K3S_VERSION/k3s-arm64"
+            let part = "$out_abs/k3s.part"
+            let dl = command_at("", ["curl", "-q", "-fSsL", "--proto", "=https", "--retry", "3", "--max-time", "600", url, "-o", part.clone()])
+            dl.stdout = .Inherit
+            dl.stderr = .Inherit
+            dl.timeout_ns = 660000000000u64
+            let dstatus = std.sys.Process.run_status(dl)?
+            require(exit_ok(dstatus), "k3s download failed")?
+            check_digest(part, K3S_DIGEST)?
+            std.sys.Fs.rename(part, k3s)?
+        }
+        check_digest(k3s, K3S_DIGEST)?
+        opts.push("HEMLIN_K3S=$k3s")
+    }
+
+    let defconfig = "$out_abs/${profile}_defconfig"
+    save(defconfig, defconfig_text(profile, target)?)?
+    let dcmd = command_at("", ["make"])
+    for opt in opts { std.sys.arg(mut dcmd, opt) }
+    std.sys.arg(mut dcmd, "BR2_DEFCONFIG=$defconfig")
+    std.sys.arg(mut dcmd, "defconfig")
+    dcmd.stdout = .Inherit
+    dcmd.stderr = .Inherit
+    dcmd.timeout_ns = 900000000000u64
+    let dstatus = std.sys.Process.run_status(dcmd)?
+    require(exit_ok(dstatus), "Buildroot defconfig failed")?
+    require_config(load("$out_abs/.config")?, profile, target)?
+
+    let jobs = std.sys.Env.var("JOBS").unwrap_or("2")
+    let mcmd = command_at("", ["make"])
+    for opt in opts { std.sys.arg(mut mcmd, opt) }
+    std.sys.arg(mut mcmd, "BR2_JLEVEL=$jobs")
+    mcmd.stdout = .Inherit
+    mcmd.stderr = .Inherit
+    mcmd.timeout_ns = 0u64
+    let mstatus = std.sys.Process.run_status(mcmd)?
+    require(exit_ok(mstatus), "Buildroot make failed")?
+
+    if profile == "runtime" {
+        for path in RUNTIME_FILES {
+            require(!std.sys.Fs.exists("$out_abs/target/$path")?, "Unexpected runtime file: $path")?
+        }
+        check_digest("$out_abs/target/usr/bin/k3s", K3S_DIGEST)?
+        let kconfig = load("$out_abs/build/linux-$kernel/.config")?
+        for opt in RUNTIME_KERNEL_OPTS {
+            require(kconfig.contains("CONFIG_$opt=y"), "Missing kernel config CONFIG_$opt")?
+        }
+    }
+
+    // Exercise the actual image contract on the ARM64 builder before publication.
+    let meta = "$out_abs/target/usr/share/hemlin/MANIFEST"
+    let contract = load(meta)?
+    require(contract.lines().contains("target=$target"), "Image contract lacks target=$target")?
+    save("$out_abs/test-cmdline", "hemlin_host\n")?
+    let verified = checked(command_at("", [reconcile.clone(), "check", meta, "$out_abs/test-cmdline"]))?
+    require(verified.trim() == target, "Reconcile resolved ${verified.trim()}, expected $target")?
+
+    for name in ["Image", "rootfs.ext2"] {
+        std.sys.Fs.copy_file("$out_abs/images/$name", "$dest/$name.new")?
+        std.sys.Fs.rename("$dest/$name.new", "$dest/$name")?
+    }
+    let sums_cmd = command_at(dest, ["sha256sum", "Image", "rootfs.ext2"])
+    sums_cmd.timeout_ns = 600000000000u64
+    let sums = checked(sums_cmd)?
+    let hashes: Vec<str> = Vec.new()
+    for line in sums.lines() {
+        let fields = line.split_whitespace()
+        if fields.len() == 2u64 { hashes.push(sha256_line(fields[1], fields[0])) }
+    }
+    require(hashes.len() == 2u64, "Digest legs failed")?
+    let agent = !agent_env.is_empty()
+    save("$dest/MANIFEST.new", manifest_text(profile, contract, version, kernel, blood, agent, hashes))?
+    std.sys.Fs.rename("$dest/MANIFEST.new", "$dest/MANIFEST")?
+    say("Published $dest/MANIFEST")?
+    0u8
+}
+
+fn full_mode(br: str, profile: str, target: str, compiler: str, out: str, dest: str,
+             version: str, kernel: str, blood: str) -> u8 needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    let machine = capture(["uname", "-sm"])?.trim().clone()
+    require(machine == "Linux aarch64", "Use an ARM64 Linux builder for Blood and Buildroot, or --check for offline inputs")?
+    std.sys.Fs.make_dir_all(out)?
+    std.sys.Fs.make_dir_all(dest)?
+    // The build tree is serialized: one builder at a time per profile.
+    let lock = "$out/.builder-lock"
+    let _ = capture(["mkdir", lock.clone()])?
+    defer {
+        let _ = try { capture(["rmdir", lock.clone()])? } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Could not release $lock"); "" }
+        }
+    }
+    build_locked(br, profile, target, compiler, out, dest, version, kernel, blood)?
+}
+
+// --- the entry ---------------------------------------------------------------
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let check = false
+        let profile = "runtime"
+        let i = 0u64
+        while i < args.len() {
+            let arg = args[i]
+            if arg == "--check" { check = true }
+            else if arg == "--target" {
+                i += 1u64
+                if i >= args.len() {
+                    std.sys.Stdio.eprintln("--target needs a value")
+                    return 2u8
+                }
+                profile = args[i].clone()
+            } else {
+                std.sys.Stdio.eprintln("usage: guestbuilder [--check] [--target sbc-minimal|cloud-base|nas-full|runtime]")
+                return 2u8
+            }
+            i += 1u64
+        }
+        if profile != "sbc-minimal" && profile != "cloud-base" && profile != "nas-full" && profile != "runtime" {
+            std.sys.Stdio.eprintln("Unknown target: $profile")
+            return 2u8
+        }
+        let target = profile.clone()
+
+        try {
+            let home = std.sys.Env.var("HOME").unwrap_or("")
+            let br = std.sys.Env.var("BUILDROOT").unwrap_or("$home/repos/Personal/bloodos/buildroot")
+            let makefile = load("$br/Makefile")?
+            require(makefile.lines().contains("export BR2_VERSION := 2026.11"), "Unexpected Buildroot in $br")?
+
+            let version = load("VERSION")?.trim().clone()
+            require(!version.is_empty(), "Empty VERSION")?
+            let virt = load("os/configs/hemlin_virt_defconfig")?
+            let kernel = ""
+            for line in virt.lines() {
+                if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") {
+                    kernel = line.split("\"")[1]
+                }
+            }
+            require(!kernel.is_empty(), "No kernel pin in hemlin_virt_defconfig")?
+            let reconcile_manifest = load("os/reconcile/package.blood")?
+            let blood = ""
+            for line in reconcile_manifest.lines() {
+                if line.contains("toolchain:") { blood = line.split("\"")[1] }
+            }
+            require(!blood.is_empty(), "No toolchain pin in os/reconcile/package.blood")?
+
+            let vendored = std.sys.Env.var("BLOOD_DIR").unwrap_or("$home/repos/Personal/bloodos/vendor/blood-$blood")
+            let compiler = "$vendored/blood"
+            let out = "bin/$profile-build"
+            let dest = "bin/$profile"
+
+            let code = if check {
+                check_mode(br, profile, target, compiler)?
+            } else {
+                full_mode(br, profile, target, compiler, out, dest, version, kernel, blood)?
+            }
+            code
+        } catch {
+            std.sys.IoError { path, kind, .. } => { std.sys.Stdio.eprintln("$kind at $path"); 1u8 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Invalid UTF-8 in an input"); 1u8 },
+        }
+    }
+}

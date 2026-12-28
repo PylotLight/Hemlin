@@ -25,7 +25,7 @@ cd "$HOME/hemlin-x86_64"
 exec 9>.lock
 flock -w 600 9
 if [[ ! -s out/images/bzImage ]]; then
-  echo "No image yet; run bash scripts/x86_64.sh build first." >&2
+  echo "No image yet; run the x86_64 build verb first (cd tools && blood run -- x86_64 build)." >&2
   exit 1
 fi
 file out/images/bzImage | grep -q "EFI handoff entry point"
@@ -128,7 +128,7 @@ grep -Fxq 'vdc1 serial=hemlin-data-b sectors=96256 fs=ext4 token=verified' persi
 grep -Fxq HEMLIN_X86_64_PERSIST_OK persist.log
 echo "KERNELTIME persist kernel_at_marker=$(kernel_at_marker persist.log)s"
 
-# The small bootable image from `bash scripts/x86_64.sh iso` must pass the
+# The small bootable image from the x86_64 iso verb must pass the
 # same check as the fixture volume (docs/perf.md). Skipped, not failed,
 # until the artifact exists.
 if [[ -s out/images/hemlin-x86_64.img ]]; then
@@ -137,7 +137,7 @@ if [[ -s out/images/hemlin-x86_64.img ]]; then
   check_complete iso.log
   echo "KERNELTIME iso kernel_at_marker=$(kernel_at_marker iso.log)s"
 else
-  echo "No out/images/hemlin-x86_64.img — run bash scripts/x86_64.sh iso; skipping the artifact boot."
+  echo "No out/images/hemlin-x86_64.img — run the x86_64 iso verb; skipping the artifact boot."
   [[ $strict != 1 ]] || exit 1
 fi
 

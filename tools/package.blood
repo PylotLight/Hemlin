@@ -1,0 +1,21 @@
+Package {
+    name: "hemlin.tools"
+    // Workspace member (queue item 33): the toolchain pin is the root's
+    // (workspace.blood), the way boot/ and the other members carry none.
+    entry: "hemlin.tools.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock]
+    // The boot-qualification package's contract helpers (command_at,
+    // checked, capture, scratch, clean, say, load, save, file_hash,
+    // e2tool) are the one process/fs vocabulary the build and CI
+    // stages share — consumed as a path dependency, never re-implemented.
+    deps: [Dep { name: "hemlin.boot", source: .Path { path: "../boot" },
+                 caps: [.Env, .Fs, .Process, .Stdio, .Clock] }]
+    batches: [
+        Batch { name: "hemlin.tools", marks: [.Leaf], include: ["tools/main.blood", "tools/host.blood", "tools/build.blood", "tools/ci.blood"] },
+        // The image builder is one definition run three ways (host, host
+        // Linux, streamed into the Fedora guest) — same package, own
+        // namespace, own self-contained contract twin.
+        Batch { name: "guestbuilder", marks: [.Leaf], include: ["tools/guestbuilder.blood"] },
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["tools/main_tests.blood", "tools/guestbuilder.blood"] }
+    ]
+}
