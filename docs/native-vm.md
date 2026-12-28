@@ -412,3 +412,39 @@ Two things the refresh did not close at the time:
 - The A3 gap is untouched: `data0` is `mounted:false` and `admin`
   `exists:false`, because `useradd`/`mkfs.ext4` are absent from the
   image and nasd runs as `nobody`. See [blockers.md](blockers.md).
+
+## Runtime image fresh-build qualification (2026-12-29)
+
+The first **fresh** ARM64 runtime image built from current source —
+the item-32 gate the earlier cached-image qualifications could not
+close. Built in the pinned guest builder (checkout
+`rt-qualify-20261228`), `HEMLIN_TARGET=runtime`:
+
+```
+product=hemlin-os  arch=aarch64  profile=runtime  target=runtime
+payload=kernel+rootfs+ssh+docker+k3s  format=ext2  version=0.3.0
+kernel=7.3.11  blood=0.0.25  k3s=v1.37.4+k3s1
+sha256 Image      cd181c8cfab08ac9d2c6f25d0d0001f4927fa8aaf7fa50d1bfe699cb71f8d6e5
+sha256 rootfs.ext2 41a509f5556920e68667c07be4acd6445328d0fe6cf2534ff6a97020db197fc3
+```
+
+Two build fixes were needed and are part of the record: the guest's
+`/tmp` is a 972 MiB tmpfs and Go's `cmd/link` spilled into it until
+`TMPDIR` was pointed on disk (Buildroot stamps made the resume cheap),
+and the 32 GiB root disk needed link-time headroom.
+
+**Qualification results** (the two-disposable-boot contract,
+`tests/native-runtime.sh`): the exact image booted; a warm second
+boot kept the enrolled host key and the state disk intact; the verify
+phase passed — Docker tokens survived the restart, the nginx ServiceLB
+route re-served, and cleanup was clean.
+
+**The one open blocker.** The reference native instance was restored
+at 01:51 on a *reconstructed 0.3.4 CLI* (the v0.3.4 tarball was cut at
+`7ebc4b0`, predating the embedded-manifest check) because brew 0.3.5's
+stricter validation rejects the refreshed reference image — its rootfs
+has no embedded `/usr/share/hemlin/MANIFEST`. The fresh image above is
+the fix path: point the native instance at it and restart under 0.3.5;
+the qualification instance has already proven it boots and verifies.
+After that: publish the signed bundle, then clean acquisition and the
+full NAS install test.
