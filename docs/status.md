@@ -7,10 +7,19 @@ account and N5 naming changes.
 two. The umbrella (`PylotLight/hemlin`, docs + cross-repo CI + stale
 pre-split `cli/`/`scripts/`/`vm/` duplicates; its `formula/hemvm.rb`
 was only a mirror of the tap repo's canonical formula, so it died with
-the umbrella) was deleted
-after its keepers were absorbed here; `PylotLight/hemlin-os` was renamed
-to `PylotLight/hemlin`, so this repo is now the product/OS repo and the
-state of record. `PylotLight/hemvm` (VM/CLI) is unchanged. Dated entries
+the umbrella). The token lacked `delete_repo`, so the umbrella was
+renamed `hemlin-umbrella` and archived to free the name (owner deletes
+it outright later; a local mirror is kept under the fleet scratch dir).
+`PylotLight/hemlin-os` was renamed to `PylotLight/hemlin`, so this repo
+is now the product/OS repo and the state of record.
+`PylotLight/hemvm` (VM/CLI) is unchanged. The four self-hosted runners
+(`mac-hemlin-os` survived the rename; `mac-hemlin{,-2,-3}` re-registered
+from the archived umbrella) all serve `hemlin-ci` again. Authorship was
+then corrected across hemlin/hemvm/homebrew-tap: commits made under the
+work identity (`lwragg002`/PwC, inherited from the global git config in
+the extraction clones) were rewritten to `PylotLight` with trees
+unchanged; the per-repo git identity in every fleet clone is now
+PylotLight. Dated entries
 below that say "umbrella" or "hemlin-os" are historical records of where
 a change landed at the time; `tests/e2e.sh` did not move here (it is a
 hemvm-side test — its umbrella-copy retry fixes were ported to hemvm).

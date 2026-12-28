@@ -35,8 +35,9 @@ The schedule prompt points here instead of carrying them inline.
    `$HOME/hemlin-in-hemlin` for the nested boot. The purge removed the
    orphaned ferritin-named roots; `~/ferritin-x86_64` is the renamed
    x86-64 tree, kept for its download cache.
-- **Two-repo working model (2026-12-28 restructure):** the umbrella is
-  deleted and `PylotLight/hemlin-os` renamed to `PylotLight/hemlin` — this
+- **Two-repo working model (2026-12-28 restructure):** the umbrella was
+  renamed `hemlin-umbrella` + archived (owner deletes it outright later)
+  and `PylotLight/hemlin-os` renamed to `PylotLight/hemlin` — this
   repo is now the product/OS repo and carries the fleet docs and the
   cross-repo records that used to live
   in the umbrella. `PylotLight/hemvm` is the VM/CLI repo (unchanged).
