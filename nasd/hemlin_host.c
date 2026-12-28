@@ -1983,6 +1983,8 @@ static void route_onboarding(Resp *r) {
 static int LISTEN_FD = -1;
 static bool STOPPED = false;
 static char *WEB_HTML = NULL;
+/* Directory of the served HTML: the asset routes resolve /portal/ paths under it. */
+static char WEB_ROOT[512] = "";
 
 static char *web_load(void) {
     const char *cands[] = {hemlin_setting("HEMLIN_WEB"), "web/index.html",
@@ -2000,9 +2002,59 @@ static char *web_load(void) {
         size_t rd = fread(buf, 1, (size_t)n, f);
         buf[rd] = 0;
         fclose(f);
+        /* dirname(cand): the asset routes resolve /portal/ paths under it */
+        snprintf(WEB_ROOT, sizeof(WEB_ROOT), "%s", cands[i]);
+        char *slash = strrchr(WEB_ROOT, '/');
+        if (slash) *slash = '\0'; else WEB_ROOT[0] = '\0';
         return buf;
     }
     return NULL;
+}
+
+static const char *ctype_of(const char *name) {
+    const char *dot = strrchr(name, '.');
+    if (!dot) return "application/octet-stream";
+    if (!strcmp(dot, ".js")) return "text/javascript; charset=utf-8";
+    if (!strcmp(dot, ".css")) return "text/css; charset=utf-8";
+    if (!strcmp(dot, ".wasm")) return "application/wasm";
+    if (!strcmp(dot, ".html")) return "text/html; charset=utf-8";
+    if (!strcmp(dot, ".svg")) return "image/svg+xml";
+    return "application/octet-stream";
+}
+
+/* GET /portal/<rel> — the blood-web build under the served HTML's
+ * directory. The site emits hashed asset names, so nothing is listed
+ * here; a traversal or a miss is a plain 404. */
+static void web_serve_asset(Resp *r, const char *rel) {
+    for (const char *p = rel; *p; p++) {
+        if (p[0] == '.' && p[1] == '.') {
+            r->status = 404;
+            jb_add(&r->body, "{\"error\":\"not found\"}");
+            return;
+        }
+    }
+    char file[640];
+    if (WEB_ROOT[0]) snprintf(file, sizeof(file), "%s/%s", WEB_ROOT, rel);
+    else snprintf(file, sizeof(file), "%s", rel);
+    FILE *f = fopen(file, "rb");
+    if (!f) {
+        r->status = 404;
+        jb_add(&r->body, "{\"error\":\"not found\"}");
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > (4 << 20)) { fclose(f); r->status = 404; jb_add(&r->body, "{\"error\":\"not found\"}"); return; }
+    char *buf = malloc((size_t)n + 1);
+    size_t rd = fread(buf, 1, (size_t)n, f);
+    buf[rd] = 0;
+    fclose(f);
+    r->ctype = ctype_of(rel);
+    jb_ensure(&r->body, (size_t)rd + 1);
+    memcpy(r->body.buf, buf, (size_t)rd + 1);
+    r->body.len = (size_t)rd;
+    free(buf);
 }
 
 static void handle_client(int fd, const char *req, size_t reqlen) {
@@ -2069,6 +2121,8 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         jb_ensure(&r.body, strlen(WEB_HTML) + 1);
         memcpy(r.body.buf, WEB_HTML, strlen(WEB_HTML) + 1);
         r.body.len = strlen(WEB_HTML);
+    } else if (strcmp(method, "GET") == 0 && strncmp(path, "/portal/", 8) == 0) {
+        web_serve_asset(&r, path + 8);
     } else {
         r.status = 404;
         jb_add(&r.body, "{\"error\":\"not found\"}");

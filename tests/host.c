@@ -616,6 +616,12 @@ int main(int argc, char **argv) {
 
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"name\":\"hemlin\"");
+    /* blood-web proof page: assets resolve under the served HTML's
+     * directory; a miss or a traversal is a plain 404. */
+    WEB_HTML = web_load();
+    check("GET /portal/index.html HTTP/1.1\r\n\r\n", "200 OK", "text/html");
+    check("GET /portal/assets/nope.js HTTP/1.1\r\n\r\n", "404", "not found");
+    check("GET /portal/../web/index.html HTTP/1.1\r\n\r\n", "404", "not found");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/state.json.tmp", dir);
