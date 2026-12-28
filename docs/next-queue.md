@@ -11,7 +11,8 @@ and [authoritative version decision](formula-plan.md#the-boundary--cut-2026-12-2
 
 **Reset-window work list (astra, 03:00/08:00):** [astra-queue.md](astra-queue.md)
 — [A0 thin-base review](thin-base-plan.md) and [A2 Thorn](thorn-delivery.md) done; A1 tooling finish → A3 portal
-→ A4 reference under the new contract → A5 ISO builder + CI for the
+→ A4 reference ([engine delivery passed](thorn-delivery.md#a4-engine-delivery),
+v2 release and migration pending) → A5 ISO builder + CI for the
 minimal image → A6 UI/glass pass → A7 OS build-out → A8 close-out. Every
 tick reads it and dispatches the top open item.
 

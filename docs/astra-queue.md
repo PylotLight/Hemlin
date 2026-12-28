@@ -80,6 +80,10 @@ engine/k3s and nasd/portal. [Qualify and migrate](thin-base-plan.md#5-reference-
 on a v2-capable Homebrew HemVM with all six checks green. Retire the
 reconstructed CLI after cutover.
 
+- A4.1 DONE · 2026-12-29 — [ARM64 engine proof](thorn-delivery.md#a4-engine-delivery).
+  Docker 29.10.1 → Docker + k3s 1.37.4 → seedless reboot → Docker.
+  Four real daemon pings passed. A4.2 release and A4.3 migration remain open.
+
 ## Phase 2 — the minimal image all systems use
 
 **A5. ISO builder + CI for the minimal image** — an installer ISO + a CI
@@ -158,11 +162,10 @@ parity vs colima (verify nothing regressed under 0.3.5).
   package on ARM64, two versions (v1.37.3 → v1.37.4), through
   stage/verify/confirm/**rollback** with offline-reboot persistence —
   `HEMLIN_THORN_ARM64_OK` twice. Moving the engine is unblocked.
-- **A4 — RUNNING** (08:04, 2026-12-29). Verified the Docker 29.10.1
-  archive and A2 kernel input digests. Next is the isolated ARM64 engine
-  trial. The six control listeners are present, but this runner's loopback
-  connections return EPERM. Keep the v1 instances and recovery CLI intact.
-  M1.6 still blocks redistributing the SDK and registry.
+- **A4 — engine delivery passed** ([serial evidence](assets/thorn/a4-arm64-20261229.log)).
+  Next is v2 HemVM. M1.6 still blocks redistributing the SDK and registry.
+  Six control listeners present, loopback probes return EPERM here.
+  Keep the v1 instances and recovery CLI intact until §5 passes.
   Original dispatch (~04:55 via the re-attached T3 path:
   delegate_task → astra, taskId `551f4d46`; engine delivery → v2
   release → reference migration). The orchestrator write surface is

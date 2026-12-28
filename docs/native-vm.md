@@ -1,7 +1,9 @@
 # Hemlin VM and the native Hemlin OS runtime
 
 [A2](thorn-delivery.md) verified two signed k3s outputs on a disposable
-ARM64 QEMU root with the qualified kernel. The VZ reference still needs
+ARM64 QEMU root with the qualified kernel. [A4.1](thorn-delivery.md#a4-engine-delivery)
+verified Docker daemon pings there through seedless reboot and rollback.
+The VZ reference still needs
 the v2 deployment validator and full runtime health gates.
 
 This is a side-by-side migration target. The Mac launcher uses Apple

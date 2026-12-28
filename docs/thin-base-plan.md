@@ -256,7 +256,9 @@ forwarding and boot selection. Stock 0.3.5 is a v1 regression gate only.
 **A2 update:** [signed static ARM64 delivery](thorn-delivery.md) passed
 with two k3s versions, a killed writer and seedless reboot on a disposable
 root. Reuse this importer in the v2 Buildroot/HemVM integration below.
-The test header and PID 1 are fixtures; release rights remain blocked.
+The test header and PID 1 are fixtures. [A4.1](thorn-delivery.md#a4-engine-delivery)
+added four successful Docker pings across two boots with networking off.
+Release rights and the networked runtime pair remain open.
 
 **First PR: prove one pinned ARM64 output from setup through reboot.**
 Use k3s as a delivery fixture, without enabling the cluster capability.

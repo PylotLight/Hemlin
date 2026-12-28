@@ -7,7 +7,8 @@
 
 [A2 package ownership](thorn-delivery.md): HemVM owns the vendored
 Thorn SDK, registry and `pkg` verbs. Hemlin owns the locked-output seed,
-guest verifier and disposable ARM64 boot proof.
+guest verifier and disposable ARM64 boot proof, including the
+[A4 static engine recipe and trials](thorn-delivery.md#a4-engine-delivery).
 
 For the [thin-base rollout](thin-base-plan.md), Hemlin owns the bootstrap,
 guest importer, boot contract and qualification fixtures. HemVM owns the

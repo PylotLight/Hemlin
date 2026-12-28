@@ -3,12 +3,52 @@ package thorn
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"debug/elf"
+	"encoding/binary"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestExecutablePolicy(t *testing.T) {
+	// Minimal AArch64 ELF with an executable load segment. A PIE marker
+	// alone cannot grant the digest-specific exception for static runc.
+	for _, test := range []struct {
+		kind  elf.Type
+		extra elf.ProgType
+		want  string
+	}{
+		{elf.ET_EXEC, elf.PT_NULL, ""},
+		{elf.ET_EXEC, elf.PT_DYNAMIC, "dynamic executable not supported"},
+		{elf.ET_DYN, elf.PT_INTERP, "dynamic executable not supported"},
+		{elf.ET_DYN, elf.PT_DYNAMIC, "unqualified ARM64 PIE"},
+	} {
+		file, err := os.CreateTemp(t.TempDir(), "elf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := elf.Header64{Type: uint16(test.kind), Machine: uint16(elf.EM_AARCH64), Version: 1,
+			Ehsize: 64, Phoff: 64, Phentsize: 56, Phnum: 2}
+		copy(h.Ident[:], "\x7fELF\x02\x01\x01")
+		for _, entry := range []any{h, elf.Prog64{Type: uint32(elf.PT_LOAD), Flags: uint32(elf.PF_X)},
+			elf.Prog64{Type: uint32(test.extra)}} {
+			if err := binary.Write(file, binary.LittleEndian, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Inspect(file, 0555, io.Discard)
+		file.Close()
+		if (err == nil) != (test.want == "") || (err != nil && err.Error() != test.want) {
+			t.Fatalf("%v %v: got %v, want %q", test.kind, test.extra, err, test.want)
+		}
+	}
+}
 
 func TestPrivateStageAndRollback(t *testing.T) {
 	must := func(err error) {

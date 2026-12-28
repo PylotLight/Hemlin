@@ -3,6 +3,12 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 A4.1 DONE — [ARM64 engine delivery](thorn-delivery.md#a4-engine-delivery).**
+Four Docker 29.10.1 daemon pings passed across two signed selections,
+seedless reboot and rollback on a disposable guest. The k3s check was
+version-only. The v2 HemVM release and reference migration are pending.
+Keep 0.3.5 and the reference recovery CLI available.
+
 **2026-12-29 A2 DONE — [Thorn delivery](thorn-delivery.md).** HemVM
 `bcf0030` adds SDK lock/update/build/sync, refresh, pack/restore and GC.
 Hemlin `fd6c82d` verified signed ARM64 k3s 1.37.3 → interrupted 1.37.4

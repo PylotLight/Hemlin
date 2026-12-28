@@ -4,7 +4,9 @@
 **Status:** H0 selects a read-only USB trial. H1–H3 remain open.
 **Unlocks:** item 19's parked "NAS untouched" hardware gates
 
-[A2 delivery](thorn-delivery.md) uses an explicitly selected virt disk.
+[A2 delivery](thorn-delivery.md) and the
+[A4 Docker trial](thorn-delivery.md#a4-engine-delivery) use explicitly
+selected disposable virt disks.
 Hardware needs its own enrolled volume identity and signed platform
 selection before import. The virt `/dev/vdb` convention is not a NAS selector.
 

@@ -5,7 +5,9 @@ for current CLI and OS artifact names. Item 30 preserves the old walk.
 The [thin-base plan](thin-base-plan.md) keeps `product=hemlin-os` as the
 image identifier; `bootstrap` denotes an image target, not a new product.
 The [A2 importer](thorn-delivery.md) is `thorn-import` on the guest;
-the operator-facing command family remains `hemvm pkg`.
+the operator-facing command family remains `hemvm pkg`. The
+[A4 engine](thorn-delivery.md#a4-engine-delivery) uses the upstream
+`docker` package name and preserves its executable names.
 
 The parked [GUI experiment](live-gui.md) keeps the live filenames under
 `bin/gui/` and uses an explicit ISO path. The release pin is unchanged.

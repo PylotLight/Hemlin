@@ -50,8 +50,14 @@ func main() {
 	check(err)
 	a, b := strings.Fields(string(ids))[0], strings.Fields(string(ids))[1]
 	flags := uintptr(syscall.MS_NODEV | syscall.MS_NOSUID)
+	check(syscall.Mount("tmpfs", "/run", "tmpfs", flags, ""))
+	check(os.Mkdir("/run/state", 0755))
+	check(os.Mkdir("/run/seed", 0755))
 	check(syscall.Mount("/dev/vdb", "/run/state", "ext4", flags, ""))
-	if bytes.Contains(cmdline, []byte("offline-proof")) {
+	offline := bytes.Contains(cmdline, []byte("offline-proof"))
+	if bytes.Contains(cmdline, []byte("engine-proof")) {
+		engineProof(a, b, offline, flags)
+	} else if offline {
 		if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {
 			panic("seed still attached")
 		}

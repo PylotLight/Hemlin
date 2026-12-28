@@ -1,0 +1,92 @@
+restore  k3s
+restored f9b3b7bd95757be44ea7413781dd715b62a71c5ea42dafb1fea8760a76135c03-k3s
+resolve  project.js
+check    docker@29.10.1  1/1
+unpack   docker@29.10.1
+resolve  project.js
+check    docker@29.10.1  1/1
+reuse    docker@29.10.1
+pack     docker
+restore  docker
+restored 64a42eb01b50011a2028fb43e2f5d48a1981337a7f11e5c2dac0bfc14324e661-docker
+resolve  project.js
+check    docker@29.10.1  1/1
+reuse    docker@29.10.1
+docker index dcb5f0df9559c3e94994432ddfc2fee00b634b4f901e6f9572b258ed6740410e generation c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004
+resolve  project.js
+check    docker@29.10.1  1/2
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/2
+reuse    k3s@1.37.4+k3s1
+resolve  project.js
+check    docker@29.10.1  1/2
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/2
+reuse    k3s@1.37.4+k3s1
+pack     docker
+pack     k3s
+restore  docker
+restored 64a42eb01b50011a2028fb43e2f5d48a1981337a7f11e5c2dac0bfc14324e661-docker
+restore  k3s
+restored f9b3b7bd95757be44ea7413781dd715b62a71c5ea42dafb1fea8760a76135c03-k3s
+resolve  project.js
+check    docker@29.10.1  1/2
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/2
+reuse    k3s@1.37.4+k3s1
+docker+k3s index e9f1649aa63afcd615b640a293f58dce444cc216ed9331811d2818b5a11b8e2a generation 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48
+boot 1 /thorn-import [stage c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"","Previous":"","Candidate":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004"}
+/thorn-import [verify c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"","Previous":"","Candidate":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004"}
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t="883µs"
+GET /_ping 200 OK c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/docker [--host=unix:///tmp/probe-1151481135/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/thorn-import [confirm c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Previous":"","Candidate":""}
+/thorn-import [stage 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48]: {"Active":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Previous":"","Candidate":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48"}
+/thorn-import [verify 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48]: {"Active":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Previous":"","Candidate":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48"}
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t=1.071ms
+GET /_ping 200 OK 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/docker [--host=unix:///tmp/probe-50986750/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/thorn-import [confirm 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48]: {"Active":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Previous":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Candidate":""}
+HEMLIN_THORN_ARM64_OK
+[   15.288905] reboot: Power down
+boot 2 /thorn-import [status]: {"Active":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Previous":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Candidate":""}
+/thorn-import [verify 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48]: {"Active":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Previous":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Candidate":""}
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t="848µs"
+GET /_ping 200 OK 6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48
+/run/state/lib/thorn/system/generations/6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48/docker/docker [--host=unix:///tmp/probe-3646109172/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/thorn-import [rollback c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Previous":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Candidate":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004"}
+/thorn-import [verify c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Previous":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Candidate":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004"}
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t="876µs"
+GET /_ping 200 OK c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004
+/run/state/lib/thorn/system/generations/c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004/docker/docker [--host=unix:///tmp/probe-3576217996/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/thorn-import [confirm c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004]: {"Active":"c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004","Previous":"6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48","Candidate":""}
+HEMLIN_THORN_ARM64_OK
+[   10.384215] reboot: Power down

@@ -119,6 +119,11 @@ func (t Trust) authenticate(id string, data, sig []byte) (Lock, error) {
 	return l, l.Validate()
 }
 
+// Docker 29.10.1 ships runc as a static PIE. Its PT_DYNAMIC describes
+// self-relocations (DF_1_PIE, no DT_NEEDED). Admit only those exact bytes,
+// never arbitrary shared objects or programs requiring an interpreter.
+const staticRunc = "a10943ce47bc222424a675b90a215ca9fbba240c1043b4bbbf230ad6ba52f3de"
+
 // No loader overlays: accept only static AArch64 executables. Data assets
 // (including kernel images) are non-executable here, never boot-authorized.
 func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
@@ -130,18 +135,20 @@ func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
 	if !st.Mode().IsRegular() || st.Size() > MaxBytes {
 		return result, errors.New("expected bounded regular file")
 	}
+	pie := false
 	if mode == 0555 {
 		bin, err := elf.NewFile(file)
 		if err != nil {
 			return result, err
 		}
 		defer bin.Close()
-		if bin.Machine != elf.EM_AARCH64 || bin.Class != elf.ELFCLASS64 || bin.Data != elf.ELFDATA2LSB || bin.Type != elf.ET_EXEC {
+		pie = bin.Type == elf.ET_DYN
+		if bin.Machine != elf.EM_AARCH64 || bin.Class != elf.ELFCLASS64 || bin.Data != elf.ELFDATA2LSB || (!pie && bin.Type != elf.ET_EXEC) {
 			return result, errors.New("expected ARM64 ELF executable")
 		}
 		load := false
 		for _, ph := range bin.Progs {
-			if ph.Type == elf.PT_INTERP || ph.Type == elf.PT_DYNAMIC {
+			if ph.Type == elf.PT_INTERP || (ph.Type == elf.PT_DYNAMIC && !pie) {
 				return result, errors.New("dynamic executable not supported")
 			}
 			if ph.Type == elf.PT_LOAD && ph.Flags&elf.PF_X != 0 {
@@ -160,5 +167,9 @@ func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
 	if n != st.Size() {
 		return result, errors.New("file changed during copy")
 	}
-	return File{Mode: mode, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+	sum := hex.EncodeToString(h.Sum(nil))
+	if pie && sum != staticRunc {
+		return result, errors.New("unqualified ARM64 PIE")
+	}
+	return File{Mode: mode, Size: n, SHA256: sum}, nil
 }

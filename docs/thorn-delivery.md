@@ -158,6 +158,52 @@ read-only seeds, 320 MiB ext4 state, `-nic none` on both boots.
   typed progress/errors, cancellation, concurrency and reboot agreement
   before mutations. No HTTP access to arbitrary home/registry, GC or root.
 
+## A4 engine delivery
+
+**2026-12-29 · [two-boot transcript](assets/thorn/a4-arm64-20261229.log).**
+The [Docker recipe](../os/thorn/docker/project.js) uses Thorn's archive
+installer on the upstream Linux aarch64 29.10.1 bundle, SHA-256
+`a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e`.
+It strips the outer directory and retains all eight executables. Seven
+are static ET_EXEC. The importer also accepts the exact static PIE
+for runc 1.5.3 (`a10943ce47bc222424a675b90a215ca9fbba240c1043b4bbbf230ad6ba52f3de`).
+It has self-relocations, no interpreter and no DT_NEEDED. Any different
+PIE needs separate review. Tests reject unqualified PIE, interpreters
+and dynamic ET_EXEC.
+
+Reproduce with the A2 tools and kernel. This run used an already
+downloaded Docker archive and the pinned A2 v1.37.4 cache. Omit both
+optional input arguments on a connected, sandbox-capable builder.
+
+```sh
+uv run --no-project python tests/thorn-arm64.py "$hemvm" "$image" --engine \
+  --sources "$docker_archive" --a2-cache "$a2_cache"
+```
+
+Each signed index restored to a separate empty store and rebuilt zero
+outputs offline. The second project combines the two pinned recipes
+before hashing. The ephemeral key signed each deployment lock.
+
+| Selection | Index SHA-256 | Generation |
+|---|---|---|
+| Docker | `dcb5f0df9559c3e94994432ddfc2fee00b634b4f901e6f9572b258ed6740410e` | `c56729c7a2f2bb1c33b7176b31e4f5d9b1a5e217eecda9ebc62121a2484b1004` |
+| Docker + k3s | `e9f1649aa63afcd615b640a293f58dce444cc216ed9331811d2818b5a11b8e2a` | `6f94dbaf82ae4f5c562c8ce26f053500f804aa1a4b6b06c70313c7c41ab6ea48` |
+
+QEMU booted a read-only test root twice with one disposable 1 GiB ext4
+state disk and no NIC. Boot 1 staged, verified, probed and confirmed
+both selections. Boot 2 had no seed disks. It checked the active and
+previous IDs, verified and probed the pair, then rolled back, verified,
+probed and confirmed Docker alone. Each trial started a fresh dockerd
+from its generation, checked HTTP 200 and body `OK` on a unique Unix
+socket, matched client and server 29.10.1, then stopped the daemon.
+Both boots unmounted state cleanly. Containerd reported 2.4.2 and a
+configuration migration warning.
+
+This proves selection rollback at one engine version. The fixture uses
+VFS, disables bridge and firewall setup, and checks only k3s's version.
+Real container networking, node Ready, ServiceLB, NAS and portal checks
+remain release gates. No release artifacts or fleet disks were used.
+
 Next: wire the importer and release key into the v2 bootstrap and validate
 the same signed selection in HemVM. Qualify static engine/helpers with
 k3s and the kernel features, then nasd/API and portal together. Additional
