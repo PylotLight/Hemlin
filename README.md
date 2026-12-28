@@ -58,8 +58,8 @@ hemvm start
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/portal-overview.png" alt="The Hemlin portal overview page"><br><b>Portal overview.</b> The local control panel served by the guest.</td>
-    <td width="50%"><img src="docs/assets/portal-disks.png" alt="The Hemlin portal disks page listing managed and candidate disks"><br><b>Disks.</b> Managed data disks and inventory candidates, each with the reason it can or can't be used.</td>
+    <td width="50%"><img src="docs/assets/portal-overview-20261228.png" alt="The Hemlin portal overview page"><br><b>Portal overview.</b> The local control panel served by the guest.</td>
+    <td width="50%"><img src="docs/assets/portal-disks-20261228.png" alt="The Hemlin portal disks page listing managed and candidate disks"><br><b>Disks.</b> Managed data disks and inventory candidates, each with the reason it can or can't be used.</td>
   </tr>
 </table>
 
