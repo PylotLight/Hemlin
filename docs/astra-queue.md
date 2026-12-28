@@ -155,6 +155,14 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
+- **08:03 window OPEN — all four fronts dispatched (~08:2x):** A4
+  continuation (production bootstrap integration → device/service
+  policy → seed attachment → capability forwards → isolated
+  qualification; release held for M1.6), A1 close-out (tooling sweep +
+  clean six-check; thread restarted), A2 resume (M1.6 gates closable
+  without the owner decision + remaining queue gates) and A3 resume
+  (dashboard + nas-backlog remainder; :8199 serve is the live
+  reference). A4.1/A4.2 folded above; pushes all landed.
 - **All three fronts usage-capped (~04:2x) until the 08:03 reset** —
   subagent sessions resume by id: A2 `ses_d4295717dffeRQDi9wW0QdCC2A`,
   A3 remainder `ses_d4292e554ffeNR3ic0UjNv5pmy`; A1 = T3 child
