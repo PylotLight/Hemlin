@@ -1190,3 +1190,34 @@ checkout assets resolved CWD → exe-relative → `HEMVM_CHECKOUT`.
 repo's `boot/` carries the same fix). Full verb sweep from `~` green,
 CI matrix 7/7, tap bumped, brew-verified. The hemlin-repo scripts
 front remains.
+
+## 34. QEMU demotion — leave it behind (user, 2026-12-28 ~17:2x)
+
+User: "Can't we decom the whole qemu thing? Or at least leave it
+behind?"
+
+**Analysis:** production is already QEMU-free — VZ/Lima is the runtime
+(cutover gate 4; the native replacement boots Hemlin OS directly; the
+running hemlin instance is aarch64 under lima). The owner pivot (no
+compositor) kills QEMU's display/ISO GUI role (VGA/cocoa window,
+weston proofs, the 3c VNC path).
+
+QEMU still carries two roles:
+
+1. **x86_64 TCG profile** — VZ is ARM64-only on Apple Silicon, so
+   x86_64 is QEMU-only (a `q35,accel=tcg` live-ISO + thorn-m1 guest
+   runs right now). Bare-metal x64 is in done-means-done, and the
+   NAS-trial ISO path likely needs it.
+2. **Headless verification harness** — image/target boot proofs
+   (astra's five guest boots), live-media replay, `ci.sh`, the
+   cutover/valkey/x86_64 tests.
+
+**Decision (recommended, pending owner override):** LEAVE IT BEHIND —
+demote QEMU from "VM engine" to (a) the x86_64 profile and (b) the
+verification harness; retire the display/ISO GUI stack with the pivot.
+The decom path is recorded: QEMU can be decommed fully once (i)
+bare-metal x86_64 is dropped or proven on NAS hardware, and (ii)
+ARM64 verification moves onto VZ boots.
+
+The ask form timed out (server healthy); proceeding with the
+recommendation — "decom fully" is a one-word override.
