@@ -103,5 +103,7 @@ restore seeded account and disk state twice.
 
 On 2026-12-28 those guest checks passed on a disposable fixture assembled
 from the cached ARM64 runtime with updated guest files. All four
-Buildroot configuration checks passed. The fixture does not qualify a
-clean release build, physical boards, VZ or full first-user provisioning.
+Buildroot configuration checks passed. The [native two-boot test](native-vm.md#qualification-evidence)
+also passed on an earlier runtime fixture. The updated onboarding response
+was verified under QEMU only. Clean release builds, physical boards and
+full first-user provisioning still need qualification.

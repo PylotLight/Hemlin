@@ -7,8 +7,10 @@ account and N5 naming changes.
 now default to a self-contained nas-full image. All four ARM64 build
 configurations resolve. QEMU verified portal readiness, role isolation,
 fresh onboarding JSON and persisted state using a disposable runtime
-fixture. Clean builds, VZ qualification, offline Thorn and privileged
-first-user provisioning remain open. See [item 32](next-queue.md).
+fixture. Qwen verified two [native VZ boots](native-vm.md#qualification-evidence)
+with SSH and portal access on an earlier fixture. Clean builds, native
+verification of the updated portal, offline Thorn and privileged first-user
+provisioning remain open. See [item 32](next-queue.md).
 
 **Repo restructure (2026-12-28):** the three-repo layout collapsed to
 two. The umbrella (`PylotLight/hemlin`, docs + cross-repo CI + stale

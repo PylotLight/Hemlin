@@ -127,6 +127,20 @@ bash tests/native-runtime.sh
 
 ## Qualification evidence
 
+On 2026-12-28 Qwen ran HemVM 0.3.4 (`354949c`) against a disposable
+ARM64 runtime fixture. The signed `hemvm-vm` helper carried the Apple
+virtualization entitlement. `native test` exited 0 after two VZ boots.
+The guest address changed and the enrolled host key stayed the same.
+The probe authenticated as UID 1050 and checked the portal page and
+`/api/health` through SSH forwarding on both boots. The first boot
+emitted `HEMLIN_STATE_WRITTEN` and the second `HEMLIN_STATE_VERIFIED`.
+
+This fixture predates the onboarding JSON fix. A repeat with the updated
+fixture in the Codex session stopped before guest boot with
+`Virtualization.framework unavailable`. QEMU checked the corrected
+`/api/onboarding` response. The native test covers portal reachability
+and persistence. Docker, k3s and the full setup flow need separate tests.
+
 On 2026-12-27, `bash scripts/ci.sh --strict native-vm native-qemu
 boot-image boot-image-daemon` passed all four stages. A separate
 three-boot experiment on a temporary copy of the daemon image used a

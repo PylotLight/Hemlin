@@ -1136,13 +1136,14 @@ optional locked Thorn profile and starts the selected services.
 
 The Buildroot configurations resolve. A disposable QEMU fixture passed
 two-boot persistence, reduced-role isolation, first-step onboarding JSON
-and seeded NAS restore. The new portal response test caught and fixed
-a missing closing brace.
+and seeded NAS restore. The new portal response test caught a missing
+closing brace, now fixed. HemVM also passed two native VZ boots on an
+earlier runtime fixture, including SSH and portal access on both boots.
 
 **Remaining work**
 
 1. Build fresh bundles on a reachable ARM64 builder, boot each separately
-   and qualify the native launcher and SSH tunnel on a VZ-capable Mac.
+   and check the updated onboarding response through the native SSH tunnel.
 2. Exercise a real ARM64 Thorn binary with a provisioned offline store.
 3. Complete privileged account, disk and share creation for the native
    portal. Qualify a physical SBC separately.
