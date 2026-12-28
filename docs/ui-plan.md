@@ -184,3 +184,49 @@ Contract and suite:
   onboarding) green against the same daemon build.
 - `bash scripts/guest.sh onboard` — the guest passes end-to-end over the
   redeployed daemon.
+## Addendum — blood-web, the native web framework (2026-12-28, astra)
+
+The owner asked whether Blood ships a native web framework: it does —
+[blood-web](https://github.com/anomalyco/blood-web), vendored at
+`vendor/blood-web/` from its `dev` branch. This supersedes Path 3
+(refined static portal) as the portal's direction: pages and islands in
+one language, build-time SSR, in-place hydration and automatic tiers.
+
+**Spike, fleet toolchain (Blood 0.0.25, Apple clang 21, lld 23).**
+`blood check` passes on the vendored `pkg/web` + `pkg/web_build` and on
+the examples; blood-web's own `web_tests.blood` still fails 0.0.25's
+second-class-closure rule (recorded, not blocking). Islands build with
+`brew install lld`'s wasm-ld: counter, todo and crud all link
+(`--opt z`). `web_build.Site` emits Tier 0/1/2 pages with hashed
+assets.
+
+**The portal pattern, proven at `/portal/`.** `web/blood/` (site,
+`portal.main`) plus `web/blood/live/` (island, `portal_live`) build one
+Tier-2 page: static chrome (rail, topbar, hero landscape, footer) at
+build time, and one zero-import WASM island that polls the nasd API
+every 3 s and hydrates the live surface in place. `scripts/build-portal.sh`
+rebuilds both; `web/portal/` carries the committed dist; nasd serves
+`/portal/*` from the served HTML's directory (`web_serve_asset`,
+`dc77c64`). Capture:
+[portal-ui-blood-web-20261228.png](assets/portal-ui-blood-web-20261228.png).
+
+**Findings that shape the migration.**
+
+- First hydration arrives through `bw_resume`, not `bw_mount`: an
+  island must boot its fetches in both or the page renders its skeleton
+  forever (the first proof-page bug).
+- The SSR skeleton and every hydrated view must share one node shape;
+  positional `data-b` ids re-key otherwise and the reconciler drops
+  subtrees. The overview therefore renders one stable skeleton with
+  placeholder values and updates text only.
+- `Msg` must stay `Copy`: fetch replies arrive as `HostEvent.FetchOk`
+  through `notify`, never as messages.
+- blood-web has no HTTP host — "you bring the server" — hence the nasd
+  asset route.
+
+**Migration path ([item 35](next-queue.md)).** The static single-file
+portal remains the default UI until the other five screens migrate:
+inventory, disks, shares, users and jobs become blood-web pages, their
+forms, confirmations and job verbs become islands (the todo/crud
+pattern), with the overview island as the template. Tiers stay honest:
+chrome is Tier 0/1, live data Tier 2.

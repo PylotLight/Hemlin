@@ -1229,3 +1229,24 @@ ARM64 verification moves onto VZ boots.
 
 The ask form timed out (server healthy); proceeding with the
 recommendation — "decom fully" is a one-word override.
+
+## 35. Portal on blood-web — finish the migration
+
+**Open, 2026-12-28.** blood-web (vendored at `vendor/blood-web/`) is
+the portal's framework per the owner; the pattern is proven at
+`/portal/` (`9c9a92a`, `dc77c64`, addendum in [ui-plan.md](ui-plan.md)).
+Finish it:
+
+- Migrate inventory, disks, shares, users and jobs to blood-web pages;
+  forms, confirmations and the job verbs become islands (todo/crud
+  pattern), keeping the overview island (`web/blood/live/`) as the
+  template for stable-skeleton hydration.
+- Move the default UI onto the built site (nasd serves it at `/`) and
+  retire `web/index.html` once every screen is covered; keep the
+  contract and behaviour tests green across the switch.
+- Fold the portal build into CI (a `scripts/build-portal.sh` stage) and
+  the image install (`os/external.mk`, `vm/install.sh`) so the ISO and
+  the native instance ship the built portal.
+- Upstream follow-ups, recorded not blocking: blood-web's own tests
+  fail Blood 0.0.25's closure rule; there is no HTTP host (nasd
+  serves); `web.serve`, streaming and Router remain partial.

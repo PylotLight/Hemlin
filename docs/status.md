@@ -12,6 +12,16 @@ with SSH and portal access on an earlier fixture. Clean builds, native
 verification of the updated portal, offline Thorn and privileged first-user
 provisioning remain open. See [item 32](next-queue.md).
 
+**2026-12-28 blood-web.** The owner pointed at Blood's native web
+framework: blood-web is vendored (`vendor/blood-web/`), checks and
+builds under the fleet's Blood 0.0.25 + lld, and the portal's migration
+pattern is proven at `/portal/` — build-time SSR chrome plus one
+zero-import WASM island polling nasd (`9c9a92a`), with a nasd asset
+route for `/portal/*` (`dc77c64`). The static portal stays the default
+UI until the remaining screens migrate ([item 35](next-queue.md)); the
+proof page carries the same clean-glass language as the overview pass.
+Capture: [blood-web proof page](assets/portal-ui-blood-web-20261228.png).
+
 **Repo restructure (2026-12-28):** the three-repo layout collapsed to
 two. The umbrella (`PylotLight/hemlin`, docs + cross-repo CI + stale
 pre-split `cli/`/`scripts/`/`vm/` duplicates; its `formula/hemvm.rb`
