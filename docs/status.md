@@ -650,8 +650,18 @@ Together with an APFS purgeable reclaim, the Data volume went from
 147Gi free (84%) — via the 63Gi (93%) re-surge — to **365Gi free
 (60%)**. The six-check is unaffected (legacy = the `hemlin` guest,
 native = the native instance); `hemvm 0.3.4` intact; the `default`
-docker context remains as docker's implicit built-in (socket gone,
-harmless — `hemlin` is current).
+docker context **stays — owner: do not delete** (docker's implicit
+built-in; `hemlin` remains current, and colima's socket returns with
+the recreate).
+
+**Then the owner: "do not delete this" (~18:1x) — `default` RECREATED.**
+Colima came back fresh (`colima start --cpu 8 --memory 14 --disk 50
+--kubernetes`, then stopped — left OFF per the standing pattern). The
+*data* did not come back: the `-d` deletion removed the 54G datadisk
+(30 images / 13 containers / 5 volumes) and the 50G backup was already
+gone, so the cluster is an empty faithful shell, not the old state.
+The backup stays deleted. Disk stays ~365Gi free (a fresh sparse
+datadisk allocates little until used).
 
 Three separate things had to happen, and only the first was a bug.
 
