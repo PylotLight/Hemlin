@@ -14,6 +14,11 @@ done
 umask 077
 export XDG_RUNTIME_DIR=/run/hemlin-gui
 mkdir -p "$XDG_RUNTIME_DIR"
+if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
+    echo 'A GUI session already owns wayland-0' >&2
+    exit 1
+fi
+rm -f "$XDG_RUNTIME_DIR/terminal.tty"
 export HOME="$XDG_RUNTIME_DIR" XDG_PICTURES_DIR="$XDG_RUNTIME_DIR"
 export LIBSEAT_BACKEND=builtin SHELL=/usr/libexec/hemlin-gui-shell
 export HEMLIN_GUI_BACKEND="$backend"
