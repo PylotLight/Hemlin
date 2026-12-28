@@ -151,6 +151,12 @@ parity vs colima (verify nothing regressed under 0.3.5).
   delegate_task → astra, taskId `551f4d46`; engine delivery → v2
   release → reference migration). The orchestrator write surface is
   back — BOARD/tick maintenance and child resumes unblocked.
+  **Prep (06:5x take-over):** the pinned engine input is acquired and
+  digest-verified — `docker-29.10.1.tgz` (aarch64, 70,732,729 B,
+  sha256 `a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e`,
+  dockerd/containerd/runc/ctr/shim/proxy/init inside), version-matched
+  to the image's engine. A4's engine fixture pins this digest, exactly
+  as the k3s fixture pins its upstream releases.
 - **At 08:03 (if capped again):** resume A2 (the failed M1.6
   redistribution check + remaining A39 gates), A3 (dashboard +
   remaining A3 items), A1 (close out) — subagent ids above.
