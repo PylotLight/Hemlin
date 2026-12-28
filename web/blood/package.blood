@@ -1,0 +1,18 @@
+/// The hemlin portal, built on blood-web: a build-time SSR overview page
+/// whose live regions (host facts, storage, services, counts) are one
+/// zero-import WASM island polling the nasd API. The static single-file
+/// portal (web/index.html) remains the default UI; this page is the
+/// migration pattern proof at /portal/.
+Package {
+    name: "portal_site"
+    src: "."
+    entry: "portal.main"
+    deps: [
+        Dep { name: "web", caps: [] }
+        Dep { name: "web_build", caps: [.Fs, .Stdio] }
+        Dep { name: "portal_live", caps: [] }
+    ]
+    // .Env is needed for std.os.args() (optional output directory argument).
+    caps: [.Fs, .Stdio, .Env]
+    test_caps: []
+}

@@ -1,0 +1,590 @@
+/// Live data for the hemlin portal overview, as one blood-web island.
+/// Fetch ids are fixed: 1 /api/system, 2 /api/disks, 3 /api/users,
+/// 4 /api/shares; `got` is the bitmask of replies landed this round.
+/// Polling re-arms 3 s after a complete round, matching the static
+/// portal's `setInterval(tick, 3000)`.
+namespace portal_live
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Retry
+}
+
+/// One managed data volume row.
+pub struct Row {
+    pub name: str
+    pub sub: str
+    pub size: str
+    pub mounted: bool
+}
+
+pub struct State {
+    /// 0 = loading, 1 = ready, 2 = first-load error.
+    pub phase: u8
+    pub note: str
+    pub host: str
+    pub kernel: str
+    pub role: str
+    pub mem_avail: i64
+    pub mem_total: i64
+    pub uptime_s: i64
+    pub load: Vec<f64>
+    pub hname: str
+    pub hver: str
+    pub docker: str
+    pub k3s: str
+    pub setup: bool
+    pub rows: Vec<Row>
+    pub users_n: i64
+    pub disks_n: i64
+    pub shares_n: i64
+    pub got: u32
+}
+
+/// SSR/hydration seed: the island boots from its own blank state; the
+/// `spec.state` string is unused for now.
+pub fn from_state_json(raw: str) -> State {
+    let _ = raw
+    State.blank()
+}
+
+pub fn State.blank() -> State {
+    State {
+        phase: 0u8, note: "", host: "", kernel: "", role: "",
+        mem_avail: 0i64, mem_total: 0i64, uptime_s: 0i64, load: [],
+        hname: "", hver: "", docker: "", k3s: "", setup: false,
+        rows: [], users_n: 0i64, disks_n: 0i64, shares_n: 0i64, got: 0u32,
+    }
+}
+
+// ── formatting helpers (port of the static portal's helpers) ────────────────
+
+const UNITS: [str; 5] = ["B", "KB", "MB", "GB", "TB"]
+
+/// 1024-based size with one decimal above bytes: "256 MB", "3.0 GB".
+priv fn human(n: i64) -> str {
+    if n < 1024i64 { return "${n} B" }
+    let unit = 1024i64
+    let idx = 0u64
+    while idx < 3u64 && n >= unit * 1024i64 { unit *= 1024i64; idx += 1u64 }
+    let whole = n / unit
+    let frac = (n % unit) * 10i64 / unit
+    // Same rule as the static portal's helper: whole numbers above 100
+    // stay bare, smaller values carry one decimal.
+    if whole >= 100i64 { return "${whole} ${UNITS[idx + 1u64]}" }
+    "${whole}.${frac} ${UNITS[idx + 1u64]}"
+}
+
+/// Two-decimal fixed notation for load averages: 0.24 not 0.240000.
+pub fn fmt2(x: f64) -> str {
+    let t = (x * 100.0).to_i64()
+    let whole = t / 100i64
+    let frac = t % 100i64
+    if frac < 10i64 { return "${whole}.0${frac}" }
+    return "${whole}.${frac}"
+}
+
+pub fn uptime_h(s: i64) -> str {
+    let whole = s / 3600i64
+    let frac = (s % 3600i64) * 10i64 / 3600i64
+    return "${whole}.${frac} h"
+}
+
+// ── JSON extraction (std.json.Cursor over the daemon's own payloads) ─────────
+
+/// Count the objects in an array field.
+priv fn jcount(mut arr: std.json.Cursor) -> u64 fails { std.json.Bad } {
+    let n = 0u64
+    loop {
+        match arr.next_elem()? {
+            .Some(_) => n += 1u64,
+            .None => break,
+        }
+    }
+    n
+}
+
+/// Apply one reply to the state: 1 /api/system, 2 /api/disks, 3 /api/users,
+/// 4 /api/shares.
+priv fn apply(move s: State, root: std.json.Cursor, id: u32) -> State fails { std.json.Bad } {
+    match id {
+        1u32 => {
+            s.host = root.str_or("host", "")?
+            s.kernel = root.str_or("kernel", "")?
+            s.role = root.str_or("role", "")?
+            s.mem_total = root.i64_or("mem_total", 0i64)?
+            s.mem_avail = root.i64_or("mem_avail", 0i64)?
+            s.uptime_s = root.i64_or("uptime_s", 0i64)?
+            match root.opt_field("load")? {
+                .Some(l) => {
+                    let ls: Vec<f64> = []
+                    for i in 0u64..3u64 {
+                        ls.push(try { l.index(i)?.as_f64()? } catch { _ => 0.0 })
+                    }
+                    s.load = ls
+                }
+                .None => s.load = [],
+            }
+            match root.opt_field("services")? {
+                .Some(sv) => {
+                    s.docker = sv.str_or("docker", "")?
+                    s.k3s = sv.str_or("k3s", "")?
+                }
+                .None => (),
+            }
+            s.setup = root.bool_or("local_setup", false)?
+        }
+        2u32 => {
+            let rows: Vec<Row> = []
+            match root.opt_field("disks")? {
+                .Some(arr) => {
+                    let c = arr
+                    loop {
+                        match c.next_elem()? {
+                            .Some(d) => rows.push(Row {
+                                name: d.str_or("name", "")?,
+                                sub: "${d.str_or("fs", "fs")?} · ${d.str_or("loop", "—")?}",
+                                size: human(d.i64_or("size", 0i64)?),
+                                mounted: d.bool_or("mounted", false)?,
+                            }),
+                            .None => break,
+                        }
+                    }
+                }
+                .None => (),
+            }
+            s.disks_n = rows.len().to_i64()
+            s.rows = rows
+        }
+        3u32 => {
+            match root.opt_field("users")? {
+                .Some(u) => {
+                    let uc = u
+                    s.users_n = jcount(mut uc)?.to_i64()
+                }
+                .None => (),
+            }
+        }
+        4u32 => {
+            match root.opt_field("shares")? {
+                .Some(sh) => {
+                    let sc = sh
+                    s.shares_n = jcount(mut sc)?.to_i64()
+                }
+                .None => (),
+            }
+        }
+        5u32 => {
+            s.hname = root.str_or("name", "")?
+            s.hver = root.str_or("version", "")?
+        }
+        _ => (),
+    }
+    s
+}
+
+// ── messages ────────────────────────────────────────────────────────────────
+
+pub fn on(
+    mut s: State,
+    move msg: Msg,
+    ev: web.Event,
+    mut cmds: web.Cmds<Msg>,
+) -> bool {
+    let _ = ev
+    match msg {
+        .Retry => {
+            s.phase = 0u8
+            s.got = 0u32
+            start_load(mut s, mut cmds)
+        }
+    }
+    true
+}
+
+/// Host events: fetch replies land here (Msg only carries UI events), the
+/// poll timer re-arms the four fetches, and a complete round re-arms the
+/// 3 s timer.
+pub fn notify(mut s: State, ev: web.HostEvent, mut cmds: web.Cmds<Msg>) -> bool {
+    match ev {
+        .FetchOk(id, reply) => {
+            let root = std.json.Cursor.new(std.bytes.of_str(reply.body))
+            s = try { apply(move s.clone(), root, id)? } catch { _ => s }
+            s.got |= 1u32 << (id - 1u32)
+            if s.got == 31u32 {
+                s.phase = 1u8
+                s.note = ""
+                cmds.timeout(9u32, 3000u32)
+            }
+            true
+        }
+        .FetchErr(_, why) => {
+            if s.phase == 0u8 {
+                s.phase = 2u8
+                s.note = why.clone()
+            }
+            true
+        }
+        .Timeout(9u32) => {
+            s.got = 0u32
+            start_load(mut s, mut cmds)
+            true
+        }
+        _ => false,
+    }
+}
+
+priv fn start_load(mut s: State, mut cmds: web.Cmds<Msg>) {
+    cmds.fetch_get(1u32, "/api/system")
+    cmds.fetch_get(2u32, "/api/disks")
+    cmds.fetch_get(3u32, "/api/users")
+    cmds.fetch_get(4u32, "/api/shares")
+    cmds.fetch_get(5u32, "/api/health")
+}
+
+/// The hero landscape: four layered sine ridges, generated at build time so
+/// the SSR HTML carries the same static SVG the browser sees (0 B JS).
+priv fn draw_landscape(mut v: web.View<Msg>) {
+    let layers: [[f64; 6]; 4] = [
+        [0.58, 22.0, 0.7, 2.1, 1.6, 3.4],
+        [0.68, 27.0, 2.3, 4.1, 2.2, 4.6],
+        [0.79, 31.0, 4.2, 1.3, 2.8, 5.2],
+        [0.92, 34.0, 5.6, 3.3, 3.4, 6.1],
+    ]
+    let colors: [str; 4] = ["#2c5271", "#24445f", "#1c374d", "#152a3c"]
+    let opacities: [str; 4] = ["0.40", "0.55", "0.75", "0.95"]
+    v.svg("0 0 1000 240") { v =>
+        v.id("landscape")
+        v.attr("preserveAspectRatio", "xMaxYMid slice")
+        for i in 0..4u64 {
+            let l = layers[i]
+            v.svg_path_with(ridge(l[0], l[1], l[2], l[3], l[4], l[5])) { v =>
+                v.attr("fill", colors[i])
+                v.attr("opacity", opacities[i])
+            }
+        }
+    }
+}
+
+/// The hero landscape: four layered sine ridges, generated at build time so
+/// the SSR HTML carries the same static SVG the browser sees (0 B JS).
+priv fn ridge(base: f64, amp: f64, p1: f64, p2: f64, f1: f64, f2: f64) -> str {
+    let w = 1000.0
+    let h = 240.0
+    let out: str = "M0 240"
+    let x = 0.0
+    while x <= w {
+        let t = x / w
+        let y = base * h -
+            amp * (0.62 * std.f64.sin(p1 + t * f1 * 6.283185307179586) +
+                   0.38 * std.f64.sin(p2 + t * f2 * 6.283185307179586))
+        out.push(" L${coord(x)} ${coord(y)}")
+        x += 10.0
+    }
+    out.push(" L${coord(w)} ${coord(h)} Z")
+    out
+}
+
+/// One decimal place, from integer arithmetic (f64 interpolates badly).
+priv fn coord(x: f64) -> str {
+    let t = (x * 10.0).to_i64()
+    "${t / 10}.${t % 10}"
+}
+
+// ── draw: the overview's live surface, in the portal's own classes ──────────
+
+fn svc_chip(state: str) -> str {
+    match state {
+        "" => "unreported",
+        "running" => "running",
+        "stopped" => "stopped",
+        "disabled" => "not on this target",
+        _ => state.clone(),
+    }
+}
+fn svc_tone(state: str) -> str {
+    match state {
+        "" => "mute",
+        "running" => "ok",
+        "stopped" => "mute",
+        "disabled" => "mute",
+        _ => "warn",
+    }
+}
+fn svc_row(mut v: web.View<Msg>, name: str, desc: str, state: str) {
+    v.div { v =>
+        v.class("service")
+        v.span { v =>
+            v.custom("b", { v => v.text(name) })
+            v.small { v => v.text(desc) }
+        }
+        v.span { v => v.class("spacer") }
+        v.span { v => v.class("chip ${svc_tone(state)}"); v.text(svc_chip(state)) }
+    }
+}
+
+/// One stable skeleton for every phase: the SSR HTML and every hydrated
+/// update share the same node ids, so updates only rewrite text and
+/// attributes — the positional reconciler never has to re-key the tree.
+/// The only structural variation is the disk rows and the error banner.
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    if s.phase == 2u8 {
+        v.div { v =>
+            v.class("banner warn")
+            v.span { v => v.class("bicon"); v.text("!") }
+            v.div { v =>
+                v.div { v => v.class("btitle"); v.text("Host unreachable") }
+                v.div { v => v.class("bsub"); v.text(s.note) }
+            }
+            v.button { v =>
+                v.class("pill")
+                v.on_click(.Retry)
+                v.text("Retry")
+            }
+        }
+        return
+    }
+    let ready = s.phase == 1u8
+    let role = if s.role != "" && s.role != "unknown" { "${s.role} instance" } else { "host" }
+    let host_name = if s.host != "" { s.host.clone() } else { "Hemlin" }
+    let health = if s.hname != "" { "${s.hname} ${s.hver} · ok" } else if ready { "· ok" } else { "checking" }
+    let dash = if ready { "—" } else { "…" }
+    let used = if s.mem_total > 0i64 {
+        ((s.mem_total - s.mem_avail) * 100i64 / s.mem_total).to_u32()
+    } else { 0u32 }
+    let mem = if s.mem_total > 0i64 { "${human(s.mem_avail)} avail" } else { dash }
+    let up = if s.uptime_s > 0i64 { uptime_h(s.uptime_s) } else { dash }
+    let load_str = if s.load.len() == 3u64 {
+        "${fmt2(s.load[0u64])} ${fmt2(s.load[1u64])} ${fmt2(s.load[2u64])}"
+    } else { dash }
+    v.div { v =>
+        v.class("hero")
+        draw_landscape(mut v)
+        v.div { v => v.class("host-label"); v.text(role) }
+        v.div { v =>
+            v.class("host")
+            v.strong { v => v.text(host_name) }
+            v.span { v => v.class(if s.hname != "" { "ok" } else { "off" }); v.text(health) }
+        }
+        v.dl { v =>
+            v.class("stats")
+            v.div { v =>
+                v.dt { v => v.text("kernel") }
+                v.dd { v => v.text(if s.kernel != "" { s.kernel.clone() } else { dash }) }
+            }
+            v.div { v =>
+                v.dt { v => v.text("memory") }
+                v.dd { v =>
+                    v.text(mem)
+                    v.span { v =>
+                        v.class("meter")
+                        v.custom("i", { v => v.style_attr("width: ${used}%") })
+                    }
+                }
+            }
+            v.div { v =>
+                v.dt { v => v.text("uptime") }
+                v.dd { v => v.text(up) }
+            }
+            v.div { v =>
+                v.dt { v => v.text("load") }
+                v.dd { v => v.text(load_str) }
+            }
+        }
+    }
+    v.div { v =>
+        v.class("dashboard")
+        v.div { v =>
+            v.class("card")
+            v.div { v =>
+                v.class("cardhead")
+                v.h3 { v => v.text("Storage") }
+            }
+            if s.rows.len() == 0u64 {
+                v.div { v =>
+                    v.class("empty")
+                    v.text(if ready { "no data volumes yet" } else { "Loading devices…" })
+                }
+            }
+            for i in 0..s.rows.len() {
+                let r = s.rows[i]
+                v.div { v =>
+                    v.class("drive")
+                    v.span { v =>
+                        v.custom("b", { v => v.text(r.name) })
+                        v.small { v => v.text(r.sub) }
+                    }
+                    v.span { v => v.class("spacer") }
+                    v.span { v => v.class("trail"); v.text(r.size) }
+                    v.span { v =>
+                        v.class(if r.mounted { "chip ok" } else { "chip warn" })
+                        v.text(if r.mounted { "mounted" } else { "offline" })
+                    }
+                }
+            }
+        }
+        v.div { v =>
+            v.class("card")
+            v.div { v => v.class("cardhead"); v.h3 { v => v.text("Services") } }
+            svc_row(mut v, "docker", "container runtime", s.docker)
+            svc_row(mut v, "k3s", "kubernetes", s.k3s)
+            v.div { v =>
+                v.class("service")
+                v.span { v =>
+                    v.custom("b", { v => v.text("First setup") })
+                    v.small { v =>
+                        v.text(if s.role != "" && s.role != "unknown" { s.role.clone() } else { "this target" })
+                    }
+                }
+                v.span { v => v.class("spacer") }
+                v.span { v =>
+                    v.class(if s.setup { "chip ok" } else { "chip warn" })
+                    v.text(if s.setup { "configured" } else { "pending" })
+                }
+            }
+        }
+    }
+    v.div { v =>
+        v.class("summary")
+        v.a("/#/users") { v =>
+            v.svg("0 0 24 24") { v =>
+                v.attr("width", "19"); v.attr("height", "19")
+                v.attr("fill", "none"); v.attr("stroke", "currentColor")
+                v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
+                v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "8.4"); v.attr("r", "3.6") }
+                v.svg_path("M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5")
+            }
+            v.div { v =>
+                v.small { v => v.text("Managed users") }
+                v.custom("b", { v => v.text(if ready { "${s.users_n}" } else { dash }) })
+            }
+        }
+        v.a("/#/disks") { v =>
+            v.svg("0 0 24 24") { v =>
+                v.attr("width", "19"); v.attr("height", "19")
+                v.attr("fill", "none"); v.attr("stroke", "currentColor")
+                v.attr("stroke-width", "1.7")
+                v.svg_ellipse { v => v.attr("cx", "12"); v.attr("cy", "6"); v.attr("rx", "7.5"); v.attr("ry", "2.8") }
+                v.svg_path("M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6")
+            }
+            v.div { v =>
+                v.small { v => v.text("Data volumes") }
+                v.custom("b", { v => v.text(if ready { "${s.disks_n}" } else { dash }) })
+            }
+        }
+        v.a("/#/shares") { v =>
+            v.svg("0 0 24 24") { v =>
+                v.attr("width", "19"); v.attr("height", "19")
+                v.attr("fill", "none"); v.attr("stroke", "currentColor")
+                v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
+                v.svg_circle { v => v.attr("cx", "6"); v.attr("cy", "12"); v.attr("r", "2.4") }
+                v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "5.5"); v.attr("r", "2.4") }
+                v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "18.5"); v.attr("r", "2.4") }
+                v.svg_path("M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3")
+            }
+            v.div { v =>
+                v.small { v => v.text("Shares") }
+                v.custom("b", { v => v.text(if ready { "${s.shares_n}" } else { dash }) })
+            }
+        }
+    }
+}
+
+// ── wasm exports ────────────────────────────────────────────────────────────
+
+@export("bw_open")
+pub fn bw_open(init_bytes: [u8]) -> u64 {
+    let _ = init_bytes
+    std.hot.box_new(web.IslandHost.new<State, Msg>(State.blank()))
+}
+
+@export("bw_close")
+pub fn bw_close(handle: u64) -> u32 {
+    if std.hot.try_box_drop<web.IslandHost<State, Msg>>(handle) { 1u32 } else { 0u32 }
+}
+
+@export("bw_mount")
+pub fn bw_mount(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
+    h.cmds.clear()
+    start_load(mut h.state, mut h.cmds)
+    let v = web.View.new<Msg>()
+    draw(h.state, mut v)
+    let n = h.mount(move v, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_resume")
+pub fn bw_resume(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
+    h.cmds.clear()
+    // First hydration arrives through resume (the SSR skeleton is adopted),
+    // so boot the fetches here too — exactly once, before any round lands.
+    if h.state.got == 0u32 && h.state.phase == 0u8 {
+        start_load(mut h.state, mut h.cmds)
+    }
+    let v = web.View.new<Msg>()
+    draw(h.state, mut v)
+    let n = h.resume(move v, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_event")
+pub fn bw_event(handle: u64, slot: u32, payload: [u8], mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
+    let val = std.text.from_utf8_lossy(payload)
+    let n = h.dispatch(slot, val, on, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_notify")
+pub fn bw_notify(handle: u64, kind: u32, req_id: u32, payload: [u8], mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
+    let val = std.text.from_utf8_lossy(payload)
+    h.cmds.clear()
+    let dirty = notify(mut h.state, web.HostEvent.decode(kind, req_id, val), mut h.cmds)
+    let n = h.settle(dirty, on, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_flush")
+pub fn bw_flush(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0u32 }
+    let n = h.flush(mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+/// Single module, many islands: `bw_open_entry` picks the island by name.
+@export("bw_open_entry")
+pub fn bw_open_entry(entry: [u8], init_bytes: [u8]) -> u64 {
+    let _ = entry
+    bw_open(init_bytes)
+}
+
+/// Marker the tests and the JS host probe for a valid BWOP module.
+@export("bw_version")
+pub fn bw_version() -> u32 {
+    0x4257_4f50u32
+}
+
+@export("bw_root")
+/// Self-test entry: boots, mounts, resumes, dispatches and notifies the
+/// island headlessly and returns the BWOP magic.
+pub fn root(flag: u32) -> u32 {
+    let _ = flag
+    let empty: [u8] = []
+    let scratch: [u8; 512] = [0u8; 512]
+    let h = bw_open(empty)
+    let _ = bw_mount(h, mut scratch)
+    let _ = bw_resume(h, mut scratch)
+    let _ = bw_event(h, 0u32, empty, mut scratch)
+    let _ = bw_notify(h, 0u32, 0u32, empty, mut scratch)
+    let _ = bw_flush(h, mut scratch)
+    let _ = bw_close(h)
+    0x4257_4f50u32
+}

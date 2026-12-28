@@ -1,0 +1,92 @@
+/// Builds the blood-web portal proof page into `web/portal/` (or the first
+/// CLI argument). The page is Tier 2: static chrome (rail, topbar, footer)
+/// renders at build time, and the overview's live surface — hero facts,
+/// storage, services and counts — is one zero-import WASM island that
+/// polls the nasd API every 3 s, hydrating in place over the SSR skeleton.
+/// The static single-file portal (web/index.html) remains the default UI;
+/// this page proves the migration pattern at /portal/.
+namespace portal
+
+priv fn draw_rail(mut v: web.View<web.NoMsg>) {
+    v.nav { v =>
+        v.class("rail")
+        v.aria_label("Sections")
+        v.div { v =>
+            v.class("brand")
+            v.svg("0 0 32 34") { v =>
+                v.attr("width", "32"); v.attr("height", "34")
+                v.svg_path_with("M1 24l15-8 15 8-15 8z") { v => v.attr("fill", "#4c96ba") }
+                v.svg_path_with("M1 17l15-8 15 8-15 8z") { v => v.attr("fill", "#55bebd") }
+                v.svg_path_with("M1 10l15-8 15 8-15 8z") { v => v.attr("fill", "#86f4d5") }
+                v.svg_path_with("M10 10l6-3.3 6 3.3-6 3.3z") { v => v.attr("fill", "#102738") }
+            }
+            v.h1 { v => v.text("Hemlin") }
+        }
+        v.span { v => v.class("group"); v.text("Workspace") }
+        v.a("/portal/") { v => v.class("on"); v.text("Overview") }
+        v.a("/#/inventory") { v => v.text("Inventory") }
+        v.a("/#/disks") { v => v.text("Disks") }
+        v.a("/#/shares") { v => v.text("Shares") }
+        v.span { v => v.class("group"); v.text("Management") }
+        v.a("/#/users") { v => v.text("Users") }
+        v.a("/#/jobs") { v => v.text("Jobs") }
+        v.div { v =>
+            v.class("foot")
+            v.strong { v => v.text("Hemlin OS") }
+            v.span { v => v.text("blood-web proof — the static portal is the default UI") }
+        }
+    }
+}
+
+priv fn run_build() -> bool
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Env }
+fails { std.sys.IoError } {
+    let args = std.os.args()
+    let out = if args.len() > 0u64 { args[0].clone() } else { "web/portal" }
+    let site = web_build.Site.for_subpath(out, "/portal")
+    site.runtime_file = "vendor/blood-web/blood-dom.min.js"
+    let css_url = site.add_asset("portal.css", "web/blood/portal.css")?
+    let live_url = site.add_asset("live.wasm", "target/live.wasm")?
+    let h = web.Head.new("Hemlin — Blood NAS")
+    h.description = "The portal overview on blood-web: build-time SSR chrome plus one zero-import WASM island polling nasd."
+    h.stylesheet(css_url)
+    let v = web.View.new<web.NoMsg>()
+    draw_rail(mut v)
+    v.main_el { v =>
+        v.class("stage")
+        v.header { v =>
+            v.class("topbar")
+            v.h2 { v => v.text("Overview") }
+            v.span { v => v.class("proof"); v.text("blood-web proof page") }
+        }
+        v.div { v =>
+            v.island_of<web.NoMsg, portal_live.State, portal_live.Msg>(
+                web.IslandSpec {
+                    name: "live",
+                    src: live_url.clone(),
+                    trigger: .Visible,
+                    state: "",
+                },
+                portal_live.from_state_json,
+                portal_live.draw,
+            )
+        }
+        v.footer { v => v.text("The island polls the nasd API every 3 seconds once it loads.") }
+    }
+    site.add_page("/", web.Document.from_view(move h, v))
+    let rep = site.build()?
+    std.sys.Stdio.write_out(rep.format_table())?
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let ok = try { run_build()? } catch {
+            e => {
+                std.sys.Stdio.eprintln("portal build failed: $e")
+                false
+            }
+        }
+        if ok { 0u8 } else { 1u8 }
+    }
+}

@@ -1,0 +1,15 @@
+/// The portal's live island: one zero-import wasm32 module that polls the
+/// nasd API and renders the overview's data surface — hero facts, the
+/// storage and services cards and the count cards. The same `draw` and
+/// `on` serve SSR, hydration and polling; fetch replies arrive as
+/// `web.HostEvent.FetchOk` / `FetchErr`, polling re-arms through
+/// `Cmds.timeout`.
+Package {
+    name: "portal_live"
+    src: "."
+    entry: "portal_live.root"
+    deps: [Dep { name: "web", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_*"] }
+}

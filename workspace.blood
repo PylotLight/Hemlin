@@ -3,6 +3,12 @@
 /// Extracted as workspace.blood in the child checkout. The toolchain pin
 /// is root-only for members (docs/blood-0.0.25-upgrade.md).
 Workspace {
-    members: ["boot"]
+    members: [
+        "boot",
+        "vendor/blood-web/web",
+        "vendor/blood-web/web_build",
+        "web/blood",
+        "web/blood/live",
+    ]
     toolchain: "0.0.25"
 }
