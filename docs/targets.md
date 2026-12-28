@@ -1,5 +1,8 @@
 # Build targets and first setup
 
+Plain-language model of this build — what Buildroot is, why we compile from
+source, and how the fleet fits: [build-model.md](build-model.md).
+
 For the portal on Apple silicon, build **nas-full** in Hemlin and open
 the complete bundle with [HemVM](https://github.com/PylotLight/hemvm).
 The browser connects through SSH. The guest needs no desktop.
