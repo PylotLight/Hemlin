@@ -642,6 +642,17 @@ until everything is fully tested/migrated to hemvm — ideally including the
 DB workloads' PVCs from the other cluster — and is **left off** unless
 actively needed (the datadisk persists across stop).
 
+**Resolution (owner, 2026-12-28 ~18:0x): `default` deleted — the
+cluster is safe.** `colima delete default -f -d` removed the instance
+and runtime data (`~/.colima` → 11M), and the 50G `nas-cluster-backup`
+(complementary v1 k3s storage PVCs + v2 system tree) went with it.
+Together with an APFS purgeable reclaim, the Data volume went from
+147Gi free (84%) — via the 63Gi (93%) re-surge — to **365Gi free
+(60%)**. The six-check is unaffected (legacy = the `hemlin` guest,
+native = the native instance); `hemvm 0.3.4` intact; the `default`
+docker context remains as docker's implicit built-in (socket gone,
+harmless — `hemlin` is current).
+
 Three separate things had to happen, and only the first was a bug.
 
 - **Native `workloads` failed before dockerd.** The instance had been
@@ -1120,6 +1131,7 @@ and kept: `nas-cluster-backup` 50G is two *complementary* backups
 (v1 = k3s storage PVCs incl. redis-data, v2 = the system tree) — the
 colima-migration safety net, not a duplicate; `.capy` 5.8G is the
 owner's active workspace; HF models active; colima datadisk is an 80G
-sparse file (56G allocated, unchanged). The only big lever left is the
-50G backup — a migration decision (droppable once the colima default +
-DB PVCs are fully migrated to hemvm), not cleanup.
+sparse file (56G allocated, unchanged). The only big lever left was the
+50G backup — a migration decision, and the owner resolved it ~18:0x
+("the cluster is safe"): backup **and** colima `default` deleted →
+**365Gi free (60%)**. See the Colima consolidation resolution above.
