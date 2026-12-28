@@ -1155,3 +1155,75 @@ verdicts per stage, and what stays (cache) and why.
 > One survivor is recorded rather than fixed, because fixing it means a
 > rebuild: an **empty** `/usr/share/ferritin/web` directory in the base
 > rootfs that nothing reads.
+
+## 32. Per-target customization — SBC-minimal / cloud-base / NAS-full, and the boot-time reconcile
+
+User question 2026-12-28 (the OMV-vs-Debian question): how is the OS
+customised per target — minimal for embedded/SBC, full disk/user
+stuff/portal for NAS, versus a minimal cloud base image — and is there
+a way to separate out what gets installed at boot time?
+
+**Existing levers (recorded, not yet a matrix):**
+
+- **Build time:** `scripts/build-os.sh` carries `variant=base|daemon`
+  with separate output trees (`bin/os`, `bin/os-daemon`) and a
+  per-variant `MANIFEST` (`profile=`, `payload=kernel+rootfs` vs
+  `payload=kernel+rootfs+nasd+portal`, kernel pin, digests). Kernel
+  config fragments per target: `os/x86_64/linux.config` vs
+  `linux-live.config`, `os/board/virt/linux.fragment`,
+  `os/configs/runtime.fragment`. One defconfig
+  (`os/configs/hemlin_virt_defconfig`), one board dir
+  (`os/board/virt/`).
+- **Boot time:** cmdline-token-gated init fragments — `S96host` starts
+  dockerd/k3s/nasd only when `hemlin_host` is on the cmdline,
+  `S98qualify` gates on `hemlin_qualify`. One image, different roles
+  at boot, no reinstall.
+- **Persistent store:** the Thorn store lives on the data volume via
+  `THORN_HOME`, separate from the base image, so a profile survives
+  image swaps and A/B rollbacks; `thorn.lock`/`sync`/`rollback`
+  profiles are the per-target package sets; signed whole-image A/B
+  updates on top ([package-management.md](package-management.md)).
+
+**Gaps:** no per-target defconfig/board matrix (one defconfig, two
+variants), and no boot-time provisioning/onboarding step — nothing
+reads role/MANIFEST and reconciles desired state at first boot.
+
+**Work:**
+
+1. **Build-time target matrix:** per-target defconfigs + board
+   fragments — sbc-minimal, cloud-base, nas-full (today's daemon
+   variant). The MANIFEST records target + payload.
+2. **Boot-time role/onboarding:** grow the cmdline-gate pattern into
+   an explicit reconcile step — role detection (MANIFEST/cmdline),
+   data-volume mounting, role services, Thorn profile sync from the
+   persistent store.
+3. **Immutable images stay immutable:** "installing target content"
+   is role-gated services + Thorn profile sync, never apt-on-rootfs —
+   the OMV shape without OMV's update fragility.
+
+## 33. All sh scripts → native Blood tooling
+
+User 2026-12-28: "ideally we replace all scripts with native blood
+tooling", then "look at replacing all sh scripts with native blood
+CLI tooling where possible too." Two fronts:
+
+- **hemvm CLI (in flight):** the ember child ports the `manage()`-shelled
+  scripts — `scripts/k3s.sh` (connect/status/up/disconnect),
+  `scripts/guest.sh` (check/ready/onboard/smoke/deploy),
+  `scripts/docker.sh` (connect/smoke/benchmark), `cli/doctor.sh`,
+  `scripts/build-in-guest.sh` — into Blood so no verb depends on
+  CWD-relative bash (`cluster-status`/`cluster-connect`/`check`/
+  `doctor` were broken outside a checkout; `agent-info` has its own
+  gRPC-prefix bug). Then rebuild, re-sweep from a neutral CWD,
+  release, tap + mirror bump, brew-verify.
+- **hemlin repo (remaining scope):** `scripts/` — `build-os.sh`,
+  `build-runtime.sh`, `build-boot.sh`, `run.sh`, `lib-guest.sh`,
+  `lib-env.sh`, `guestagent.sh`, `ci.sh`, `x86_64.sh`, `minimal.sh`
+  and friends. Port to Blood where it makes sense; bash may remain as
+  thin source-checkout entry points delegating to the CLI/Blood
+  tooling. Rule of thumb: the CLI (and item 32's boot-time reconcile)
+  must never require a CWD-relative script.
+
+Order: the hemvm side lands first (in flight); the hemlin side after,
+or interleaved as capacity allows. Item 32's reconcile is born in
+Blood, not new bash.
