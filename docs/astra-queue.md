@@ -207,6 +207,22 @@ the running fleet's engine is 29.10.2 while the thin base pins 29.10.1
 (A4's digest) — per-instance locks absorb it, but the release gate
 should record which engine the reference actually runs.
 
+## Owner decisions pending (surfaced at next check-in)
+
+1. **M1.6 distribution (release owner)** — gates the v2 HemVM release +
+   reference migration. The v0.3.5 tarball already distributes 250 Thorn
+   + 630 registry files (Casket, regex, verify, PsychoScript, 157 package
+   manifests); the MIT grant covers Blood runtime + PsychoScript but
+   **not** Thorn's manager/bindings/helpers/registry. Choose: obtain
+   written grants, or remove/replace uncovered material. Also the Linux
+   runtime payloads' source obligations (Debian Bash GPL-3.0-or-later,
+   BusyBox GPL-2.0-only, CA certificates — notices alone don't discharge
+   source). Detail: [thorn-delivery.md](thorn-delivery.md) T5.
+2. **P2 / shedding** — confirm the P2 (OS core consolidation) ordering
+   and the source-shedding policy for remaining stale duplicates.
+3. **Sessions 2–7 (a39 order)** — the A39 review recommends native
+   recovery first; confirm the session order before dispatching them.
+
 ## Rules
 
 - The tick contract (the replacement for the schedule task's stale
