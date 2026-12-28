@@ -146,6 +146,14 @@ parity vs colima (verify nothing regressed under 0.3.5).
 - **At 08:03 (if capped again):** resume A2 (the failed M1.6
   redistribution check + remaining A39 gates), A3 (dashboard +
   remaining A3 items), A1 (close out) — subagent ids above.
+- **Live host serve VERIFIED (~06:2x, take-over):** the tools `run` verb
+  serves the checkout's daemon in Docker on :8199 — the NEW portal renders
+  (Workspace + Management nav, CPU gauge, capability-honest controls —
+  "lsblk executable not found", "no power controls · writes enabled" —
+  performance history, notifications), the WASM island loads (200) and the
+  console is clean. The owner can browse `http://127.0.0.1:8199/portal/`
+  while the daemon runs. This closes the child sessions' loopback gap at
+  the HTTP+DOM level; full A6 browser polish still follows.
 - **Take-over rule (owner, 2026-12-29):** any item astra is stuck on or
   cannot run due to perms — the parent session runs it and hands the
   results back. Keep usage used up through the 08:00 reset.
