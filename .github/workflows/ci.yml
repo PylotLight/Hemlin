@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   matrix:
-    name: Hemlin OS matrix (self-hosted hemlin-ci)
+    name: Hemlin matrix (self-hosted hemlin-ci)
     runs-on: [self-hosted, hemlin-ci]
     timeout-minutes: 60
     steps:
@@ -21,7 +21,7 @@ jobs:
       # BLOOD_CACHE_DIR defaults to ~/.cache/blood (~/Library/Caches/blood
       # on some builds) and the pinned compiler to ~/.blood/toolchains/.
       # Caching .blood/ inside the repo would miss both, so cache the user
-      # directories. See the umbrella's docs/blood-0.0.23-upgrade.md.
+      # directories. See docs/blood-0.0.23-upgrade.md ("CI note for item 7").
       - name: Restore Blood caches
         uses: actions/cache@v4
         with:
@@ -43,9 +43,19 @@ jobs:
           # older and dispatches every verb to the installed compiler.
           blood toolchain install 0.0.25
 
-      - name: Run the Hemlin OS matrix
+      - name: Run the Hemlin matrix
         # Every stage degrades to SKIPPED when a dependency or artifact is
         # missing (no seed image, no built OS images), so the offline half
         # of the suite gates pushes and the boot stages fill in where the
-        # artifacts exist. Exit code follows real failures only.
+        # artifacts exist. Exit code follows real failures only. The stage
+        # list is this repo's own strict subset (the OS-owned stages); the
+        # deleted umbrella's full-matrix ci.yml named cli/lifecycle and
+        # live-guest stages whose scripts live in hemvm, so it does not
+        # transplant verbatim.
         run: bash scripts/ci.sh --strict host-c portal blood-boot blood-nasd native-daemon onboard lima-offline
+
+      - name: Prune Blood cache
+        # Keep the saved cache small enough to upload promptly; the build
+        # cache is disposable and the toolchain under ~/.blood is kept.
+        if: always()
+        run: blood cache prune --max-gb 1 || true

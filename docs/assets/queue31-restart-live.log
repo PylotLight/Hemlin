@@ -1,0 +1,17 @@
+hemvm: limactl list --format {{.Status}} hemlin
+hemvm: bash scripts/k3s.sh disconnect
+hemvm: limactl stop hemlin
+time="2026-12-28T08:24:40+11:00" level=info msg="Sending SIGINT to hostagent process 8512"
+time="2026-12-28T08:24:40+11:00" level=info msg="Waiting for the host agent and the driver processes to shut down"
+time="2026-12-28T08:24:40+11:00" level=info msg="[hostagent] Received SIGINT, shutting down the host agent"
+time="2026-12-28T08:24:40+11:00" level=info msg="[hostagent] Shutting down the host agent"
+time="2026-12-28T08:24:40+11:00" level=info msg="[hostagent] Shutting down VZ"
+time="2026-12-28T08:24:44+11:00" level=info msg="[hostagent] [VZ] - vm state change: stopped"
+time="2026-12-28T08:24:44+11:00" level=info msg="[hostagent] gvproxy API request" component=services-api endpoint=/services/forwarder/unexpose error="proxy not found" local="127.0.0.1:51575" method=POST outcome=error protocol=tcp source=
+time="2026-12-28T08:24:44+11:00" level=info msg="Waiting for the instance to shut down"
+time="2026-12-28T08:24:45+11:00" level=info msg="The instance hemlin has shut down"
+hemvm: bash scripts/guest.sh check
+time="2026-12-28T08:24:45+11:00" level=info msg="`vm/lima.yaml`: OK"
+bash: scripts/build.sh: No such file or directory
+/opt/homebrew/bin/docker
+exit=1

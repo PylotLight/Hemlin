@@ -1,0 +1,51 @@
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+unpack libc@2.36
+unpack cxxruntime@12.2.0
+download libstdc++6_12.2.0-14+deb12u1_amd64.deb
+download libatomic1_12.2.0-14+deb12u1_amd64.deb
+download libgcc-s1_12.2.0-14+deb12u1_amd64.deb
+unpack gcc-bootstrap@20261215T082954Z
+download libgmp10_6.2.1+dfsg1-1.1_amd64.deb
+download libzstd1_1.5.4+dfsg2-5_amd64.deb
+download zlib1g_1.2.13.dfsg-1_amd64.deb
+download gcc_12.2.0-3_amd64.deb
+download gcc-12_12.2.0-14+deb12u1_amd64.deb
+download cpp_12.2.0-3_amd64.deb
+download cpp-12_12.2.0-14+deb12u1_amd64.deb
+download binutils_2.40-2_amd64.deb
+download binutils-common_2.40-2_amd64.deb
+download binutils-x86-64-linux-gnu_2.40-2_amd64.deb
+download libbinutils_2.40-2_amd64.deb
+download libctf0_2.40-2_amd64.deb
+download libctf-nobfd0_2.40-2_amd64.deb
+download libgprofng0_2.40-2_amd64.deb
+download libjansson4_2.14-2_amd64.deb
+download libisl23_0.25-1.1_amd64.deb
+download libmpc3_1.3.1-1_amd64.deb
+download libmpfr6_4.2.0-1_amd64.deb
+download libgcc-12-dev_12.2.0-14+deb12u1_amd64.deb
+download libgomp1_12.2.0-14+deb12u1_amd64.deb
+download libasan8_12.2.0-14+deb12u1_amd64.deb
+download libtsan2_12.2.0-14+deb12u1_amd64.deb
+download libubsan1_12.2.0-14+deb12u1_amd64.deb
+download liblsan0_12.2.0-14+deb12u1_amd64.deb
+download libquadmath0_12.2.0-14+deb12u1_amd64.deb
+download g++-12_12.2.0-14+deb12u1_amd64.deb
+download libstdc++-12-dev_12.2.0-14+deb12u1_amd64.deb
+build make@4.4.1
+thorn: make@4.4.1: creating control socket
+Command exited with non-zero status 1
+real	1m 20.91s
+user	0m 39.85s
+sys	0m 15.35s
+== list
+jq@1.8.2
+== launch
+reuse cxxruntime@12.2.0 76f77c7a56bb
+reuse libc@2.36 9a7dd1019e5b
+reuse gcc-bootstrap@20261215T082954Z 41047ea4a3f3
+build make@4.4.1
+thorn: make@4.4.1: creating control socket
+launch rc=1
+446.6M	thorn
+exit=0

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hemlin full-stack architecture</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--foreground, #17201b); }
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; }
+h2 { font-size: 17px; margin: 24px 0 10px; }
+.lede { color: var(--muted, #5d6b62); margin: 0 0 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border, #d7ded9); border-radius: 999px; padding: 3px 9px; font-size: 12px; background: var(--card, #fff); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.done .dot { background: var(--success, #2e7d4f); }
+.partial .dot { background: var(--warning, #b7791f); }
+.open .dot { background: var(--destructive, #c2453d); }
+.decision .dot { background: var(--info, #3474b8); }
+.layer { border: 1px solid var(--border, #d7ded9); border-radius: var(--radius, 14px); background: var(--card, #fff); padding: 12px; margin: 0 0 10px; }
+.layer-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 10px; }
+.layer-head h3 { margin: 0; font-size: 15px; }
+.layer-head span { color: var(--muted, #5d6b62); font-size: 12px; text-align: right; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 9px; }
+.box { border: 1px solid var(--border, #d7ded9); border-left-width: 4px; border-radius: 10px; padding: 9px 10px; background: var(--background, #fbfcfb); min-width: 0; }
+.box b { display: block; font-size: 13px; margin-bottom: 3px; }
+.box p { margin: 0; color: var(--muted, #5d6b62); font-size: 12px; }
+.box.done { border-left-color: var(--success, #2e7d4f); }
+.box.partial { border-left-color: var(--warning, #b7791f); }
+.box.open { border-left-color: var(--destructive, #c2453d); }
+.box.decision { border-left-color: var(--info, #3474b8); }
+.flow { text-align: center; color: var(--muted, #5d6b62); font-size: 18px; line-height: 1; margin: -2px 0 8px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--border, #d7ded9); border-radius: var(--radius, 14px); background: var(--card, #fff); }
+table { border-collapse: collapse; width: 100%; min-width: 760px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--border, #d7ded9); font-size: 12px; }
+th { color: var(--muted, #5d6b62); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+tr:last-child td { border-bottom: 0; }
+code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; background: var(--code-background, #eef2ef); padding: 1px 4px; border-radius: 5px; }
+.note { border: 1px solid var(--border, #d7ded9); border-radius: var(--radius, 14px); padding: 12px; background: var(--card, #fff); margin-top: 14px; }
+.note p { margin: 0 0 8px; }
+.note p:last-child { margin-bottom: 0; }
+.small { color: var(--muted, #5d6b62); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Hemlin full-stack architecture</h1>
+<p class="lede">Current state for 2026-12-28. The same image family is intended to serve bare-metal NAS, ARM64 SBCs and headless/GUI VMs; the Colima comparison is the host-management layer.</p>
+<div class="legend">
+  <span class="chip done"><span class="dot"></span>Done / proven</span>
+  <span class="chip partial"><span class="dot"></span>Partial / narrower than target</span>
+  <span class="chip open"><span class="dot"></span>Open / not built</span>
+  <span class="chip decision"><span class="dot"></span>Decision needed</span>
+</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>1 · Sources, build and qualification</h3><span>three repos + CI</span></div>
+  <div class="grid">
+    <div class="box done"><b>hemlin umbrella</b><p>Plans, compatibility pins, integration evidence and cross-repo gates.</p></div>
+    <div class="box done"><b>hemlin-os</b><p>Buildroot external tree, kernel 7.3.11, ARM64/x86-64 images, boot helpers and image gates.</p></div>
+    <div class="box done"><b>hemvm</b><p>Blood CLI, Lima/VZ/QEMU plumbing, native Mac console, lifecycle and image loading.</p></div>
+    <div class="box done"><b>Blood 0.0.25 + local matrices</b><p>Pinned toolchain, per-repo matrices, manifests and SHA-256 evidence; hosted runs still depend on runner environment and live-guest gates.</p></div>
+    <div class="box partial"><b>Public release</b><p>hemlin-os v0.2.0 and the Homebrew tap formula are published, and the N4 isolated-prefix gate is proven (clean-tap + by-name fixture loop). hemvm's Release object, the version boundary for the uncommitted 0.3.0, the strict release matrix and umbrella source shedding remain.</p></div>
+    <div class="box done"><b>Package strategy</b><p>Thorn is the leading candidate: Buildroot base + persistent Thorn store + OCI apps + signed A/B OS updates. <b>M1 is done</b> — all six verdicts measured, including Thorn's sources compiling under Blood 0.0.25 and the MIT notice. M2 (<code>hemvm pkg</code> over the library API) is in flight: vendored Thorn 0.3.12, offline SDK builds, embedded registry; the guest proof and portal surface remain.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>2 · OS image classes</h3><span>one tree class, several artifacts</span></div>
+  <div class="grid">
+    <div class="box done"><b>ARM64 Hemlin OS</b><p>Base and daemon Buildroot images; direct VZ boot, Dropbear, persistent state, portal and runtime workload qualification.</p></div>
+    <div class="box done"><b>ARM64 runtime image</b><p>Buildroot root with nasd/portal, Docker Engine, containerd/runc and k3s; two-boot Docker/k3s/state proof.</p></div>
+    <div class="box done"><b>x86-64 minimal base</b><p>16 MiB FAT16 EFI image; OVMF boot and storage persistence markers.</p></div>
+    <div class="box done"><b>x86-64 live ISO</b><p>Hybrid ISO + appended FAT16 ESP; El Torito/USB boots, squashfs live root, tty1, Dropbear and key enrollment.</p></div>
+    <div class="box partial"><b>x86-64 installed system</b><p>Installer profile resolves, but disk-writing plan/stage/trial/verify/rollback verbs are not shipped yet.</p></div>
+    <div class="box open"><b>SBC image profile</b><p>ARM64 virt image is deploy-ready; physical Radxa U-Boot/DTB/soak path remains open.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>3 · Boot, recovery and updates</h3><span>live path proven; installed path next</span></div>
+  <div class="grid">
+    <div class="box done"><b>EFI stub direct</b><p>Kernel is the EFI app on x86; embedded initramfs; no GRUB in the Hemlin image.</p></div>
+    <div class="box done"><b>Live medium discovery</b><p>ISO9660 or VFAT ESP, delayed-device retry, single-medium IDE/USB proofs.</p></div>
+    <div class="box done"><b>Limine fallback</b><p>Tested standalone EFI menu under OVMF; not vendored and not the default path.</p></div>
+    <div class="box partial"><b>UKI / signed boot</b><p>ukify repack measured with a test stub; matching trusted stub, signing and enrollment remain open.</p></div>
+    <div class="box partial"><b>A/B slots</b><p>Boot-tool promotion/rollback/corruption fallback proven; installed disk layout and BootNext trial remain open.</p></div>
+    <div class="box open"><b>Secure Boot + efivars</b><p>H2 disable-and-record is decided; H3 enrollment, persistent VARS and ASUS verification are open.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>4 · Guest runtime</h3><span>what runs after PID 1</span></div>
+  <div class="grid">
+    <div class="box done"><b>BusyBox init + live root</b><p>Minimal PID 1, initramfs staging, switch_root to read-only squashfs or ext root.</p></div>
+    <div class="box partial"><b>Storage path</b><p>MBR/ext2 seeding and persistence proven; GPT/ext4, pooling, SMART and restores are H1 work.</p></div>
+    <div class="box partial"><b>Networking</b><p>Live DHCP and VM NAT work; NetworkManager-style control, DNS policy, bridged/reachable addresses are open.</p></div>
+    <div class="box partial"><b>Accounts + SSH</b><p>Root tty1, key-only Dropbear and <code>enroll</code> work; persistent users/keys and privilege model are open.</p></div>
+    <div class="box partial"><b>Services</b><p>ARM runtime has nasd/portal/Docker/k3s; x86 live image is console+SSH only; NAS services are open.</p></div>
+    <div class="box open"><b>Desktop / Omarchy layer</b><p>Fedora build guest has a measured X/Wayland path; Hemlin OS itself is still a framebuffer appliance.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>5 · Management plane</h3><span>Blood controls the appliance</span></div>
+  <div class="grid">
+    <div class="box done"><b>nasd + hostd</b><p>State, inventory, jobs and system API; ARM64 guest qualification is proven.</p></div>
+    <div class="box done"><b>Portal</b><p>Static Blood UI for overview, inventory, disks, shares, users, jobs and onboarding.</p></div>
+    <div class="box partial"><b>Onboarding</b><p>Derived user → disk → share flow works in the guest; installed-image and hardware onboarding remain open.</p></div>
+    <div class="box partial"><b>Guest agent</b><p>VZ/QEMU qualification paths exist; cloud-init stays reference-only and the product agent path needs settling.</p></div>
+    <div class="box open"><b>x86 management plane</b><p>nasd is glibc-dynamic while the x86 image is musl-static; shipping it needs a payload/ABI decision.</p></div>
+    <div class="box decision"><b>Thorn package layer</b><p>Immutable store, profiles/rollback, signed cache and Blood library API fit the appliance; license, ARM64 and M1 proofs remain.</p></div>
+    <div class="box partial"><b>OS updates</b><p>Whole-image A/B slots and rollback are designed/drilled; signed releases, downgrade and restore mechanics are open.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>6 · Host product and VM engines</h3><span>the Colima-shaped layer</span></div>
+  <div class="grid">
+    <div class="box done"><b>hemvm CLI</b><p>Managed VM lifecycle, profiles, clone/list, Docker context, k3s verbs, image loading, doctor, smoke, benchmark and logs.</p></div>
+    <div class="box done"><b>Lima managed guest</b><p>Pinned Fedora 45 ARM64 cloud image for the current dev/build reference guest; drift refusal and dedicated homes.</p></div>
+    <div class="box done"><b>Native VZ launcher</b><p>Apple Virtualization manager for the ARM64 Hemlin OS runtime, state disk, key-only SSH and two-boot qualification.</p></div>
+    <div class="box done"><b>QEMU x86 path</b><p>EDK II/OVMF, IDE-CD and USB-stick boots, native HemVM window and headless console.</p></div>
+    <div class="box partial"><b>Native console</b><p>HemVM owns the x86 ISO window over a private QEMU display connection; managed-VM GUI remains separate.</p></div>
+    <div class="box open"><b>Colima-style knobs</b><p>Resource, network, mount, runtime, image, Rosetta and template-editing flags are not implemented yet.</p></div>
+  </div>
+</div>
+<div class="flow">↓</div>
+
+<div class="layer">
+  <div class="layer-head"><h3>7 · Deployment targets</h3><span>same stack, different proof gates</span></div>
+  <div class="grid">
+    <div class="box partial"><b>x86 NAS</b><p>Boot/live/storage software proven; ASUS firmware, installed disk, services and parity walk remain H1–H3.</p></div>
+    <div class="box partial"><b>ARM64 SBC</b><p>ARM image class and VZ path proven; board firmware, DTB and soak are open.</p></div>
+    <div class="box done"><b>Headless VM</b><p>ARM64 VZ runtime and x86 QEMU live ISO both boot headless with SSH/console evidence.</p></div>
+    <div class="box done"><b>GUI VM — ISO</b><p>x86 live ISO has a native HemVM window; Fedora guest DE is proven separately. Re-proven against the rebuilt 0.3.0 CLI (Thorn-linked) on 2026-12-28: <code>HEMLIN_X86_64_LIVE_OK</code>, <code>hemlin login:</code>, and a root login typed on the window's own keyboard. Note the window's console is <code>tty1</code> and the serial console is <code>ttyS0</code> — they are not the same stream.</p></div>
+    <div class="box open"><b>Managed-VM GUI</b><p>The item-14 Phase B manager app for VMs, k3s, disks and memory remains queued.</p></div>
+    <div class="box done"><b>Mac host</b><p>HemVM CLI/app, VZ, QEMU, private display, diagnostics and image loading are local.</p></div>
+    <div class="box open"><b>Fully comprehensive distro</b><p>Thorn package proof, app/service catalog, desktop option and update policy are the Omarchy-shaped gap.</p></div>
+  </div>
+</div>
+
+<h2>HemVM CLI vs Colima</h2>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Area</th><th>Colima 0.10.3</th><th>HemVM today</th><th>State</th></tr></thead>
+<tbody>
+<tr><td>Lifecycle</td><td><code>start stop restart delete status list ssh template daemon clone prune update</code></td><td><code>check start status shell ssh smoke benchmark stop delete</code>, plus <code>list</code>/<code>profiles</code>/<code>clone</code>; <code>restart</code> and a <code>version</code> verb are landing with the parity pass, <code>daemon</code> has no hemvm equivalent, and <code>prune</code>/<code>update</code>/<code>template</code> are recorded N/A with reasons rather than forced</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Profiles</td><td><code>-p</code>, per-profile config, <code>clone</code></td><td><code>-p/--profile/--instance</code>, <code>list</code>, <code>profiles</code>, <code>clone [--disk]</code>, dedicated homes, drift refusal</td><td><span class="chip done"><span class="dot"></span>Done, narrower by design</span></td></tr>
+<tr><td>Resources</td><td><code>--cpus --memory --disk --root-disk --disk-image --force-disk-image</code></td><td>Pinned template: ARM64, 2 CPUs, 2 GiB RAM, 32 GiB disk; <code>start -h</code> states the fixed shape</td><td><span class="chip open"><span class="dot"></span>Open</span></td></tr>
+<tr><td>Architecture / VMM</td><td><code>--arch --vm-type qemu|vz|krunkit --cpu-type --binfmt --vz-rosetta --nested-virtualization</code></td><td>VZ ARM64 managed guest; QEMU for x86 ISO; no user-selected VMM/CPU/Rosetta flags</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Runtime</td><td><code>--runtime docker|containerd|incus</code>, <code>--model-runner</code>, nerdctl</td><td>Docker Engine + optional k3s fixed; no containerd/incus/none or model runner</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Kubernetes</td><td><code>-k</code>, <code>--k3s-arg</code>, listen port/version, kubernetes verbs/reset</td><td><code>cluster-up</code>, <code>cluster-status</code>, <code>cluster-connect</code>; private kubeconfig; no reset/arg/port/version knobs</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Network</td><td>DNS, DNS host maps, gateway, shared/bridged modes, interface, reachable address, preferred route, forwarder choice</td><td>Fixed Lima user-mode NAT plus explicit Docker/portal/workload/k3s forwards</td><td><span class="chip open"><span class="dot"></span>Open</span></td></tr>
+<tr><td>Mounts</td><td><code>--mount</code>, <code>--mount-inotify</code>, <code>--mount-type</code></td><td><code>mounts: []</code> by default; opt-in workspace mount path</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>SSH</td><td><code>ssh</code>, ssh-config generation, agent forwarding, custom port</td><td><code>shell</code>/<code>ssh</code> through Lima transport; key-only native VZ path; <code>ssh-config</code> is landing with the parity pass (it prints the guest's <code>ssh.config</code>); agent forwarding and a custom port remain</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Template/editing</td><td><code>template</code>, <code>--edit</code>, <code>--save-config</code></td><td>One pinned <code>vm/lima.yaml</code>; per-instance drift refusal instead of editable profile sprawl</td><td><span class="chip decision"><span class="dot"></span>Different by design</span></td></tr>
+<tr><td>Contexts</td><td>Automatic Docker/Kubernetes/Incus context activation</td><td>Per-guest Docker context and private kubeconfig; active context is not mutated by default</td><td><span class="chip decision"><span class="dot"></span>Different by design</span></td></tr>
+<tr><td>GUI / display</td><td>Lima window when enabled</td><td>Native HemVM window for x86 ISO; headless managed guest; Fedora DE path separate; managed GUI queued</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Diagnostics</td><td><code>-v/--very-verbose</code></td><td><code>hemvm logs</code> plus persistent host launch logs and Apple crash reports</td><td><span class="chip done"><span class="dot"></span>Done</span></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<p><b>What the Colima-shaped thing is called.</b> Colima is a <b>VM-backed container host manager</b> or <b>container-host VM appliance manager</b>. Its guest is a <b>cloud-image VM</b>: an Ubuntu-class cloud image provisioned by cloud-init through Lima. The general category is a <b>Linux VM appliance</b> or <b>development VM appliance</b>.</p>
+<p><b>Hemlin names.</b> <b>HemVM</b> is the host-side VM manager/product layer. <b>Hemlin OS</b> is the guest image/distro class. <b>Blood/nasd</b> is the in-guest management plane. That is the same separation Colima has across its CLI, Lima engine and Ubuntu guest image.</p>
+</div>
+</div>
+</body>
+</html>

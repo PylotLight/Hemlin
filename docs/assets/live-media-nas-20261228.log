@@ -1,0 +1,54 @@
+b1b39cc78d14fdcc1d17ad06a451113e376dbc23f0fac7f9b2dabdc3390eb5fb hemlin-os-0.2.0-x86_64-live.iso
+946c732c22ec37550db08199b8f8adf1691637b757a627fa9d2aca4d14578d0e hemlin-os-0.2.0-x86_64-live.img
+== paired ==
+disk vda sectors=262144 ro=1
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/vda (vfat)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+hemlin login:
+Power down, exit 0
+== ide-cd ==
+disk sr0 sectors=181508 ro=1
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/sr0 (iso9660)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+hemlin login:
+Power down, exit 0
+== usb-storage ==
+disk sda sectors=181508 ro=1
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/sda (iso9660)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+hemlin login:
+Power down, exit 0
+== FAT alone ==
+disk vda sectors=262144 ro=1
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/vda (vfat)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+hemlin login:
+Power down, exit 0
+== optical + temporary NAS payload ==
+disk sr0 sectors=181508 ro=1
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/sr0 (iso9660)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+hemlin login:
+udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2, lease time 86400
+HEMLIN_X86_64_LIVE_OK
+HEMLIN_PORTAL_HTML_MATCH_UID_65534
+enroll: 1 key(s) in /var/lib/dropbear/keys/authorized_keys
+{"ok":true,"name":"hemlin","version":"0.3.0"}
+HEMLIN_SSH_ACCEPT_REJECT_OK
+HEMLIN_PORTAL_OK
+Power down, exit 0

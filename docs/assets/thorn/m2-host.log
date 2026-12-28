@@ -1,0 +1,42 @@
+== hemvm --version
+hemvm 0.3.0
+== pkg list (profile state after the hello retry)
+jq@1.8.2
+== pkg install jq (current)
+resolve  jq
+reuse    jq@1.8.2
+· current jq@1.8.2
+hemvm: add /Users/lochy/.local/bin to PATH
+== pkg rollback
+nothing to roll back
+== pkg list
+jq@1.8.2
+== pkg versions jq (head)
+1.8.2
+1.8.1
+1.8.0
+== pkg info jq
+jq@1.8.2
+Process JSON on the command line
+https://github.com/jqlang/jq
+build     source
+platforms linux-amd64, darwin-arm64
+install   hemvm pkg install jq
+== pkg search json
+jq      Process JSON on the command line
+miller  Query and transform CSV, JSON, and other structured data with mlr
+yq      Query and edit YAML, JSON, XML and other data formats
+== exit codes
+bogus=2
+noargs=0
+== quiet
+jq@1.8.2
+quiet-done
+== pkg install hello (build path — casket sandbox + helper re-exec; no_proxy bypasses the flapping privoxy hop)
+resolve  hello
+check    make@4.4.1  1/2
+reuse    make@4.4.1
+check    hello@2.12.3  2/2
+build    hello@2.12.3
++ installed hello@2.12.3
+(first attempts without the bypass: mirror.csclub.uwaterloo.ca + github release assets both HTTP 0 — the privoxy hop, same root cause as the colima/brew 502s)

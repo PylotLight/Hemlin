@@ -1,0 +1,101 @@
+Thorn M1 evidence — 2026-12-28 (a34/opencode)
+Harness: headless §7.1 Mac replay (q35/TCG, edk2 code pflash, ide-cd,
+hostfwd :22220, -smp 4) + a 4 GiB virtio data disk (ext2 formatted
+in-guest, mounted /run/data — the S98storage convention);
+THORN_HOME=/run/data/thorn, HOME=/run/data/home (the live root is a
+read-only squashfs). Scratch logs: the thorn-m1 directory beside this
+repo's extraction tree; the key logs ride next to this file.
+
+== M1.1 host (arm64 macOS) ==
+$ bash install-thorn.sh        # direct installer, SHA-256 checked
+thorn 0.3.15                   # ~/.local/share/thorn-cli/thorn
+$ thorn run jq -- jq --version
+jq-1.8.2                       # source build in the sandbox
+                               # (make/coreutils/jq chain, ~90 s warm)
+Raw log: host-jq.log
+
+== M1.2 guest x86-64 (thorn-linux-x64, static, sha256 3a58256c…) ==
+Runs on the musl live image with no glibc of its own.
+Pre-knob kernel (iso 2a311dfd…) — probe compiled with the store's own
+extracted gcc-bootstrap + libc:
+  socketpair plain:    r=-1 errno=97 (Address family not supported)
+  socketpair cloexec:  r=-1 errno=97
+  unshare all6:        r=-1 errno=22 (Invalid argument)
+  → Casket died at "creating control socket"
+  (guest-jq-sourcebuild.log)
+Knob (os clone os/x86_64/linux-live.config): CONFIG_MULTIUSER,
+NAMESPACES, USER_NS, PID_NS, NET_NS, UTS_NS, IPC_NS, SYSVIPC, UNIX
++ CONFIG_SMP=y (the single-vCPU fix; launch passes -smp 4).
+Rebuild: bash scripts/x86_64.sh live → liveboot + liveproof 3/3
+  (iso-idecd / iso-usbstick / img-alone — rebuild-live2.log)
+Final export: hemlin-os-0.2.0-x86_64-live.iso
+  6c6a2947f21aba582da208a6d77041045780c389bcc594e69c38c172030d6209
+  .img a544bb0b751552c33d2303d28bb40e1f566721ccd7003df6493f3dee95e0a1ae
+Post-knob kernel (serial-boot4.log + probe):
+  nproc → 4                    # MTTCG, real parallelism
+  socketpair plain/cloexec: r=0 Success
+  unshare all6:            r=0 Success
+  thorn --version → thorn 0.3.15
+
+== M1.3 end-to-end + rollback + reboot persistence ==
+thorn plan jq        → 13 steps (unpack libc@2.36, cxxruntime@12.2.0,
+                       gcc-bootstrap; build make/coreutils/m4/gmp/mpfr/
+                       mpc/isl/binutils/gcc/jq)
+thorn install jq     → "reuse jq@1.8.2 e8dc56691764" (signed global
+                       cache restores jq + the whole toolchain chain;
+                       gcc@12.5.0 and go-bin@1.27.5 are cache 404s)
+thorn list           → jq@1.8.2
+thorn run jq -- jq --version → jq-1.8.2 (rc 0)
+  Launch caveat: jq's PT_INTERP /lib64/ld-linux-x86-64.so.2 + store RPATH
+  need the glibc root visible at /lib64 — the per-boot ritual (tmpfs
+  /lib + two symlinks into the store's libc@2.36 record). Thorn itself
+  (static) needs none of it.
+profile.js + thorn lock (15,656 B: recipe snapshots + source pins)
+  + thorn sync → jq@1.8.2 active
+thorn rollback → instant swap, no fetch/build ("+ installed jq@1.8.2" /
+  "− removed jq" observed across the two-profile cycle)
+empty-profile edge: sync of `export default []` fails "empty environment"
+hello-thorn (toolchain-free recipe): sandbox build 1 s on the 4-CPU
+  image; rebuild → "reuse" (store 6d72d8c2…-hello-thorn) — the Casket
+  proof: control socket, namespace stack, tmpfs root, bind mounts.
+Reboot persistence: power-cycle onto the same volume → store, profile
+  and links intact; thorn list green; no re-fetch.
+Side note: busybox's own `time` applet general-protection-faults on
+  this kernel (traps in serial-boot4.log) — avoid it; not Thorn.
+Raw logs: guest-jq-build.log (cache restore + locale failure),
+  guest-jq-sourcebuild.log (pre-knob failure), serial-boot4.log
+
+== M1.4 image-swap persistence ==
+The store rode two whole-image swaps: 2a311dfd… → 811a0322… →
+6c6a2947…; thorn list → jq@1.8.2 on every boot. Design note in
+package-management.md §evaluation (store off the root medium; records
+image-agnostic via store loader/RPATH; lock-pinned recipe snapshots +
+embedded registry snapshots; CLI rides the volume on ro-root images).
+
+== The locale issue (upstream candidate) ==
+gcc@12.5.0 + go-bin@1.27.5 source reads fail:
+  "reading archive: Pathname can't be converted from UTF-8 to current locale"
+(libarchive 3.8.2, tar reader). Archives innocent: all 17,393 go member
+names pure ASCII (the ~30M high bytes are file contents, e.g.
+go/api/go1.4.txt). Locale guilty: thorn_host_init's
+setlocale(LC_CTYPE, "C.UTF-8") returns NULL on Thorn's own static glibc
+2.36 (probe: C.UTF-8 / C.utf8 / UTF-8 / .UTF-8 / en_US.UTF-8 all NULL —
+only C/POSIX exist). The same tarball reads fine on macOS (UTF-8).
+Cache-hit flows unaffected.
+
+== M1.6 compat ==
+Blood pin: project.js = blood-bin@0.0.19; scripts/blood enforces the
+locked release. Embed experiment (2026-12-28): Thorn dev src +
+psychoscript + casket + staged regex/verify COMPILE under Blood 0.0.25
+as workspace members (57 s compile phase; the link stage only misses the
+SDK native objects — build.sh --library + BLOOD/BLOOD_VERSION override).
+License: THIRD_PARTY.md carries the MIT notice for Blood runtime +
+PsychoScript; GPL-3.0 bash / GPL-2.0 busybox are unmodified runtime
+bundle components extracted with their notices → adoptable; raise the
+missing LICENSE upstream.
+Mirror: THORN_REGISTRY=<thorn-packages checkout> THORN_OFFLINE=1
+  thorn info jq → full offline resolution ✓ (the NAS mirror story).
+libc audit: libc@2.36 IS the Debian 12 snapshot (glibc 2.36-9+deb12u14)
+  — exactly at the ≤2.36 ceiling; outputs use Thorn's loader + store
+  RPATH, so the host libc never participates (musl x86-64 image ✓,
+  macOS ✓, glibc ARM64 image by construction).

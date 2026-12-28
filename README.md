@@ -32,8 +32,15 @@ Outputs are versioned artifacts with a MANIFEST per architecture/profile
 on this repo's GitHub Releases. HemVM consumes pinned artifacts and
 verifies the MANIFEST before first boot; it never builds the OS.
 
-Cross-repo docs, naming authority and integration runbooks live in the
-[hemlin umbrella](https://github.com/PylotLight/hemlin).
+Cross-repo docs, naming authority and integration runbooks live in this
+repo (`docs/`): status, queue, blockers, the rename record and the
+fleet/integration runbooks moved here from the deleted umbrella when
+`hemlin-os` was renamed to `hemlin` (2026-12-28). The VM/CLI half is
+[HemVM](https://github.com/PylotLight/hemvm); the `hemvm` brew formula
+lives in the tap repo,
+[PylotLight/homebrew-tap](https://github.com/PylotLight/homebrew-tap)
+(`Formula/hemvm.rb`) — the umbrella's `formula/` mirror copy died with
+the umbrella rather than moving here.
 
 ## Build and test
 
@@ -61,7 +68,7 @@ bash scripts/x86_64.sh live-gui                                   # experimental
 Every CI stage degrades to SKIPPED with a reason when a dependency or
 artifact is missing; `--strict` makes skips fatal. Hardware gates
 (real x86-64 boot, the USB-stick trial, production NAS writes) are
-open items tracked in the umbrella — they are not claimed by a green
+open items tracked in docs/status.md + docs/blockers.md — they are not claimed by a green
 local run.
 
 ## Identity

@@ -1,0 +1,172 @@
+Disposable runtime instance /tmp/ferritin.RozT6cGt
+[    0.063760] random: crng init done
+[    0.064343] loop: module loaded
+[    0.064470] virtio_blk virtio2: 1/0/0 default/read/poll queues
+[    0.064614] virtio_blk virtio2: [vda] 3145728 512-byte logical blocks (1.61 GB/1.50 GiB)
+[    0.065005] virtio_blk virtio3: 1/0/0 default/read/poll queues
+[    0.065139] virtio_blk virtio3: [vdb] 67108864 512-byte logical blocks (34.4 GB/32.0 GiB)
+[    0.065818] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.065964] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.066006] rtc-pl031 20050000.pl031: setting system clock to 2026-12-27T08:25:42 UTC (1798359942)
+[    0.066139] Mirror/redirect action on
+[    0.066168] u32 classifier
+[    0.066199]     input device check on
+[    0.066223]     Actions configured
+[    0.066495] NET: Registered PF_INET6 protocol family
+[    0.066884] Segment Routing with IPv6
+[    0.066934] In-situ OAM (IOAM) with IPv6
+[    0.066991] NET: Registered PF_PACKET protocol family
+[    0.067013] PFKEY is deprecated and scheduled to be removed in 2027, please contact the netdev mailing list
+[    0.067077] NET: Registered PF_KEY protocol family
+[    0.067128] br_netfilter is slated for removal in 2027.
+[    0.067253] NET: Registered PF_VSOCK protocol family
+[    0.068192] registered taskstats version 1
+[    0.068890] clk: Disabling unused clocks
+[    0.068925] PM: genpd: Disabling unused power domains
+[    0.071749] EXT4-fs (vda): mounted filesystem 2af9e4e0-9264-437e-84cb-8a8771e251cd ro with ordered data mode. Quota mode: disabled.
+[    0.071818] VFS: Mounted root (ext4 filesystem) readonly on device 254:0.
+[    0.071894] devtmpfs: mounted
+[    0.071963] VFS: Pivoted into new rootfs
+[    0.072107] Freeing unused kernel memory: 1216K
+[    0.072154] Run /sbin/init as init process
+Saving 256 bits of creditable seed for next boot
+Starting syslogd: OK
+Starting klogd: OK
+Running sysctl: OK
+Mounting cgroupfs2: OK
+/etc/iptables.conf does not exist, nothing to do.
+/etc/nftables.conf does not exist, nothing to do.
+Starting network: OK
+Starting crond: OK
+[    0.115493] EXT4-fs (vdb): mounted filesystem eb5db187-bbc2-4f91-8041-f2d683de57c5 r/w with ordered data mode. Quota mode: disabled.
+Generating 256 bit ed25519 key, this may take a while...
+udhcpc: started, v1.38.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 192.168.64.47, server 192.168.64.1
+udhcpc: lease of 192.168.64.47 obtained from 192.168.64.1, lease time 3600
+deleting routers
+adding dns 192.168.64.1
+[140] Dec 27 08:25:42 Running in background
+FERRITIN_HOSTKEY ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII90t63EYY9MnrbjSWUpHyJIQtEW6OCT6+v7B0fJxO2A
+FERRITIN_HOST_READY 192.168.64.47
+WARNING: No swap limit support
+FERRITIN_DOCKER_READY
+FERRITIN_K3S_READY
+NAME="vda" SIZE="1610612736" TYPE="disk" MOUNTPOINT="/" TRAN="virtio" MODEL="" PKNAME="" RO="1"
+	linux-vdso.so.1 (0x0000ffff995cc000)
+	libc.so.6 => /lib64/libc.so.6 (0x0000ffff993e0000)
+	/lib/ld-linux-aarch64.so.1 (0x0000ffff99590000)
+FERRITIN_ABI_OK
+[{"name":"loop0","sectors_512":0,"read_only":false},{"name":"loop1","sectors_512":0,"read_only":false},{"name":"loop2","sectors_512":0,"read_only":false},{"name":"loop3","sectors_512":0,"read_only":false},{"name":"loop4","sectors_512":0,"read_only":false},{"name":"loop5","sectors_512":0,"read_only":false},{"name":"loop6","sectors_512":0,"read_only":false},{"name":"loop7","sectors_512":0,"read_only":false},{"name":"vda","sectors_512":3145728,"read_only":true},{"name":"vdb","sectors_512":67108864,"read_only":false}]
+{"devices":[{"name":"vda","size":1610612736,"type":"disk","mountpoint":"/","tran":"virtio","model":"","parent":"","read_only":true},{"name":"vdb","size":34359738368,"type":"disk","mountpoint":"/run/state","tran":"virtio","model":"","parent":"","read_only":false}]}
+FERRITIN_INVENTORY_OK
+FERRITIN_BLOOD_OK
+FERRITIN_BOOT_OK
+FERRITIN_BOOTTIMING wall=8.64s kernel_at_marker=0.115493s
+Portal http://127.0.0.1:28199
+DOCKER_HOST=unix:///private/tmp/ferritin.RozT6cGt/docker.sock
+KUBECONFIG=/private/tmp/ferritin.RozT6cGt/kubeconfig
+Unable to find image 'busybox:1.37.0-musl' locally
+1.37.0-musl: Pulling from library/busybox
+61debed77f7e: Pulling fs layer
+61debed77f7e: Download complete
+61debed77f7e: Pull complete
+03c2c390e097: Download complete
+Digest: sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
+Status: Downloaded newer image for busybox:1.37.0-musl
+node/ferritin condition met
+{"ok":true,"name":"hemlin","version":"0.2.0"}
+namespace/ferritin-native-002a245ebd0462cb00b4ad6f created
+configmap/restart-proof created
+deployment.apps/nginx created
+service/nginx created
+Waiting for deployment "nginx" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "nginx" rollout to finish: 0 of 1 updated replicas are available...
+deployment "nginx" successfully rolled out
+service/nginx condition met
+channel 6: open failed: connect failed: Connection refused
+curl: (56) Recv failure: Connection reset by peer
+<title>Welcome to nginx!</title>
+<h1>Welcome to nginx!</h1>
+Native Docker, portal, k3s and ServiceLB passed
+[    0.063617] random: crng init done
+[    0.064183] loop: module loaded
+[    0.064286] virtio_blk virtio2: 1/0/0 default/read/poll queues
+[    0.064422] virtio_blk virtio2: [vda] 3145728 512-byte logical blocks (1.61 GB/1.50 GiB)
+[    0.064722] virtio_blk virtio3: 1/0/0 default/read/poll queues
+[    0.064848] virtio_blk virtio3: [vdb] 67108864 512-byte logical blocks (34.4 GB/32.0 GiB)
+[    0.065491] rtc-pl031 20050000.pl031: CLIDR_EL1.LoC == 0, treating as coherent
+[    0.065620] rtc-pl031 20050000.pl031: registered as rtc0
+[    0.065652] rtc-pl031 20050000.pl031: setting system clock to 2026-12-27T08:26:19 UTC (1798359979)
+[    0.065755] Mirror/redirect action on
+[    0.065777] u32 classifier
+[    0.065787]     input device check on
+[    0.065809]     Actions configured
+[    0.065997] NET: Registered PF_INET6 protocol family
+[    0.066196] Segment Routing with IPv6
+[    0.066234] In-situ OAM (IOAM) with IPv6
+[    0.066273] NET: Registered PF_PACKET protocol family
+[    0.066298] PFKEY is deprecated and scheduled to be removed in 2027, please contact the netdev mailing list
+[    0.066334] NET: Registered PF_KEY protocol family
+[    0.066357] br_netfilter is slated for removal in 2027.
+[    0.066418] NET: Registered PF_VSOCK protocol family
+[    0.067264] registered taskstats version 1
+[    0.067825] clk: Disabling unused clocks
+[    0.067857] PM: genpd: Disabling unused power domains
+[    0.070456] EXT4-fs (vda): mounted filesystem 2af9e4e0-9264-437e-84cb-8a8771e251cd ro with ordered data mode. Quota mode: disabled.
+[    0.070528] VFS: Mounted root (ext4 filesystem) readonly on device 254:0.
+[    0.070602] devtmpfs: mounted
+[    0.070667] VFS: Pivoted into new rootfs
+[    0.070768] Freeing unused kernel memory: 1216K
+[    0.070819] Run /sbin/init as init process
+Saving 256 bits of creditable seed for next boot
+Starting syslogd: OK
+Starting klogd: OK
+Running sysctl: OK
+Mounting cgroupfs2: OK
+/etc/iptables.conf does not exist, nothing to do.
+/etc/nftables.conf does not exist, nothing to do.
+Starting network: OK
+Starting crond: OK
+[    0.327402] EXT4-fs (vdb): recovery complete
+[    0.330950] EXT4-fs (vdb): mounted filesystem eb5db187-bbc2-4f91-8041-f2d683de57c5 r/w with ordered data mode. Quota mode: disabled.
+udhcpc: started, v1.38.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 192.168.64.48, server 192.168.64.1
+udhcpc: lease of 192.168.64.48 obtained from 192.168.64.1, lease time 3600
+deleting routers
+adding dns 192.168.64.1
+[139] Dec 27 08:26:19 Running in background
+FERRITIN_HOSTKEY ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII90t63EYY9MnrbjSWUpHyJIQtEW6OCT6+v7B0fJxO2A
+FERRITIN_HOST_READY 192.168.64.48
+WARNING: No swap limit support
+FERRITIN_DOCKER_READY
+FERRITIN_K3S_READY
+NAME="vda" SIZE="1610612736" TYPE="disk" MOUNTPOINT="/" TRAN="virtio" MODEL="" PKNAME="" RO="1"
+	linux-vdso.so.1 (0x0000ffff9e3a8000)
+	libc.so.6 => /lib64/libc.so.6 (0x0000ffff9e1b0000)
+	/lib/ld-linux-aarch64.so.1 (0x0000ffff9e360000)
+FERRITIN_ABI_OK
+[{"name":"loop0","sectors_512":0,"read_only":false},{"name":"loop1","sectors_512":0,"read_only":false},{"name":"loop2","sectors_512":0,"read_only":false},{"name":"loop3","sectors_512":0,"read_only":false},{"name":"loop4","sectors_512":0,"read_only":false},{"name":"loop5","sectors_512":0,"read_only":false},{"name":"loop6","sectors_512":0,"read_only":false},{"name":"loop7","sectors_512":0,"read_only":false},{"name":"vda","sectors_512":3145728,"read_only":true},{"name":"vdb","sectors_512":67108864,"read_only":false}]
+{"devices":[{"name":"vda","size":1610612736,"type":"disk","mountpoint":"/","tran":"virtio","model":"","parent":"","read_only":true},{"name":"vdb","size":34359738368,"type":"disk","mountpoint":"/run/state","tran":"virtio","model":"","parent":"","read_only":false}]}
+FERRITIN_INVENTORY_OK
+FERRITIN_BLOOD_OK
+FERRITIN_BOOT_OK
+FERRITIN_BOOTTIMING wall=3.90s kernel_at_marker=0.330950s
+Portal http://127.0.0.1:28199
+DOCKER_HOST=unix:///private/tmp/ferritin.RozT6cGt/docker.sock
+KUBECONFIG=/private/tmp/ferritin.RozT6cGt/kubeconfig
+channel 6: open failed: connect failed: Connection refused
+channel 6: open failed: connect failed: Connection refused
+node/ferritin condition met
+{"ok":true,"name":"hemlin","version":"0.2.0"}
+Docker volume and Kubernetes state survived restart
+deployment "nginx" successfully rolled out
+service/nginx condition met
+<title>Welcome to nginx!</title>
+<h1>Welcome to nginx!</h1>
+namespace "ferritin-native-002a245ebd0462cb00b4ad6f" deleted
+ferritin-native-002a245ebd0462cb00b4ad6f-data
+Native Docker, portal, k3s and ServiceLB passed
+Native workload restart check passed
+bin/hemlin native qualify --images bin/runtime  7.09s user 2.01s system 10% cpu 1:23.70 total

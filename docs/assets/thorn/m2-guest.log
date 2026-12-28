@@ -1,0 +1,191 @@
+== push (scp bin/hemvm-linux-x86_64 -> /run/data/cli/hemvm)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+sh: line 0: /usr/libexec/sftp-server: not found
+scp: Connection closed
+== hemvm pkg list (the M1 store, via the library API)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+sh: line 0: /run/data/cli/hemvm: not found
+== push (cat-over-ssh bin/hemvm-linux-x86_64 -> /run/data/cli/hemvm)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+hemvm 0.3.0
+pushed
+== hemvm pkg list (the M1 store, via the library API)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== hemvm pkg install hello (guest: download + casket sandbox build)
+zsh:1: no such file or directory: ssh -i /Users/lochy/.ssh/hemlin-trial-ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22220 root@127.0.0.1
+== hemvm pkg list
+zsh:1: no such file or directory: ssh -i /Users/lochy/.ssh/hemlin-trial-ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22220 root@127.0.0.1
+== hemvm pkg install hello (guest: download + casket sandbox build)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  hello
+download hello-2.12.3.tar.gz
+restored hello@2.12.3
++ installed hello@2.12.3
+hemvm: add /run/data/home/.local/bin to PATH
+== hemvm pkg list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+hello@2.12.3
+jq@1.8.2
+== after reboot (same volume, live ISO)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+sh: line 0: /run/data/cli/hemvm: not found
+== after reboot (same volume, live ISO)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== fs check after the abrupt kill (e2fsck -fy; hello's profile write lost in the flush race — the store record + jq profile survived)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+1
+
+
+== reinstall hello (cache restore)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  hello
+hemvm pkg: cannot read /run/data/thorn/sources/d4b8301a811b0e88e7de5d33ed3595789da1adf288026634dc7c0530409b3bd2.pin
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== clean poweroff
+Connection to 127.0.0.1 closed by remote host.
+== image swap: booted hemlin-os-0.2.0-x86_64-live.img (the liveproof img-alone companion) over the same volume; /run/data mounted from the console (S98storage wants serial+partition; the harness disk carries neither)
+== reinstall hello on the companion boot
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  hello
+hemvm pkg: cannot read /run/data/thorn/sources/d4b8301a811b0e88e7de5d33ed3595789da1adf288026634dc7c0530409b3bd2.pin
+== list (companion root)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== the damaged .pin removed (flush race truncated it; sources/ re-extracts)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+removed
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  hello
+download hello-2.12.3.tar.gz
+hemvm pkg: reading /run/data/thorn/runtime/1316a2e39c99e3fe0d0a472075df27ff18f0c432831574f586435a777662559a/bin: No such file or directory
+== list (companion root, hello back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== the damaged runtime record cleared (bin/ lost in the flush race; re-extracts from the binary's embedded assets)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+cleared
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  hello
+restored hello@2.12.3
+hemvm pkg: switching profile: Invalid argument
+== list (companion root, hello back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== guest install make (a store record — no toolchain rebuild expected)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+resolve  make
+reuse    make@4.4.1
+hemvm pkg: switching profile: Invalid argument
+== guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+jq@1.8.2
+== install make with base absent (move path, no exchange)
+resolve  make
+reuse    make@4.4.1
+hemvm pkg: switching profile: Invalid argument
+== install jq (exchange path on a fresh base inode)
+check    gcc@12.5.0  12/13
+cache miss: gcc — https://anoma.ly/thorn/cache/v1/71fb496bba907685018087c4cf52f4957a86e092da879401e6409433e65b78de.meta: HTTP 404
+hemvm pkg: reading archive: Pathname can't be converted from UTF-8 to current locale.
+== list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+waiting for another Thorn process to release the store lock
+No packages installed.
+== guest install make (retry on the repaired state)
+resolve  make
+reuse    make@4.4.1
++ installed make@4.4.1
+hemvm: add /run/data/home/.local/bin to PATH
+== guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+waiting for another Thorn process to release the store lock
+No packages installed.
+== guest versions make
+3.76.1
+3.75
+== guest install hello (cache path — no toolchain); upgrade = a new pin in the profile
+check    gcc@12.5.0  12/13
+cache miss: gcc — https://anoma.ly/thorn/cache/v1/71fb496bba907685018087c4cf52f4957a86e092da879401e6409433e65b78de.meta: HTTP 404
+hemvm pkg: reading archive: Pathname can't be converted from UTF-8 to current locale.
+== guest list (make + hello)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+make@4.4.1
+== guest rollback
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+− removed make
+== guest list (make only)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+No packages installed.
+== guest install make@4.4.1 (cache)
++ installed make@4.4.1
+hemvm: add /run/data/home/.local/bin to PATH
+== guest install make@3.76.1 (the switched/upgrade leg)
+check    make@3.76.1  4/4
+build    make@3.76.1
+hemvm pkg: build exited 1
+== guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+make@4.4.1
+== guest rollback
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+− removed make
+== guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+No packages installed.
+== boot back onto the live ISO (same volume)
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== boot back onto the live ISO (same volume; /run/data mounted from the console — S98storage wants serial+partition)
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== boot back onto the live ISO (same volume; /run/data mounted from the console — S98storage wants serial+partition)
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== boot back onto the live ISO (same volume; /run/data re-mounted from the console after e2fsck — the SIGTERM kill dirties the journal-less ext2 each cycle)
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+root@127.0.0.1: Permission denied (publickey).
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
+reuse    make@4.4.1
+hemvm pkg: switching profile: Invalid argument
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+No packages installed.
+== guest version
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+hemvm 0.3.0
+== reinstall make@4.4.1 (retry; first exchange after a killed boot hit a stale stage — transient, retry commits)
+reuse    make@4.4.1
+hemvm pkg: switching profile: Invalid argument
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+No packages installed.
+== boot back onto the live ISO; /run/data mounted from the console after e2fsck
+== NOTE: the volume carries an ext3 journal (has_journal); the journal-less ext2 mount made renameat2(RENAME_EXCHANGE) fail EINVAL — remounted -t ext3 and the profile switch commits again
+== reinstall make@4.4.1 (good final state + persistence across the boot-back)
++ installed make@4.4.1
+hemvm: add /run/data/home/.local/bin to PATH
+== final guest list
+Warning: Permanently added '[127.0.0.1]:22220' (ED25519) to the list of known hosts.
+make@4.4.1
+== make --version (through the committed profile's bin link)
+GNU Make 4.4.1

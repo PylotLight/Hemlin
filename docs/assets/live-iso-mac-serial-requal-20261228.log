@@ -1,0 +1,47 @@
+Hemlin OS live (x86_64)
+hemlin login: root
+login[146]: root login on 'console'
+# tty; id -un; head -1 /proc/fb
+/dev/console
+root
+0 EFI VGA
+# enroll ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8BRAJmGH6oUa2nz6nlYKi5UrxbMmSvcoI
+dIYrMH3tG hemlin-live-trial-20261227
+enroll: 1 key(s) in /var/lib/dropbear/keys/authorized_keys
+# wc -c /var/lib/dropbear/keys/authorized_keys
+108 /var/lib/dropbear/keys/authorized_keys
+# dropbearkey -y -f /var/lib/dropbear/keys/dropbear_ed25519_host_key | head -1
+Failed reading '/var/lib/dropbear/keys/dropbear_ed25519_host_key'
+# ps | grep -c [p]ortal; wget -q -O /dev/null http://127.0.0.1:28199; echo WGET_
+RC=0
+0
+wget: can't connect to remote host (127.0.0.1): Connection refused
+WGET_RC=0
+# ip -4 addr show eth0 | head -2
+ip: can't find device 'eth0'
+# 
+
+== usb-storage path (Mac OVMF, MBR/ESP boot) ==
+net sit0
+[    2.655867] scsi 6:0:0:0: Direct-Access     QEMU     QEMU HARDDISK    2.5+ PQ: 0 ANSI: 5
+[    2.662465] sd 6:0:0:0: [sda] 180980 512-byte logical blocks: (92.7 MB/88.4 MiB)
+[    2.665003] sd 6:0:0:0: [sda] Write Protect is on
+[    2.670986] sd 6:0:0:0: [sda] Write cache: disabled, read cache: enabled, supports DPO and FUA
+[    2.691457]  sda: sda1 sda2
+[    2.694962] sd 6:0:0:0: [sda] Attached SCSI disk
+S99live: rootfs.squashfs from /dev/sda (iso9660)
+[    3.150024] loop0: detected capacity change from 0 to 19392
+S99live: squashfs mounted at /newroot
+Saving 256 bits of creditable seed for next boot
+Running sysctl: OK
+No persistent location to store SSH host keys. New keys will be
+generated at each boot. Are you sure this is what you want to do?
+Starting dropbear sshd: OK
+Hemlin OS live 7.3.11 x86_64 pid1=init
+disk sda sectors=180980 ro=1
+net lo
+net sit0
+FERRITIN_X86_64_LIVE_OK
+
+Hemlin OS live (x86_64)
+hemlin login: 

@@ -1,0 +1,36 @@
+== hemvm --version
+hemvm 0.3.0
+== pkg list (the mac store, M1-era records)
+hello@2.12.3
+jq@1.8.2
+== pkg versions jq
+1.8.2
+1.8.1
+1.8.0
+1.7.1
+== pkg info jq
+jq@1.8.2
+Process JSON on the command line
+https://github.com/jqlang/jq
+build     source
+platforms linux-amd64, darwin-arm64
+install   hemvm pkg install jq
+== pkg search json
+jq      Process JSON on the command line
+miller  Query and transform CSV, JSON, and other structured data with mlr
+yq      Query and edit YAML, JSON, XML and other data formats
+== exit codes: unknown verb / bare pkg / missing operand
+unknown verb rc=2
+bare pkg rc=0
+missing operand rc=2
+== --quiet list
+hello@2.12.3
+jq@1.8.2
+== --offline info jq (embedded registry)
+jq@1.8.2
+Process JSON on the command line
+https://github.com/jqlang/jq
+== --registry thorn-packages --offline versions hello
+2.12.3
+2.12.2
+2.12.1

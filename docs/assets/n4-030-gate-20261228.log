@@ -1,0 +1,30 @@
+N4 gate re-run at 0.3.0 — 2026-12-28, system prefix, the tap formula.
+
+  $ brew upgrade hemvm            # 0.2.1 -> 0.3.0, from source
+  /opt/homebrew/share/fish/vendor_completions.d
+==> hemvm
+HemVM runs Hemlin OS guests. This release is pinned to Hemlin OS
+0.2.0; the VM verifies the image MANIFEST (sha256)
+before first boot, so a mismatched pin fails closed.
+Uninstalling hemvm never deletes guest data: the ~/.hemlin-vm
+native tree, the ~/.hemlin-lima-* homes and the hemlin /
+hemlin-native docker contexts are untouched by brew uninstall.
+The native launcher lives in libexec; hemvm finds it via
+HEMVM_VM_LAUNCHER when set.
+
+  $ hemvm --version
+  hemvm 0.3.0
+
+  $ hemvm --help | diff - <(the tarball's cli/main.blood USAGE literal + the printer's newline)
+  BYTE-EXACT (2788 bytes; the USAGE literal is 2787 + the newline)
+
+  $ codesign --verify /opt/homebrew/opt/hemvm/libexec/hemvm-vm && echo codesign-ok
+  codesign-ok
+  # Identifier=hemvm-vm-55554944e00db4aaf26930e096afc4fb7c728ce3 (adhoc, as before)
+
+The build leg: scripts/build-cli.sh inside brew's sandbox — the SDK
+stages (native libraries regenerate from the pinned brew deps),
+build-app links 183 objects with the native objects in, the formula's
+test block passes. The two earlier attempts' failures are recorded in
+docs/formula-plan.md (plain `blood build` omits the native objects;
+the sandboxed PATH lacked brew/cmake).

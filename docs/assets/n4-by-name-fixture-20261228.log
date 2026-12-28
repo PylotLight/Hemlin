@@ -1,0 +1,131 @@
+# N4 by-name fixture loop — 2026-12-28 (astra)
+
+The tap-then-by-name install path (user correction: install into the tap
+repo so it "can just be installed BY NAME, with the tap separate"),
+proven from a clean tap per formula-plan.md §"Evidence required before
+publishing (N4 gate)".
+
+Environment: macOS arm64; Homebrew 7.0.22-207-gb74f232; blood 0.0.25
+(store vintage #e480e909); limactl present. Scratch root
+`$T3TMP/hemvm-n4`. The fixture loop's prefix is isolated by giving the
+scratch prefix its own repo root (copied `bin/brew` + symlinked
+`Library/`), which makes the Cellar prefix-local — the brew-7
+equivalent of the removed `--prefix` (Tier 3; `bin/brew` at mode 555
+for the install sandbox's brew-file check).
+
+## 1. Clean tap — the tap step is separate from the install step
+
+    remote HEAD (git ls-remote origin refs/heads/main):
+      2ed86b37ecf05572529f7ad0df856980cba78b25
+    local HEAD before: 2ed86b3… (0 dirty entries; matches remote)
+    brew untap pylotlight/tap        (unlinks; checkout retained while
+                                      installed formulae reference it)
+    rm -rf the tap checkout
+    brew tap pylotlight/tap          → "Cloning into
+                                      …/Taps/pylotlight/homebrew-tap..."
+                                      → "Tapped 5 casks and 1 formula"
+    fresh clone HEAD: 2ed86b3… == remote HEAD
+    reflog: 2ed86b3 HEAD@{0}: clone: from https://github.com/pylotlight/homebrew-tap
+    Formula/hemvm.rb sha256: 20112b53591d9ed34579b1133f8964cbfe9495ce59116321a2c27ebda20718df
+
+Formula tarball (the formula `url`): `v0.2.0.tar.gz` sha256
+`d79cda6d4f41409942eda3647540614131273af6b7de91e669971b3174594071` —
+the curl of the tag archive matches the formula `sha256` field.
+
+## 2. Trust step (brew 7, per-user)
+
+The scratch-HOME install first refused the formula:
+
+    Error: Refusing to load formula pylotlight/tap/hemvm from untrusted
+    tap pylotlight/tap.
+
+`brew trust pylotlight/tap` under the scratch HOME writes
+`~/.homebrew/trust.json` → `{"trustedtaps": ["pylotlight/tap"]}`. The
+trust step is per-user and separate from the tap step; the tap README
+now documents it.
+
+## 3. Bare-name install (no tap qualifier)
+
+    HOME=<scratch> brew install hemvm
+    ==> Fetching downloads for: hemvm
+    ✔︎ Formula hemvm (0.2.0)
+    ==> Installing hemvm from pylotlight/tap
+    🍺  …/prefix/Cellar/hemvm/0.2.0: 10 files, 661.3KB, built in 21 seconds
+
+The bare name resolved through the tapped formula (no
+`pylotlight/tap/` qualifier anywhere). Build prerequisite: the formula
+finds `blood` via its loud-fallback path — the prerequisite was linked
+into the scratch prefix bin (`blood 0.0.25 (store vintage #e480e909)`).
+A second install of the same formula rebuilt in 18 seconds with the
+same file set.
+
+## 4. Smoke
+
+    hemvm --version            → "hemvm 0.2.0"            rc 0
+    hemvm --help               → byte-exact match against the
+                                 tarball's cli/main.blood USAGE literal
+    codesign --verify …/libexec/hemvm-vm  → valid on disk
+      designated requirement: cdhash H"c31b1da0e46e96e62d93d494ed6a24fd6fa37819"
+
+Installed file set (Cellar): `bin/hemvm`, `libexec/hemvm-vm`,
+`share/zsh/site-functions/_hemvm`,
+`share/fish/vendor_completions.d/hemvm.fish`, `share/man/man1/hemvm.1`
+(+ INSTALL_RECEIPT, LICENSE, README, sbom.spdx.json, .brew/hemvm.rb).
+
+Scratch HOME after install: `~/.homebrew/trust.json` + brew's own
+caches only — **no** `~/.hemvm`, no docker context, no guest directory
+(the install-creates-no-home-state contract holds).
+
+## 5. The status pair
+
+Fresh scratch HOME:
+
+    HOME=<scratch> LIMA_HOME=<scratch>/.hemlin-lima-hemlin hemvm status
+    → "HemVM instance hemlin absent"   rc 0
+
+Legacy fixture HOME (`.ferritin-lima-v2/ferritin/lima.yaml` +
+`diffdisk` state disk + `ferritin`/`ferritin-native`/`hemlin-native`
+docker contexts + `.docker/config.json`):
+
+    HOME=<fixture> LIMA_HOME=<fixture>/.ferritin-lima-v2 hemvm status
+    → resolves the legacy instance (old home → `ferritin`), limactl
+      lists it (NAME ferritin … DIR ~/.ferritin-lima-v2/ferritin),
+      rc 0. The `portForwards[0].hostSocket … UNIX_PATH_MAX` warning
+      is the fixture's long scratch path, not a formula fault.
+
+## 6. Upgrade + re-smoke
+
+    brew upgrade hemvm   (installed, latest tag)
+    → "Warning: pylotlight/tap/hemvm 0.2.0 already installed"   rc 0
+
+The no-op verdict is the honest one: the formula has a single version
+(v0.2.0 == the tag); a version-bump upgrade needs the next tag. The
+re-smoke after the upgrade repeated `--version` and the byte-exact
+`--help`, and the fixture snapshots were byte-identical.
+
+## 7. Uninstall + byte identity
+
+    brew uninstall hemvm
+    → "Uninstalling …/Cellar/hemvm/0.2.0... (10 files, 661.3KB)"  rc 0
+
+Prefix residue: Cellar empty; `bin/` retains only the scaffolding
+(the `brew` script + the `blood` prerequisite link); `opt/` gone.
+The **user prefix** (/opt/homebrew) is untouched: `hemvm 0.2.0`
+still installed, `/opt/homebrew/bin/hemvm` link intact.
+
+Fixture home, contexts and state disks — shasum of every file plus the
+full directory listing, baseline vs post-uninstall:
+
+    diff snap-0-baseline.txt snap-4-final.txt  → empty
+    BYTE-IDENTICAL — install → upgrade → uninstall left the fixture
+    home, docker contexts and the state disk untouched.
+
+## Open at release time (unchanged)
+
+- The wrapper/`libexec` env export that makes `hemvm native run` find
+  the launcher from an arbitrary cwd without the user setting
+  `HEMVM_VM_LAUNCHER` (wiring decision 2's own wording; the formula
+  caveat carries the contract, and the `pick_launcher` unit tests cover
+  the precedence).
+- The hemvm v0.2.0 GitHub Release object (the tag archive already
+  serves the formula; hemlin-os v0.2.0 has its release cut).

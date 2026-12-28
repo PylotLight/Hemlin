@@ -1,0 +1,87 @@
+2026-12-28  x86_64 live 0.3.0  console baseline only
+SHA256 (shasum -a 256)
+51d73940cfe265f784339ebb700ac2e7fb2ffa3806056b2cd1bdfeda8787dbbe  hemlin-os-0.3.0-x86_64-live.iso
+05f6db65011186453bb92acef78bd165ac177e502323e405e7f82cb2261d3fd8  hemlin-os-0.3.0-x86_64-live.img
+
+ISO inventory (tar -tvf, bytes)
+33554432 esp-boot.img
+15483904 EFI/BOOT/BOOTX64.EFI
+ 9928704 rootfs.squashfs
+
+QEMU q35 TCG, -cpu max -smp 4 -m 1024 -nodefaults -device virtio-vga
+edk2 x86_64 code pflash, qemu-xhci, usb-kbd, -nic none, read-only ide-cd
+Serial excerpts (CR and terminal colors removed)
+S99live: rootfs.squashfs from /dev/sr0 (iso9660)
+S99live: squashfs mounted at /newroot
+Starting dropbear sshd: OK
+HEMLIN_X86_64_LIVE_OK
+login[155]: root login on 'console'
+7.3.11
+0 EFI VGA
+ls: /dev/dri: No such file or directory
+ls: /dev/input/: No such file or directory
+crw-------    1 root     root       29,   0 Dec 28 00:34 /dev/fb0
+ls: /sys/class/drm: No such file or directory
+[    0.946710] pci 0000:00:01.0: [1af4:1050] type 00 class 0x030000 conventional PCI endpoint
+[    1.418713] efifb: probing for efifb
+[    1.419181] efifb: framebuffer at 0x80000000, using 4000k, total 4000k
+[    1.419262] efifb: mode is 1280x800x32, linelength=5120, pages=1
+[    1.433456] fb0: EFI VGA frame buffer device
+[   21.038890] reboot: Power down
+
+tests/live-media.py --gui against these same release bytes (negative control)
+paired           /dev/vda vfat     login, Power down, exit 0
+ide-cd           /dev/sr0 iso9660  login, Power down, exit 0
+usb-storage      /dev/sda iso9660  login, Power down, exit 0
+FAT alone        /dev/vda vfat     login, Power down, exit 0
+== HemVM none / Weston headless ==
+HEMLIN_X86_64_LIVE_OK
+hemlin login: root
+SERIAL_READY
+Missing live GUI launcher
+GUI_FAILED
+RuntimeError: GUI proof failed for headless
+
+Independent GUI build attempt (bash scripts/x86_64.sh live-gui)
+Control socket connect(…/hemlin/ssh.sock): Operation not permitted
+ssh: connect to host 127.0.0.1 port 54869: Operation not permitted
+tar: Write error
+exit 255 before transfer
+
+Separate serial-only test of the new hemlin-live-info script in release
+0.3.0, via HemVM --headless --offline. Display variables were test inputs,
+so the display line is excluded. No compositor ran. Selected output
+System settings
+  Host       hemlin    1 CPUs
+  Root       squashfs ro
+  Network    lo sit0
+Disks   (RO = kernel read-only flag)
+NAME TYPE  SIZE RO MOUNTPOINT
+sr0  rom  88.6M  1
+Power down, exit 0
+
+Follow-up (a8bb5e5), serial-only. Executed the report and the session
+text assertions from tests/live-gui.sh in two disposable release boots.
+No graphical client or portal was running. Display test inputs omitted.
+
+HemVM --headless --offline, optical only
+  Host       hemlin    CPUs 1
+  Root       squashfs ro
+  IPv4       offline
+  Gateway    none
+  Access     root    SSH key-only    enrolled keys 0
+NAME TYPE  SIZE RO MOUNTPOINT
+sr0  rom  88.6M  1
+Power down, exit 0
+
+QEMU virtio-vga, virtio-net restrict=off, local ephemeral Ed25519
+enrollment and a read-only FAT companion in place of the payload disk
+  Host       hemlin    CPUs 4
+  Root       squashfs ro
+  IPv4       10.0.2.15/24
+  Gateway    10.0.2.2
+  Access     root    SSH key-only    enrolled keys 1
+NAME TYPE  SIZE RO MOUNTPOINT
+sr0  rom  88.6M  1
+vda  disk  128M  1
+Power down, exit 0

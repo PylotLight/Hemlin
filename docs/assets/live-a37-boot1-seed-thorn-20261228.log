@@ -1,0 +1,700 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00011 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x5,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00011 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x5,0xFFFF,0x0)
+[    0.000000] Linux version 7.3.11 (lochy@lima-hemlin) (x86_64-linux-gnu-gcc (GCC) 16.2.1 20260819 (Red Hat Cross 16.2.1-1), GNU ld version 2.47.20260726) #2 SMP PREEMPT_DYNAMIC Mon Dec 28 04:19:47 AEDT 2026
+[    0.000000] Command line: 
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff]  System RAM
+[    0.000000] BIOS-e820: [gap 0x00000000000a0000-0x00000000000fffff]
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff]  ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000808000-0x000000000080afff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff]  ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000000080c000-0x0000000000811fff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x0000000000812000-0x0000000000812fff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000813000-0x0000000000813fff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x0000000000814000-0x00000000008fffff]  ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000900000-0x000000007e93efff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000007e93f000-0x000000007e9fffff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x000000007ea00000-0x000000007fbbbfff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000007fbbc000-0x000000007fe3bfff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x000000007fe3c000-0x000000007fe4dfff]  ACPI data
+[    0.000000] BIOS-e820: [mem 0x000000007fe4e000-0x000000007fecdfff]  ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000007fece000-0x000000007fedbfff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff]  ACPI NVS
+[    0.000000] BIOS-e820: [gap 0x0000000080000000-0x00000000dfffffff]
+[    0.000000] BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x00000000f0000000-0x00000000ffffffff]
+[    0.000000] BIOS-e820: [mem 0x0000000100000000-0x000000013fffffff]  System RAM
+[    0.000000] BIOS-e820: [gap 0x0000000140000000-0x000000fcffffffff]
+[    0.000000] BIOS-e820: [mem 0x000000fd00000000-0x000000ffffffffff]  device reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] efi: EFI v2.7 by EDK II
+[    0.000000] efi: SMBIOS=0x7fc50000 ACPI=0x7fe4d000 ACPI 2.0=0x7fe4d014 MEMATTR=0x7dd07298 RNG=0x7fe42018 
+[    0.000000] random: crng init done
+[    0.000000] DMI: SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (Q35 + ICH9, 2009), BIOS edk2-stable202608-prebuilt.qemu.org 08/12/2026
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] tsc: Fast TSC calibration using PIT
+[    0.000000] tsc: Detected 1000.044 MHz processor
+[    0.000864] last_pfn = 0x140000 max_arch_pfn = 0x10000000000
+[    0.001313] MTRR map: 4 entries (2 fixed + 2 variable; max 18), built from 8 variable MTRRs
+[    0.001441] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.002236] last_pfn = 0x7fedc max_arch_pfn = 0x10000000000
+[    0.024016] Using GB pages for direct mapping
+[    0.028055] Secure boot disabled
+[    0.028265] ACPI: Early table checksum verification disabled
+[    0.028624] ACPI: RSDP 0x000000007FE4D014 000024 (v02 BOCHS )
+[    0.028814] ACPI: XSDT 0x000000007FE4C0E8 000054 (v01 BOCHS  BXPC     00000001      01000013)
+[    0.029343] ACPI: FACP 0x000000007FE48000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029746] ACPI: DSDT 0x000000007FE49000 00221D (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029796] ACPI: FACS 0x000000007FEAC000 000040
+[    0.029832] ACPI: APIC 0x000000007FE47000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029851] ACPI: HPET 0x000000007FE46000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029868] ACPI: MCFG 0x000000007FE45000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029885] ACPI: WAET 0x000000007FE44000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029903] ACPI: BGRT 0x000000007FE43000 000038 (v01 INTEL  EDK2     00000002      01000013)
+[    0.029962] ACPI: Reserving FACP table memory at [mem 0x7fe48000-0x7fe480f3]
+[    0.029985] ACPI: Reserving DSDT table memory at [mem 0x7fe49000-0x7fe4b21c]
+[    0.029991] ACPI: Reserving FACS table memory at [mem 0x7feac000-0x7feac03f]
+[    0.029997] ACPI: Reserving APIC table memory at [mem 0x7fe47000-0x7fe4708f]
+[    0.030003] ACPI: Reserving HPET table memory at [mem 0x7fe46000-0x7fe46037]
+[    0.030008] ACPI: Reserving MCFG table memory at [mem 0x7fe45000-0x7fe4503b]
+[    0.030014] ACPI: Reserving WAET table memory at [mem 0x7fe44000-0x7fe44027]
+[    0.030020] ACPI: Reserving BGRT table memory at [mem 0x7fe43000-0x7fe43037]
+[    0.031442] ACPI: PM-Timer IO Port: 0x608
+[    0.031716] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.032062] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.032178] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.032335] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.032353] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.032419] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.032427] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.032556] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.032581] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.032885] CPU topo: Max. logical packages:   1
+[    0.032910] CPU topo: Max. logical nodes:      1
+[    0.032917] CPU topo: Num. nodes per package:  1
+[    0.032956] CPU topo: Max. logical dies:       1
+[    0.032963] CPU topo: Max. dies per package:   1
+[    0.032999] CPU topo: Max. threads per core:   1
+[    0.033087] CPU topo: Num. cores per package:     4
+[    0.033097] CPU topo: Num. threads per package:   4
+[    0.033102] CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+[    0.033650] [gap 0x80000000-0xdfffffff] available for PCI devices
+[    0.034086] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+[    0.034374] Zone ranges:
+[    0.034387]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.034431]   DMA32    [mem 0x0000000001000000-0x00000000ffffffff]
+[    0.034440]   Normal   [mem 0x0000000100000000-0x000000013fffffff]
+[    0.034451] Movable zone start for each node
+[    0.034485] Early memory node ranges
+[    0.034501]   node   0: [mem 0x0000000000001000-0x000000000009ffff]
+[    0.034512]   node   0: [mem 0x0000000000100000-0x00000000007fffff]
+[    0.034518]   node   0: [mem 0x0000000000808000-0x000000000080afff]
+[    0.034523]   node   0: [mem 0x000000000080c000-0x0000000000811fff]
+[    0.034529]   node   0: [mem 0x0000000000813000-0x0000000000813fff]
+[    0.034534]   node   0: [mem 0x0000000000900000-0x000000007e93efff]
+[    0.034539]   node   0: [mem 0x000000007ea00000-0x000000007fbbbfff]
+[    0.034545]   node   0: [mem 0x000000007fece000-0x000000007fedbfff]
+[    0.034550]   node   0: [mem 0x0000000100000000-0x000000013fffffff]
+[    0.034613] Initmem setup node 0 [mem 0x0000000000001000-0x000000013fffffff]
+[    0.038556] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.038790] On node 0, zone DMA: 96 pages in unavailable ranges
+[    0.038800] On node 0, zone DMA: 8 pages in unavailable ranges
+[    0.038805] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.038811] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.038896] On node 0, zone DMA: 236 pages in unavailable ranges
+[    0.058816] On node 0, zone DMA32: 193 pages in unavailable ranges
+[    0.058907] On node 0, zone DMA32: 786 pages in unavailable ranges
+[    0.070213] On node 0, zone Normal: 292 pages in unavailable ranges
+[    0.070385] setup_percpu: NR_CPUS:64 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+[    0.078916] percpu: Embedded 47 pages/cpu s162968 r0 d29544 u524288
+[    0.080280] Kernel command line: console=tty0 console=ttyS0,115200 panic=-1 
+[    0.081198] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.091623] Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+[    0.097123] Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.099155] software IO TLB: area num 4.
+[    0.425146] Built 1 zonelists, mobility grouping on.  Total pages: 784818
+[    0.425319] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.449426] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+[    0.457300] Dynamic Preempt: lazy
+[    0.459679] rcu: Preemptible hierarchical RCU implementation.
+[    0.459697] rcu: 	RCU event tracing is enabled.
+[    0.459712] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=4.
+[    0.459826] 	Trampoline variant of Tasks RCU enabled.
+[    0.459833] 	Tracing variant of Tasks RCU enabled.
+[    0.459927] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.459947] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=4
+[    0.460783] RCU Tasks: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.485654] NR_IRQS: 4352, nr_irqs: 72, preallocated irqs: 16
+[    0.492585] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.493242] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.496989] Console: colour dummy device 80x25
+[    0.497281] printk: legacy console [tty0] enabled
+[    0.501732] printk: console [ttyS0] enabled
+[    0.616339] ACPI: Core revision 20260408
+[    0.620872] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.625460] APIC: Switch to symmetric I/O mode setup
+[    0.629329] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.647958] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0xe6a40a5fb8, max_idle_ns: 440795232978 ns
+[    0.649474] Calibrating delay loop (skipped), value calculated using timer frequency.. 2000.08 BogoMIPS (lpj=4000176)
+[    0.654406] x86/cpu: User Mode Instruction Prevention (UMIP) activated
+[    0.661951] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.662751] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.663864] mitigations: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    0.665406] Speculative Store Bypass: Vulnerable
+[    0.666026] Spectre V2 : Mitigation: Retpolines
+[    0.666604] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.667664] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    0.670677] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.675040] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.677462] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.678347] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    0.679295] x86/fpu: Supporting XSAVE feature 0x80000: 'APX registers'
+[    0.680109] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.681046] x86/fpu: xstate_offset[9]: 2688, xstate_sizes[9]:    8
+[    0.681454] x86/fpu: xstate_offset[19]:  960, xstate_sizes[19]:  128
+[    0.682175] x86/fpu: Enabled xstate features 0x80207, context size is 2696 bytes, using 'standard' format.
+[    0.801086] pid_max: default: 32768 minimum: 301
+[    0.810097] Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.813445] Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.822521] VFS: Finished mounting rootfs on nullfs
+[    0.944743] smpboot: CPU0: AMD QEMU TCG CPU version 2.5+ (family: 0x6, model: 0x6, stepping: 0x3)
+[    0.948467] Performance Events: PMU not available due to virtualization, using software events only.
+[    0.952203] signal: max sigframe size: 3232
+[    0.953796] rcu: Hierarchical SRCU implementation.
+[    0.954388] rcu: 	Max phase no-delay instances is 1000.
+[    0.958920] smp: Bringing up secondary CPUs ...
+[    0.961406] smpboot: x86: Booting SMP configuration:
+[    0.962404] .... node  #0, CPUs:      #1 #2 #3
+[    0.136291] calibrate_delay_direct() dropping max bogoMips estimate 0 = 5103000
+[    0.136291] calibrate_delay_direct() dropping max bogoMips estimate 4 = 4231000
+[    0.136291] calibrate_delay_direct() dropping min bogoMips estimate 3 = 3764500
+[    0.136291] calibrate_delay_direct() dropping min bogoMips estimate 1 = 3646000
+[    1.250174] smp: Brought up 1 node, 4 CPUs
+[    1.250739] smpboot: Total of 4 processors activated (8001.52 BogoMIPS)
+[    1.256472] Memory: 2944224K/3139272K available (9823K kernel code, 1504K rwdata, 1544K rodata, 11656K init, 336K bss, 189676K reserved, 0K cma-reserved)
+[    1.262867] devtmpfs: initialized
+[    1.270097] ACPI: PM: Registering ACPI NVS region [mem 0x00800000-0x00807fff] (32768 bytes)
+[    1.270599] ACPI: PM: Registering ACPI NVS region [mem 0x0080b000-0x0080bfff] (4096 bytes)
+[    1.270970] ACPI: PM: Registering ACPI NVS region [mem 0x00814000-0x008fffff] (966656 bytes)
+[    1.271434] ACPI: PM: Registering ACPI NVS region [mem 0x7fe4e000-0x7fecdfff] (524288 bytes)
+[    1.271854] ACPI: PM: Registering ACPI NVS region [mem 0x7ff60000-0x7fffffff] (655360 bytes)
+[    1.273481] posixtimers hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    1.275014] futex hash table entries: 1024 (65536 bytes on 1 NUMA nodes, total 64 KiB, linear).
+[    1.277406] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    1.285864] thermal_sys: Registered thermal governor 'step_wise'
+[    1.286350] cpuidle: using governor ladder
+[    1.298320] efi: Freeing EFI boot services memory: 39448K
+[    1.300044] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    1.301406] PCI: Using configuration type 1 for base access
+[    1.301944] mtrr: your CPUs had inconsistent fixed MTRR settings
+[    1.302217] mtrr: your CPUs had inconsistent variable MTRR settings
+[    1.302479] mtrr: your CPUs had inconsistent MTRRdefType settings
+[    1.302835] mtrr: probably your BIOS does not setup all CPUs.
+[    1.303072] mtrr: corrected configuration.
+[    1.309150] ACPI: Added _OSI(Module Device)
+[    1.309320] ACPI: Added _OSI(Processor Device)
+[    1.309358] ACPI: Added _OSI(Processor Aggregator Device)
+[    1.330789] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    1.341439] ACPI: \_SB_: platform _OSC: OS support mask [002a7eee]
+[    1.343236] ACPI: Interpreter enabled
+[    1.343856] ACPI: PM: (supports S0 S3 S5)
+[    1.343917] ACPI: Using IOAPIC for interrupt routing
+[    1.349575] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    1.349664] PCI: Ignoring E820 reservations for host bridge windows
+[    1.350968] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    1.377922] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    1.378298] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments HPX-Type3]
+[    1.378411] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    1.382208] PCI host bridge to bus 0000:00
+[    1.382395] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    1.382472] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    1.382514] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    1.382573] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    1.382631] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    1.382688] pci_bus 0000:00: root bus resource [mem 0xc000000000-0xc7ffffffff window]
+[    1.382803] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    1.382918] acpi PNP0A08:00: OS native features: SHPCHotplug- PCIeHotplug- PME- AER- DPC- LTR-
+[    1.384960] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    1.389403] pci 0000:00:01.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    1.389804] pci 0000:00:01.0: BAR 0 [io  0x6260-0x627f]
+[    1.390065] pci 0000:00:01.0: BAR 4 [mem 0xc000000000-0xc000003fff 64bit pref]
+[    1.390195] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]
+[    1.391561] pci 0000:00:02.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    1.392057] pci 0000:00:02.0: BAR 0 [mem 0x80000000-0x80ffffff pref]
+[    1.392117] pci 0000:00:02.0: BAR 2 [mem 0x81045000-0x81045fff]
+[    1.392162] pci 0000:00:02.0: ROM [mem 0xffff0000-0xffffffff pref]
+[    1.392468] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    1.393242] pci 0000:00:03.0: [1b36:000d] type 00 class 0x0c0330 PCIe Root Complex Integrated Endpoint
+[    1.397432] pci 0000:00:03.0: BAR 0 [mem 0xc000014000-0xc000017fff 64bit]
+[    1.398379] pci 0000:00:03.0: enabling Extended Tags
+[    1.400878] pci 0000:00:04.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.401336] pci 0000:00:04.0: BAR 0 [io  0x6180-0x61ff]
+[    1.401389] pci 0000:00:04.0: BAR 1 [mem 0x81044000-0x81044fff]
+[    1.401406] pci 0000:00:04.0: BAR 4 [mem 0xc000004000-0xc000007fff 64bit pref]
+[    1.401732] pci 0000:00:05.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.402848] pci 0000:00:05.0: BAR 0 [io  0x6100-0x617f]
+[    1.402903] pci 0000:00:05.0: BAR 1 [mem 0x81043000-0x81043fff]
+[    1.403036] pci 0000:00:05.0: BAR 4 [mem 0xc000008000-0xc00000bfff 64bit pref]
+[    1.404860] pci 0000:00:06.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.405344] pci 0000:00:06.0: BAR 0 [io  0x6080-0x60ff]
+[    1.405399] pci 0000:00:06.0: BAR 1 [mem 0x81042000-0x81042fff]
+[    1.405406] pci 0000:00:06.0: BAR 4 [mem 0xc00000c000-0xc00000ffff 64bit pref]
+[    1.406412] pci 0000:00:07.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.407260] pci 0000:00:07.0: BAR 0 [io  0x6000-0x607f]
+[    1.407487] pci 0000:00:07.0: BAR 1 [mem 0x81041000-0x81041fff]
+[    1.407487] pci 0000:00:07.0: BAR 4 [mem 0xc000010000-0xc000013fff 64bit pref]
+[    1.407487] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    1.407487] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    1.407737] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    1.408207] pci 0000:00:1f.2: BAR 4 [io  0x6240-0x625f]
+[    1.408263] pci 0000:00:1f.2: BAR 5 [mem 0x81040000-0x81040fff]
+[    1.408769] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    1.409212] pci 0000:00:1f.3: BAR 4 [io  0x6200-0x623f]
+[    1.415725] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    1.416294] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    1.417614] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    1.418910] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    1.419400] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    1.419864] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    1.420318] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    1.420454] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    1.420454] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    1.420454] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    1.420454] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    1.420454] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    1.420454] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    1.420454] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    1.420454] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    1.420454] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    1.423200] iommu: Default domain type: Translated
+[    1.423277] iommu: DMA domain TLB invalidation policy: lazy mode
+[    1.426862] SCSI subsystem initialized
+[    1.429487] ACPI: bus type USB registered
+[    1.429817] usbcore: registered new interface driver usbfs
+[    1.430027] usbcore: registered new interface driver hub
+[    1.430183] usbcore: registered new device driver usb
+[    1.430426] pps_core: LinuxPPS API ver. 1 registered
+[    1.430465] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    1.430587] PTP clock support registered
+[    1.432134] efivars: Registered efivars operations
+[    1.435199] PCI: Using ACPI for IRQ routing
+[    1.437406] e820: register RAM buffer resource [mem 0x0080b000-0x008fffff]
+[    1.437406] e820: register RAM buffer resource [mem 0x00812000-0x008fffff]
+[    1.437406] e820: register RAM buffer resource [mem 0x00814000-0x008fffff]
+[    1.437406] e820: register RAM buffer resource [mem 0x7e93f000-0x7fffffff]
+[    1.437406] e820: register RAM buffer resource [mem 0x7fbbc000-0x7fffffff]
+[    1.437406] e820: register RAM buffer resource [mem 0x7fedc000-0x7fffffff]
+[    1.444521] pci 0000:00:02.0: vgaarb: setting as boot VGA device
+[    1.444638] pci 0000:00:02.0: vgaarb: bridge control possible
+[    1.444709] pci 0000:00:02.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    1.444784] vgaarb: loaded
+[    1.445407] clocksource: Switched to clocksource tsc-early
+[    1.446192] acpi PNP0C01:00: Reserved [mem 0xe0000000-0xefffffff]
+[    1.447919] pnp: PnP ACPI init
+[    1.449421] ACPI: IRQ 4 override to edge(!), high(!)
+[    1.451119] pnp: PnP ACPI: found 3 devices
+[    1.472046] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    1.472917] NET: Registered PF_INET protocol family
+[    1.474813] IP idents hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    1.483079] tcp_listen_portaddr_hash hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    1.483316] TCP established hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    1.483741] TCP bind hash table entries: 32768 (order: 8, 1048576 bytes, linear)
+[    1.484492] TCP: Hash tables configured (established 32768 bind 32768)
+[    1.485681] UDP hash table entries: 2048 (order: 5, 131072 bytes, linear)
+[    1.486581] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    1.486884] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]: can't claim; no compatible bridge window
+[    1.487687] pci 0000:00:01.0: ROM [mem 0x81000000-0x8103ffff pref]: assigned
+[    1.487973] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    1.488015] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    1.488054] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    1.488096] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    1.488137] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    1.488178] pci_bus 0000:00: resource 9 [mem 0xc000000000-0xc7ffffffff window]
+[    1.492104] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[    1.497460] PCI: CLS 0 bytes, default 64
+[    1.497777] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    1.497824] software IO TLB: mapped [mem 0x0000000077f3c000-0x000000007bf3c000] (64MB)
+[    1.500711] workingset: timestamp_bits=62 (anon: 57) max_order=20 bucket_order=0 (anon: 0)
+[    1.502097] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    1.502706] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 252)
+[    1.502841] io scheduler mq-deadline registered
+[    1.502929] io scheduler kyber registered
+[    1.507929] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    1.508700] ACPI: button: Power Button [PWRF]
+[    1.517656] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    1.521310] ACPI: \_SB_.GSIE: Enabled at IRQ 20
+[    1.525846] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    1.595180] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    1.598039] 00:02: ttyS0 I/O:0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    1.618247] loop: module loaded
+[    1.619178] virtio_blk virtio1: 4/0/0 default/read/poll queues
+[    1.623444] virtio_blk virtio1: [vda] 65536 512-byte logical blocks (33.6 MB/32.0 MiB)
+[    1.630191] virtio_blk virtio2: 4/0/0 default/read/poll queues
+[    1.632123] virtio_blk virtio2: [vdb] 98304 512-byte logical blocks (50.3 MB/48.0 MiB)
+[    1.633638] virtio_blk virtio3: 4/0/0 default/read/poll queues
+[    1.635527] virtio_blk virtio3: [vdc] 8388608 512-byte logical blocks (4.29 GB/4.00 GiB)
+[    1.636888] virtio_blk virtio4: 4/0/0 default/read/poll queues
+[    1.638692] virtio_blk virtio4: [vdd] 31640 512-byte logical blocks (16.2 MB/15.4 MiB)
+[    1.643087] ACPI: \_SB_.GSIA: Enabled at IRQ 16
+[    1.645633] ahci 0000:00:1f.2: AHCI vers 0001.0000, 32 command slots, 1.5 Gbps, SATA mode
+[    1.645720] ahci 0000:00:1f.2: 6/6 ports implemented (port mask 0x3f)
+[    1.645808] ahci 0000:00:1f.2: flags: 64bit ncq only 
+[    1.652061] scsi host0: ahci
+[    1.653781] scsi host1: ahci
+[    1.654710] scsi host2: ahci
+[    1.655721] scsi host3: ahci
+[    1.657673] scsi host4: ahci
+[    1.658945] scsi host5: ahci
+[    1.660161] ata1: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040100 irq 16 lpm-pol 1
+[    1.660267] ata2: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040180 irq 16 lpm-pol 1
+[    1.660330] ata3: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040200 irq 16 lpm-pol 1
+[    1.660389] ata4: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040280 irq 16 lpm-pol 1
+[    1.660446] ata5: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040300 irq 16 lpm-pol 1
+[    1.660503] ata6: SATA max UDMA/133 abar m4096@0x81040000 port 0x81040380 irq 16 lpm-pol 1
+[    1.668093] e1000e: Intel(R) PRO/1000 Network Driver
+[    1.668181] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    1.668327] Intel(R) 2.5G Ethernet Linux Driver
+[    1.668368] Copyright(c) 2018 Intel Corporation.
+[    1.671781] xhci_hcd 0000:00:03.0: xHCI Host Controller
+[    1.672108] xhci_hcd 0000:00:03.0: new USB bus registered, assigned bus number 1
+[    1.674182] xhci_hcd 0000:00:03.0: hcc params 0x00087001 hci version 0x100 quirks 0x0000000000000010
+[    1.674774] xhci_hcd 0000:00:03.0: xHCI Host Controller
+[    1.674782] xhci_hcd 0000:00:03.0: new USB bus registered, assigned bus number 2
+[    1.674782] xhci_hcd 0000:00:03.0: Host supports USB 3.0 SuperSpeed
+[    1.679873] hub 1-0:1.0: USB hub found
+[    1.680356] hub 1-0:1.0: 4 ports detected
+[    1.682461] usb usb2: We don't know the algorithms for LPM for this host, disabling LPM.
+[    1.683733] hub 2-0:1.0: USB hub found
+[    1.683897] hub 2-0:1.0: 4 ports detected
+[    1.685146] usbcore: registered new interface driver usb-storage
+[    1.685668] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    1.688336] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    1.688471] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    1.689275] efifb: probing for efifb
+[    1.689548] efifb: framebuffer at 0x80000000, using 4000k, total 4000k
+[    1.689593] efifb: mode is 1280x800x32, linelength=5120, pages=1
+[    1.689638] efifb: scrolling: redraw
+[    1.689689] efifb: Truecolor: size=8:8:8:8, shift=24:16:8:0
+[    1.692996] Console: switching to colour frame buffer device 160x50
+[    1.698630] fb0: EFI VGA frame buffer device
+[    1.699144] usbcore: registered new interface driver usbhid
+[    1.699208] usbhid: USB HID core driver
+[    1.700092] NET: Registered PF_INET6 protocol family
+[    1.701482] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input1
+[    1.705675] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[    1.707935] Segment Routing with IPv6
+[    1.708182] In-situ OAM (IOAM) with IPv6
+[    1.708461] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    1.710293] NET: Registered PF_PACKET protocol family
+[    1.714838] IPI shorthand broadcast: enabled
+[    1.726271] sched_clock: Marking stable (1592546010, 132291124)->(1727438993, -2601859)
+[    1.934825] usb 1-1: new high-speed USB device number 2 using xhci_hcd
+[    1.979360] ata1: SATA link down (SStatus 0 SControl 300)
+[    1.980516] ata5: SATA link down (SStatus 0 SControl 300)
+[    1.980829] ata2: SATA link down (SStatus 0 SControl 300)
+[    1.984932] ata6: SATA link up 1.5 Gbps (SStatus 113 SControl 300)
+[    1.987757] ata4: SATA link down (SStatus 0 SControl 300)
+[    1.987974] ata3: SATA link down (SStatus 0 SControl 300)
+[    1.988781] ata6.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[    1.989715] ata6.00: configured for UDMA/100
+[    1.994347] scsi 5:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[    2.020865] sr 5:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[    2.051711] cdrom: Uniform CD-ROM driver Revision: 3.20
+[    2.080795] input: QEMU QEMU USB Keyboard as /devices/pci0000:00/0000:00:03.0/usb1/1-1/1-1:1.0/0003:0627:0001.0001/input/input4
+[    2.139209] hid-generic 0003:0627:0001.0001: input: USB HID v1.11 Keyboard [QEMU QEMU USB Keyboard] on usb-0000:00:03.0-1/input0
+[    2.193996] clocksource: Watchdog remote CPU 2 read timed out
+[    2.280024] Freeing unused kernel image (initmem) memory: 11656K
+[    2.281858] Write protecting the kernel read-only data: 12288k
+[    2.286629] Freeing unused kernel image (text/rodata gap) memory: 416K
+[    2.289926] Freeing unused kernel image (rodata/data gap) memory: 504K
+[    2.291687] Run /init as init process
+Hemlin OS live 7.3.11 x86_64 pid1=init
+disk sr0 sectors=181508 ro=1
+disk vda sectors=65536 ro=0
+disk vdb sectors=98304 ro=0
+disk vdc sectors=8388608 ro=0
+disk vdd sectors=31640 ro=1
+net eth0
+net lo
+net sit0
+S99live: rootfs.squashfs from /dev/sr0 (iso9660)
+[    2.455575] loop0: detected capacity change from 0 to 19392
+S99live: squashfs mounted at /newroot
+[    2.513566] tsc: Refined TSC clocksource calibration: 999.999 MHz
+[    2.515486] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x1cd42c7a813, max_idle_ns: 881590565951 ns
+[    2.517808] clocksource: Switched to clocksource tsc
+Saving 256 bits of creditable seed for next boot
+Running sysctl: OK
+udhcpc: started, v1.38.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 10.0.2.15, server 10.0.2.2
+udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2, lease time 86400
+deleting routers
+adding dns 10.0.2.3
+S41live: udhcpc started on eth0
+No persistent location to store SSH host keys. New keys will be
+generated at each boot. Are you sure this is what you want to do?
+Starting dropbear sshd: OK
+Hemlin OS live 7.3.11 x86_64 pid1=init
+disk sr0 sectors=181508 ro=1
+disk vda sectors=65536 ro=0
+disk vdb sectors=98304 ro=0
+disk vdc sectors=8388608 ro=0
+disk vdd sectors=31640 ro=1
+net eth0
+net lo
+net sit0
+HEMLIN_X86_64_LIVE_OK
+
+Hemlin OS live (x86_64)
+hemlin login: root
+login[187]: root login on 'console'
+# nproc; ip route; cat /etc/resolv.conf; which ssh dbclient dropbearkey; cd /tmp
+; tar xf /dev/vdd; sh os/x86_64/S98storage start
+4
+default via 10.0.2.2 dev eth0 
+10.0.2.0/24 dev eth0 scope link  src 10.0.2.15 
+nameserver 10.0.2.3 # eth0
+/usr/bin/ssh
+/usr/bin/dbclient
+/usr/bin/dropbearkey
+[   10.484017]  vda: vda1
+mke2fs 1.47.4 (6-Mar-2025)
+Discarding device blocks:     0/31744           done                            
+Creating filesystem with 31744 1k blocks and 7936 inodes
+Filesystem UUID: 634108ec-dbed-4eac-ac69-628c6a745c43
+Superblock backups stored on blocks: 
+	8193, 24577
+
+Allocating group tables: 0/4   done                            
+Writing inode tables: 0/4   done                            
+Creating journal (1024 blocks): done
+Writing superblocks and filesystem accounting information: 0/4   done
+
+[   10.678740] EXT4-fs (vda1): mounted filesystem 634108ec-dbed-4eac-ac69-628c6a745c43 r/w with ordered data mode. Quota mode: disabled.
+[   10.700660] EXT4-fs (vda1): unmounting filesystem 634108ec-dbed-4eac-ac69-628c6a745c43.
+vda1 serial=hemlin-data-a sectors=63488 fs=ext4 token=written
+HEMLIN_X86_64_FS_OK
+[   11.590019]  vdb: vdb1
+mke2fs 1.47.4 (6-Mar-2025)
+Discarding device blocks:     0/48128           done                            
+Creating filesystem with 48128 1k blocks and 12048 inodes
+Filesystem UUID: 45cdaeb2-2ab9-4ad1-ac34-952455698bf4
+Superblock backups stored on blocks: 
+	8193, 24577, 40961
+
+Allocating group tables: 0/6   done                            
+Writing inode tables: 0/6   done                            
+Creating journal (4096 blocks): done
+Writing superblocks and filesystem accounting information: 0/6   done
+
+[   11.657798] EXT4-fs (vdb1): mounted filesystem 45cdaeb2-2ab9-4ad1-ac34-952455698bf4 r/w with ordered data mode. Quota mode: disabled.
+[   11.666921] EXT4-fs (vdb1): unmounting filesystem 45cdaeb2-2ab9-4ad1-ac34-952455698bf4.
+vdb1 serial=hemlin-data-b sectors=96256 fs=ext4 token=written
+HEMLIN_X86_64_FS_OK
+# mount -t ext4 -o nodev,nosuid /dev/vdc /run/data && export THORN_HOME=/run/dat
+a/thorn HOME=/run/data/home THORN_OFFLINE=1; cd /tmp; chmod +x thorn-linux-x64; 
+alias thorn=/tmp/thorn-linux-x64
+[   19.092208] EXT4-fs (vdc): recovery complete
+[   19.094717] EXT4-fs (vdc): mounted filesystem b73e97b1-2141-425f-8321-845231dc6e3b r/w with ordered data mode. Quota mode: disabled.
+# thorn --version; thorn list; ls -l /lib64; find $THORN_HOME/store/*-libc -name
+ 'ld-linux*' -o -name libc.so.6; ls $THORN_HOME/store/*-gcc-bootstrap; ls -l $HO
+ME/.local/bin; df -h /run/data
+thorn 0.3.15
+
+[1mInstalled[0m  [2m~/.local/bin[0m
+
+[36mmake            [0m4.4.1
+
+lrwxrwxrwx    1 root     root             3 Dec 27 17:01 [1;36m/lib64[m -> [1;34mlib[m
+/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/lib/x86_64-linux-gnu/libc.so.6
+/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/lib64/ld-linux-x86-64.so.2
+[0;0mdigest[m         [1;34mfiles[m          [0;0midentity.json[m  [0;0mreferences[m     [0;0mstandalone[m
+total 0
+lrwxrwxrwx    1 root     root            32 Dec 27 21:37 [1;36mmake[m -> [1;32m/run/data/thorn/profile/bin/make[m
+Filesystem                Size      Used Available Use% Mounted on
+/dev/vdc                  3.9G      1.7G      2.0G  45% /run/data
+# dropbearkey -t ed25519 -f /tmp/allowed | grep '^ssh-' | enroll; dropbearkey -t
+ ed25519 -f /tmp/other >/dev/null; dbclient -y -i /tmp/allowed root@127.0.0.1 'i
+d; echo KEY_ACCEPTED'; dbclient -y -i /tmp/other root@127.0.0.1 true; echo rejec
+t_rc=$?
+Generating 256 bit ed25519 key, this may take a while...
+enroll: 1 key(s) in /var/lib/dropbear/keys/authorized_keys
+Generating 256 bit ed25519 key, this may take a while...
+dbclient: 
+Host '127.0.0.1' key accepted unconditionally.
+(ssh-ed25519 fingerprint SHA256:4RyIVPoIAwEfz4V7W0lXr9FrbLfinSwFMFK2wd/opIg)
+
+uid=0(root) gid=0(root) groups=0(root),10(wheel)
+KEY_ACCEPTED
+
+dbclient: Connection to root@127.0.0.1:22 exited: No auth methods could be used.
+reject_rc=1
+# mount -t tmpfs tmpfs /lib && ln -s "$THORN_HOME"/store/*-libc/files/out/lib/x8
+6_64-linux-gnu /lib/x86_64-linux-gnu && ln -s x86_64-linux-gnu/ld-linux-x86-64.s
+o.2 /lib/ld-linux-x86-64.so.2
+# export PATH=$HOME/.local/bin:$PATH NO_COLOR=1; thorn install jq && thorn list 
+&& jq --version; ls /run/data/thorn/store/*-gcc-bootstrap/files/out/bin; ls /run
+/data/thorn/store/*-libc/files/out/usr/include | head; ls -l /tmp/nasd
+›  resolve    jq
++  installed  jq@1.8.2
+
+Installed  ~/.local/bin
+
+jq              1.8.2
+make            4.4.1
+
+jq-1.8.2
+[1;36maddr2line[m                         [1;36mstrings[m
+[1;36mar[m                                [1;36mstrip[m
+[1;36mas[m                                [1;32mx86_64-linux-gnu-addr2line[m
+[1;36mc++[m                               [1;32mx86_64-linux-gnu-ar[m
+[1;36mc++filt[m                           [1;32mx86_64-linux-gnu-as[m
+[1;32mc89-gcc[m                           [1;32mx86_64-linux-gnu-c++filt[m
+[1;32mc99-gcc[m                           [1;36mx86_64-linux-gnu-cpp[m
+[1;36mcc[m                                [1;32mx86_64-linux-gnu-cpp-12[m
+[1;36mcpp[m                               [1;32mx86_64-linux-gnu-dwp[m
+[1;36mcpp-12[m                            [1;32mx86_64-linux-gnu-elfedit[m
+[1;36mdwp[m                               [1;32mx86_64-linux-gnu-g++-12[m
+[1;36melfedit[m                           [1;36mx86_64-linux-gnu-gcc[m
+[1;36mg++[m                               [1;32mx86_64-linux-gnu-gcc-12[m
+[1;36mg++-12[m                            [1;36mx86_64-linux-gnu-gcc-ar[m
+[1;36mgcc[m                               [1;32mx86_64-linux-gnu-gcc-ar-12[m
+[1;36mgcc-12[m                            [1;36mx86_64-linux-gnu-gcc-nm[m
+[1;36mgcc-ar[m                            [1;32mx86_64-linux-gnu-gcc-nm-12[m
+[1;36mgcc-ar-12[m                         [1;36mx86_64-linux-gnu-gcc-ranlib[m
+[1;36mgcc-nm[m                            [1;32mx86_64-linux-gnu-gcc-ranlib-12[m
+[1;36mgcc-nm-12[m                         [1;36mx86_64-linux-gnu-gcov[m
+[1;36mgcc-ranlib[m                        [1;32mx86_64-linux-gnu-gcov-12[m
+[1;36mgcc-ranlib-12[m                     [1;36mx86_64-linux-gnu-gcov-dump[m
+[1;36mgcov[m                              [1;32mx86_64-linux-gnu-gcov-dump-12[m
+[1;36mgcov-12[m                           [1;36mx86_64-linux-gnu-gcov-tool[m
+[1;36mgcov-dump[m                         [1;32mx86_64-linux-gnu-gcov-tool-12[m
+[1;36mgcov-dump-12[m                      [1;36mx86_64-linux-gnu-gold[m
+[1;36mgcov-tool[m                         [1;32mx86_64-linux-gnu-gp-archive[m
+[1;36mgcov-tool-12[m                      [1;32mx86_64-linux-gnu-gp-collect-app[m
+[1;36mgold[m                              [1;32mx86_64-linux-gnu-gp-display-html[m
+[1;36mgp-archive[m                        [1;32mx86_64-linux-gnu-gp-display-src[m
+[1;36mgp-collect-app[m                    [1;32mx86_64-linux-gnu-gp-display-text[m
+[1;36mgp-display-html[m                   [1;32mx86_64-linux-gnu-gprof[m
+[1;36mgp-display-src[m                    [1;32mx86_64-linux-gnu-gprofng[m
+[1;36mgp-display-text[m                   [1;36mx86_64-linux-gnu-ld[m
+[1;36mgprof[m                             [1;32mx86_64-linux-gnu-ld.bfd[m
+[1;36mgprofng[m                           [1;32mx86_64-linux-gnu-ld.gold[m
+[1;36mld[m                                [1;36mx86_64-linux-gnu-lto-dump[m
+[1;36mld.bfd[m                            [1;32mx86_64-linux-gnu-lto-dump-12[m
+[1;36mld.gold[m                           [1;32mx86_64-linux-gnu-nm[m
+[1;36mlto-dump[m                          [1;32mx86_64-linux-gnu-objcopy[m
+[1;36mlto-dump-12[m                       [1;32mx86_64-linux-gnu-objdump[m
+[1;36mnm[m                                [1;32mx86_64-linux-gnu-ranlib[m
+[1;36mobjcopy[m                           [1;32mx86_64-linux-gnu-readelf[m
+[1;36mobjdump[m                           [1;32mx86_64-linux-gnu-size[m
+[1;36mranlib[m                            [1;32mx86_64-linux-gnu-strings[m
+[1;36mreadelf[m                           [1;32mx86_64-linux-gnu-strip[m
+[1;36msize[m
+ls: /run/data/thorn/store/*-libc/files/out/usr/include: No such file or directory
+total 92
+-rw-r--r--    1 501      20           75288 Dec 27 22:38 [0;0mhemlin_host.c[m
+-rw-r--r--    1 501      20            1033 Dec 27 15:59 [0;0mmain.blood[m
+-rw-r--r--    1 501      20             903 Dec 27 15:59 [0;0mpackage.blood[m
+-rw-r--r--    1 501      20              20 Dec 27 15:48 [0;0mpackage.lock[m
+-rw-r--r--    1 501      20            1617 Dec 27 15:48 [0;0msysfs.blood[m
+# QEMU 11.2.0 monitor - type 'help' for more information
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey r[K[D[D[D[D[D[D[D[D[Dsendkey r-[K[D[D[D[D[D[D[D[D[D[Dsendkey r-o[K[D[D[D[D[D[D[D[D[D[D[Dsendkey r-o-[K[D[D[D[D[D[D[D[D[D[D[D[Dsendkey r-o-o[K[D[D[D[D[D[D[D[D[D[D[D[D[Dsendkey r-o-o-[K[D[D[D[D[D[D[D[D[D[D[D[D[D[Dsendkey r-o-o-t[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey c[K[D[D[D[D[D[D[D[D[Dsendkey ct[K[D[D[D[D[D[D[D[D[D[Dsendkey ctr[K[D[D[D[D[D[D[D[D[D[D[Dsendkey ctrl[K[D[D[D[D[D[D[D[D[D[D[D[Dsendkey ctrl-[K[D[D[D[D[D[D[D[D[D[D[D[D[Dsendkey ctrl-u[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey r[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey o[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey o[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey t[K
+(qemu) s[K[Dse[K[D[Dsen[K[D[D[Dsend[K[D[D[D[Dsendk[K[D[D[D[D[Dsendke[K[D[D[D[D[D[Dsendkey[K[D[D[D[D[D[D[Dsendkey [K[D[D[D[D[D[D[D[Dsendkey r[K[D[D[D[D[D[D[D[D[Dsendkey re[K[D[D[D[D[D[D[D[D[D[Dsendkey ret[K
+(qemu) login[188]: root login on 'tty1'
+s[K[Dsc[K[D[Dscr[K[D[D[Dscre[K[D[D[D[Dscree[K[D[D[D[D[Dscreen[K[D[D[D[D[D[Dscreend[K[D[D[D[D[D[D[Dscreendu[K[D[D[D[D[D[D[D[Dscreendum[K[D[D[D[D[D[D[D[D[Dscreendump[K[D[D[D[D[D[D[D[D[D[Dscreendump [K[D[D[D[D[D[D[D[D[D[D[Dscreendump /[K[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /U[K[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Us[K[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Use[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /User[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/l[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lo[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/loc[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/loch[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/r[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/re[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/rep[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repo[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/P[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Pe[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Per[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Pers[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Perso[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Person[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Persona[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/h[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/he[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hem[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/heml[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemli[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/d[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/do[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/doc[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/a[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/as[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/ass[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/asse[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/asset[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/l[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/li[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/liv[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a3[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-t[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tt[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.p[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.pn[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png [K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -f[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -f [K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -f p[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -f pn[K[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[D[Dscreendump /Users/lochy/repos/Personal/hemlin/docs/assets/live-a37-tty1.png -f png[K
+(qemu) 
+
+# thorn rollback && thorn list; test ! -e $HOME/.local/bin/jq && echo JQ_REMOVED
+; thorn install jq && jq --version; find $THORN_HOME/store -name stdio.h | head;
+ G=$(echo $THORN_HOME/store/*-gcc-bootstrap/files/out); export PATH=$G/bin:$PATH
+; gcc --version | head -1; ls $G
+−  removed    jq
+
+Installed  ~/.local/bin
+
+make            4.4.1
+
+JQ_REMOVED
+›  resolve    jq
++  installed  jq@1.8.2
+jq-1.8.2
+/run/data/thorn/store/41047ea4a3f367720daf360d8692fd5de1cbfb5ff636301e4faac701726ea846-gcc-bootstrap/files/out/include/c++/12/tr1/stdio.h
+/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/include/stdio.h
+/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/include/x86_64-linux-gnu/bits/stdio.h
+gcc (Debian 12.2.0-14+deb12u1) 12.2.0
+[1;34mbin[m      [1;34minclude[m  [1;34mlib[m      [1;34mshare[m
+# L=$(echo $THORN_HOME/store/*-libc/files/out); ls $L; ls $L/lib/x86_64-linux-gn
+u | head -12; gcc -O1 -pthread -I$L/include -I$L/include/x86_64-linux-gnu -c nas
+d/hemlin_host.c -o host.o; echo cc=$?
+[1;34minclude[m  [1;34mlib[m      [1;34mlib64[m    [1;34mshare[m
+Mcrt1.o
+Scrt1.o
+audit
+crt1.o
+crti.o
+crtn.o
+gconv
+gcrt1.o
+grcrt1.o
+ld-linux-x86-64.so.2
+libBrokenLocale.a
+libBrokenLocale.so
+/run/data/thorn/store/41047ea4a3f367720daf360d8692fd5de1cbfb5ff636301e4faac701726ea846-gcc-bootstrap/files/out/bin/../lib/gcc/x86_64-linux-gnu/12/cc1: error while loading shared libraries: libisl.so.23: cannot open shared object file: No such file or directory
+cc=1
+# find $G -name 'libisl*'; cat $L/lib/x86_64-linux-gnu/libc.so; ls -l /lib; ls /
+etc/init.d; wget -qO- http://127.0.0.1:8199/api/health; echo default_portal_rc=$
+?
+/run/data/thorn/store/41047ea4a3f367720daf360d8692fd5de1cbfb5ff636301e4faac701726ea846-gcc-bootstrap/files/out/share/gdb/auto-load/usr/lib/x86_64-linux-gnu/libisl.so.23.2.0-gdb.py
+/run/data/thorn/store/41047ea4a3f367720daf360d8692fd5de1cbfb5ff636301e4faac701726ea846-gcc-bootstrap/files/out/lib/x86_64-linux-gnu/libisl.so.23.2.0
+/run/data/thorn/store/41047ea4a3f367720daf360d8692fd5de1cbfb5ff636301e4faac701726ea846-gcc-bootstrap/files/out/lib/x86_64-linux-gnu/libisl.so.23
+/* GNU ld script
+   Use the shared library, but some functions are only in
+   the static library, so try that secondarily.  */
+OUTPUT_FORMAT(elf64-x86-64)
+GROUP ( /lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libc_nonshared.a  AS_NEEDED ( /lib64/ld-linux-x86-64.so.2 ) )
+total 0
+lrwxrwxrwx    1 root     root            37 Dec 27 23:06 [1;36mld-linux-x86-64.so.2[m -> [1;32mx86_64-linux-gnu/ld-linux-x86-64.so.2[m
+lrwxrwxrwx    1 root     root           122 Dec 27 23:06 [1;36mx86_64-linux-gnu[m -> [1;34m/run/data/thorn/store/9a7dd1019e5b66341b1b4a444c42222d5aa08581685f574ab0f5e34c61bb7d89-libc/files/out/lib/x86_64-linux-gnu[m
+[1;32mS01seedrng[m   [1;32mS11modules[m   [1;32mS50dropbear[m  [1;32mrcK[m
+[1;32mS02sysctl[m    [1;32mS41live[m      [1;32mS99live[m      [1;32mrcS[m
+wget: can't connect to remote host (127.0.0.1): Connection refused
+default_portal_rc=1
+# L=$(echo $THORN_HOME/store/*-libc/files/out); G=$(echo $THORN_HOME/store/*-gcc
+-bootstrap/files/out); export LD_LIBRARY_PATH=$G/lib/x86_64-linux-gnu:$L/lib/x86
+_64-linux-gnu PATH=$G/bin:$HOME/.local/bin:$PATH
+# export C_INCLUDE_PATH=$L/include:$L/include/x86_64-linux-gnu LIBRARY_PATH=$L/l
+ib/x86_64-linux-gnu; ls -ld /usr/lib; gcc -O1 -pthread -c nasd/hemlin_host.c -o 
+host.o; echo cc=$?
+drwxr-xr-x    2 root     root            33 Dec 27 15:48 [1;34m/usr/lib[m
+cc=0
+# ls -l host.o; cat /proc/cpuinfo | grep '^processor'; sync; umount /lib && umou
+nt /run/data && poweroff
+-rw-r--r--    1 root     root         74416 Dec 27 23:06 [0;0mhost.o[m
+processor	: 0
+processor	: 1
+processor	: 2
+processor	: 3
+[   68.210777] EXT4-fs (vdc): unmounting filesystem b73e97b1-2141-425f-8321-845231dc6e3b.
+# Stopping dropbear sshd: OK
+Seeding 256 bits and crediting
+Saving 256 bits of creditable seed for next boot
+umount: tmpfs busy - remounted read-only
+umount: dev busy - remounted read-only
+The system is going down NOW!
+Sent SIGTERM to all processes
+Sent SIGKILL to all processes
+Requesting system poweroff
+[   70.345799] ACPI: PM: Preparing to enter system sleep state S5
+[   70.349302] reboot: Power down

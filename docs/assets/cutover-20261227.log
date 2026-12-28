@@ -1,0 +1,138 @@
+# Gate 4 cutover evidence — 2026-12-27
+# Reference instance: ~/.ferritin-vm/native (bin/runtime rootfs 87687ea4…,
+#   Image e03d409b…; rebuilt with f21db29 listen-before-reconcile)
+# Legacy guest: ferritin (LIMA_HOME=~/.ferritin-lima-v2) — kept for rollback
+
+## B — backup of the legacy guest state (quiesced)
+== Backup of the legacy guest state -> /Users/lochy/.ferritin-vm/backup-20261227 ==
+B quiesce: 0 non-k3s containers running, 0 share sessions
+B images
+B   refs: 22
+B volumes
+B   volumes: 10
+B cluster
+B NAS state
+B done: 18 files, 3.0G
+
+## C — replay: restore + the restart that loads the state
+Reference instance already running (pid 55200, guest 192.168.64.42)
+== Replay /Users/lochy/.ferritin-vm/backup-20261227 -> /Users/lochy/.ferritin-vm/native ==
+C images
+C volumes
+C   246d10910edec2070d81b0c4e61b258d800736d2341e8114130479a2d6ee6692 restored
+C   3277470b28b8c23050ffb69a0ac8fa247ea97dcb89968aab65c091c7003bc3c7 restored
+C   3e534e82d8de6d2c0c237afa4db4d2119b9fb54be088f2d0b2c6a2438f7319a1 restored
+C   4e078d4b4fd72dfebc119a794d1032b24bffc6474c5192bc4a87c4979c8f7d60 restored
+C   52f096d3498d787ac19361c8ebb3d015ff3cc9177d3570b9d4ea75bfe1a2dd96 restored
+C   5cb3acf1758176934f324ab317a52a5edac60667b631c343d94fb446c597c978 restored
+C   6abe6742082f352529fbc7ca8c8182f701b8ef0b2bd07ac46c7dec8a70bf8597 restored
+C   8c74610df629e0a348d4c1c1fca2e6280012592aac5b8d4fa43adabbc3221706 restored
+C   f5d113eccd67de2875c15866c5a3b439a262c46c3a2c012083f7f3ac6a6fa4b5 restored
+C   f991c9144bd098014b695774bf533df0fbd088e782eaa64d8737d9f45384967c restored
+C cluster
+deployment.apps/nginx unchanged
+service/nginx unchanged
+deployment "nginx" successfully rolled out
+C NAS state
+C restart — nasd loads the state on the next boot (the gate-3 pattern)
+Stopping the reference guest (pid 55200) — it powers off cleanly
+Reference instance ready: pid 59083, guest 192.168.64.43
+C done
+
+## Rebuild + re-qualification of the runtime image (gate 3 on 87687ea4…)
+FERRITIN_BOOTTIMING wall=9.31s kernel_at_marker=0.120553s
+
+<title>Welcome to nginx!</title>
+
+<h1>Welcome to nginx!</h1>
+
+Native Docker, portal, k3s and ServiceLB passed
+
+FERRITIN_BOOTTIMING wall=3.71s kernel_at_marker=0.239383s
+
+Docker volume and Kubernetes state survived restart
+
+<title>Welcome to nginx!</title>
+
+<h1>Welcome to nginx!</h1>
+
+Native Docker, portal, k3s and ServiceLB passed
+
+Native workload restart check passed
+
+
+## Start — the reference instance on the rebuilt rootfs
+Reference instance ready: pid 60934, guest 192.168.64.44
+
+## Gates — A1-A4, recorded separately
+== Gate 4 — cutover gates (reference instance 60934) ==
+-- A1 AMD64 execution
+A1 profile: no qemu-x86_64 in the runtime rootfs
+A1 runtime: no binfmt handlers registered
+A1 runtime: AMD64 container refused (exec /bin/uname: exec format error)
+A1 legacy contrast: 32 qemu binfmt handlers on the Fedora guest
+A1 verdict: ABSENT — AMD64 execution rides qemu-user on the legacy guest only
+-- A2 mounts
+A2 state disk: /dev/vdb /run/state ext4 rw,nosuid,nodev,relatime 0 0
+A2 host/project mounts: 0 (lima virtiofs workspace only — ferritin-vm has no directory mounts)
+A2 verdict: PASS state disk (rw, persisted by gate 3); host mounts ABSENT by design
+-- A3 NAS accounts + storage privileges
+A3 image tools: useradd:absent adduser:present losetup:present mkfs.ext4:absent
+A3 daemon:   142 nobody   /usr/bin/ferritin-nasd — no privileged socket helper in the profile
+A3 portal: /api/users answered (43 bytes)
+A3 verdict: PARTIAL — portal + state serve; accounts/mkfs/share services need the legacy helper
+-- A4 NFS/Samba clients
+A4 image services: nfsd:absent smbd:absent exportfs:absent mount.nfs:absent
+A4 runtime: 0 share listeners in the guest
+A4 legacy contrast: 6 share listeners on the Fedora guest
+A4 verdict: ABSENT — NFS/Samba server+client land with the share services
+== gates recorded ==
+
+## D+E — verify: endpoints, checksums, readiness
+== Verify /Users/lochy/.ferritin-vm/native ==
+D docker
+engine=ferritin arch=aarch64 version=29.10.1
+D   workload container: aarch64
+D kubernetes + ServiceLB
+node/ferritin condition met
+deployment "nginx" successfully rolled out
+D   nginx served behind the pure ServiceLB (127.0.0.1:28081)
+D portal + NAS state
+D   portal serves admin + data0 + shares data/team (data0: "mounted":false)
+E checksums
+E   data0.img 41c8f472c0c8bbd64c4167f9db26be52d06af33036160b26a766708d8126e586
+E   state.json 9d9134916f5f2bcd40075f4fbc24cca68c7abb7b46ebbc76831de40a3644c127
+E   volume 246d10910edec2070d81b0c4e61b258d800736d2341e8114130479a2d6ee6692 identical (2 files)
+E   volume 3277470b28b8c23050ffb69a0ac8fa247ea97dcb89968aab65c091c7003bc3c7 identical (66 files)
+E   volume 3e534e82d8de6d2c0c237afa4db4d2119b9fb54be088f2d0b2c6a2438f7319a1 identical (78 files)
+E   volume 4e078d4b4fd72dfebc119a794d1032b24bffc6474c5192bc4a87c4979c8f7d60 identical (66 files)
+E   volume 52f096d3498d787ac19361c8ebb3d015ff3cc9177d3570b9d4ea75bfe1a2dd96 identical (68 files)
+E   volume 5cb3acf1758176934f324ab317a52a5edac60667b631c343d94fb446c597c978 identical (2 files)
+E   volume 6abe6742082f352529fbc7ca8c8182f701b8ef0b2bd07ac46c7dec8a70bf8597 identical (2 files)
+E   volume 8c74610df629e0a348d4c1c1fca2e6280012592aac5b8d4fa43adabbc3221706 identical (2 files)
+E   volume f5d113eccd67de2875c15866c5a3b439a262c46c3a2c012083f7f3ac6a6fa4b5 identical (2 files)
+E   volume f991c9144bd098014b695774bf533df0fbd088e782eaa64d8737d9f45384967c identical (70 files)
+E images
+E readiness: docker, k3s, ServiceLB, portal, NAS state, volumes, images — all green
+
+## F — switch: docker context + endpoint record
+Current context is now "ferritin-native"
+== Clients switched ==
+Portal        http://127.0.0.1:28199        (reference; legacy 18199 stays for rollback)
+Docker        context ferritin-native -> unix:///Users/lochy/.ferritin-vm/native/docker.sock
+Kubernetes    KUBECONFIG=/Users/lochy/.ferritin-vm/native/kubeconfig            (https://127.0.0.1:26443)
+ServiceLB     http://127.0.0.1:28081/  http://127.0.0.1:28082/
+Rollback      context ferritin -> unix:///Users/lochy/.ferritin-lima-v2/ferritin/sock/docker.sock  (guest /Users/lochy/.ferritin-lima-v2/ferritin stays defined)
+Tunnels       the supervisor's SSH forwards are the native tunnels;
+              bash scripts/k3s.sh connect re-establishes the legacy ones
+
+## Status — the fleet after the cutover
+== ferritin fleet ==
+legacy guest : ferritin Running
+legacy portal: {"ok":true,"name":"ferritin","version":"0.2.0"} (127.0.0.1:18199)
+native guest : running (supervisor pid 60934, instance /Users/lochy/.ferritin-vm/native)
+native portal: up (127.0.0.1:28199)
+native engine: ferritin 29.10.1 (aarch64)
+native node : ferritin Ready
+backup       : /Users/lochy/.ferritin-vm/backup-20261227 (18 files, 3.0G)
+docker ctx   : ferritin-native (current)

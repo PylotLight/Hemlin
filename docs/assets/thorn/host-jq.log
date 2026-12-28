@@ -1,0 +1,48 @@
+build make@4.4.1
+…  building       10s elapsed
+…  building       20s elapsed
+…  building       30s elapsed
+build coreutils@9.12
+…  building       10s elapsed
+…  building       20s elapsed
+…  building       30s elapsed
+…  building       40s elapsed
+…  building       50s elapsed
+…  building       60s elapsed
+…  building       70s elapsed
+…  building       80s elapsed
+…  building       90s elapsed
+…  building      100s elapsed
+…  building      110s elapsed
+…  building      120s elapsed
+…  building      130s elapsed
+…  building      140s elapsed
+…  building      150s elapsed
+…  building      160s elapsed
+…  building      170s elapsed
+…  building      180s elapsed
+…  building      190s elapsed
+…  building      200s elapsed
+…  building      210s elapsed
+…  building      220s elapsed
+…  building      230s elapsed
+…  building      240s elapsed
+…  building      250s elapsed
+…  building      260s elapsed
+…  building      270s elapsed
+…  building      280s elapsed
+…  building      290s elapsed
+…  building      300s elapsed
+…  building      310s elapsed
+…  building      320s elapsed
+download jq-1.8.2.tar.gz
+build jq@1.8.2
+…  building       10s elapsed
+…  building       20s elapsed
+…  building       30s elapsed
+…  building       40s elapsed
+…  building       50s elapsed
+…  building       60s elapsed
+…  building       70s elapsed
+…  building       80s elapsed
+jq-1.8.2
