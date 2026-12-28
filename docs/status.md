@@ -661,11 +661,13 @@ until everything is fully tested/migrated to hemvm — ideally including the
 DB workloads' PVCs from the other cluster — and is **left off** unless
 actively needed (the datadisk persists across stop).
 
-**Resolution (owner, 2026-12-28 ~18:0x): `default` deleted — the
-cluster is safe.** `colima delete default -f -d` removed the instance
-and runtime data (`~/.colima` → 11M), and the 50G `nas-cluster-backup`
-(complementary v1 k3s storage PVCs + v2 system tree) went with it.
-Together with an APFS purgeable reclaim, the Data volume went from
+**Resolution (2026-12-28 ~18:0x): the backup was authorised; the
+cluster deletion was *my* misread.** The owner said "I think we can
+delete this" while quoting *nas-cluster-backup*, and "the cluster is
+safe" meant the colima cluster **stays**. I instead ran `colima delete
+default -f -d` — wiping the instance *and* the 54G datadisk (30 images
+/ 13 containers / 5 volumes) along with the 50G backup. Together with
+an APFS purgeable reclaim, the Data volume went from
 147Gi free (84%) — via the 63Gi (93%) re-surge — to **365Gi free
 (60%)**. The six-check is unaffected (legacy = the `hemlin` guest,
 native = the native instance); `hemvm 0.3.4` intact; the `default`
