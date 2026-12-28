@@ -14,9 +14,9 @@ Usage:
   cd tools && blood run -- <verb> [options]
   blood run tools -- <verb>   (from the checkout root)
 
-  build os [--check | --target sbc-minimal|cloud-base|nas-full|runtime]
+  build os [--check | --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]
       Build Hemlin from source in the Fedora guest; publish bin/<target>.
-  build runtime [--check | --target sbc-minimal|cloud-base|nas-full|runtime]
+  build runtime [--check | --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]
       The ARM64 image builder itself (Buildroot + the image contract).
   build boot
       The boot-qualification CLI (bin/hemlin-boot), staleness-gated.
@@ -96,7 +96,7 @@ fn build_cmd(root: str, args: Vec<str>) -> u8 needs {
     if what == "runtime" || what == "os" {
         let profile = if target.is_empty() { if what == "os" { "nas-full" } else { "runtime" } } else { target }
         if !valid_target(profile) {
-            std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime")
+            std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap")
             return 2u8
         }
         if what == "runtime" { return build_runtime(root, profile, check)? }

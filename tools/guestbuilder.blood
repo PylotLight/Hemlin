@@ -1,6 +1,6 @@
 namespace hemlin.guestbuilder
 
-// The ARM64 image builder — the port of scripts/build-runtime.sh, and
+// The ARM64 image builder and
 // the one definition of the Buildroot build, the image contract and the
 // published MANIFEST (docs/os-core.md). Self-contained on purpose: it
 // runs three ways, and only the checkout runs it as a workspace member —
@@ -139,6 +139,14 @@ pub fn config_problems(text: str, profile: str, target: str) -> Option<str> {
     }
     if profile != "runtime" {
         if !line_has(lines, "board/virt/$target.fragment\"") { return .Some("board/virt/$target.fragment") }
+        if profile == "bootstrap" {
+            for pkg in ["DOCKER_ENGINE", "DOCKER_CLI", "CONTAINERD", "RUNC"] {
+                if line_exact(lines, "BR2_PACKAGE_$pkg=y") { return .Some("unexpected $pkg") }
+            }
+            for pkg in ["CGROUPFS_V2_MOUNT", "IPTABLES", "IPROUTE2", "CA_CERTIFICATES", "UTIL_LINUX_MOUNT", "LIBCURL_CURL"] {
+                if !line_exact(lines, "BR2_PACKAGE_$pkg=y") { return .Some("missing $pkg") }
+            }
+        }
         if line_exact(lines, "BR2_PACKAGE_DOCKER_ENGINE=y") { return .Some("docker-in-nas-image") }
         if target == "nas-full" && !line_exact(lines, "BR2_PACKAGE_UTIL_LINUX_LOSETUP=y") {
             return .Some("BR2_PACKAGE_UTIL_LINUX_LOSETUP")
@@ -165,6 +173,10 @@ fn require_config(text: str, profile: str, target: str) fails { std.sys.IoError 
 // product header, the image contract, the versions and the digests.
 pub fn manifest_text(profile: str, meta: str, version: str, kernel: str,
                  blood: str, agent: bool, hashes: Vec<str>) -> str {
+    if profile == "bootstrap" {
+        let tail = std.text.join(hashes, "\n")
+        return "$meta$tail\n"
+    }
     let lines: Vec<str> = ["product=hemlin-os", "arch=aarch64", "profile=$profile"]
     for line in meta.lines() { lines.push(line.clone()) }
     lines.push("format=ext2")
@@ -250,7 +262,27 @@ fn build_locked(br: str, profile: str, target: str, compiler: str, out: str, des
     let opts: Vec<str> = ["-C", br.clone(), "O=$out_abs", "BR2_EXTERNAL=$root_abs/os",
         "HEMLIN_TARGET=$target", "HEMLIN_RECONCILE=$reconcile"]
     let agent_env = std.sys.Env.var("HEMLIN_AGENT").unwrap_or("")
-    if profile != "runtime" {
+    if profile == "bootstrap" {
+        let key = std.sys.Env.var("HEMLIN_RELEASE_DER").unwrap_or("")
+        let importer = std.sys.Env.var("HEMLIN_IMPORT").unwrap_or("")
+        let source = std.sys.Env.var("HEMLIN_SOURCE").unwrap_or("")
+        require(!key.is_empty() && !importer.is_empty() && agent_env.is_empty() &&
+                std.sys.Env.var("HEMLIN_THORN").unwrap_or("").is_empty(), "Bootstrap needs HEMLIN_RELEASE_DER and HEMLIN_IMPORT only")?
+        require(source.len() == 40, "Expected HEMLIN_SOURCE commit")?
+        for i in 0..40u64 {
+            let c = source.byte(i)
+            require((c >= 48 && c <= 57) || (c >= 97 && c <= 102), "Invalid source commit")?
+        }
+        let der = std.sys.Fs.read(key)?
+        let prefix: Vec<u8> = [48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0]
+        require(der.len() == 44, "Expected Ed25519 SPKI")?
+        for i in 0..prefix.len() { require(der[i] == prefix[i], "Expected Ed25519 SPKI")? }
+        let header = "$out_abs/bootstrap.header"
+        save(header, "schema=2\nproduct=hemlin-os\narch=aarch64\nplatform=virt\nformat=ext2\ntarget=bootstrap\nprofile=bootstrap\npayload=kernel+rootfs+ssh+thorn-import\nbase_abi=1\nversion=$version\nsource=$source\nblood=$blood\nkernel=$kernel\n")?
+        opts.push("HEMLIN_HEADER=$header")
+        opts.push(std.text.concat("HEMLIN_IMPORT=", std.path.resolve(importer)?))
+        opts.push(std.text.concat("HEMLIN_RELEASE_DER=", std.path.resolve(key)?))
+    } else if profile != "runtime" {
         let nasd = "$out_abs/hemlin-nasd"
         let ncmd = command_at("nasd", [compiler.clone(), "build", "--release", "--opt", "z", "--lto", "full", "-o", nasd.clone()])
         ncmd.env = .Some(env_add(["BLOOD_CPU=generic"]))
@@ -311,11 +343,20 @@ fn build_locked(br: str, profile: str, target: str, compiler: str, out: str, des
     let mstatus = std.sys.Process.run_status(mcmd)?
     require(exit_ok(mstatus), "Buildroot make failed")?
 
-    if profile == "runtime" {
+    if profile == "bootstrap" {
+        for path in ["usr/bin/docker", "usr/bin/dockerd", "usr/bin/containerd", "usr/bin/runc", "usr/bin/k3s", "usr/bin/thorn"] {
+            require(!std.sys.Fs.exists("$out_abs/target/$path")?, "Unexpected bootstrap file: $path")?
+        }
+        let config = load("$out_abs/build/linux-$kernel/.config")?.lines()
+        for item in ["CGROUPS", "NAMESPACES", "NF_CONNTRACK", "IP_NF_NAT", "IP6_NF_NAT", "NF_TABLES", "IP_NF_IPTABLES_LEGACY", "IP6_NF_IPTABLES_LEGACY"] {
+            require(config.contains("CONFIG_$item=y"), "Missing CONFIG_$item")?
+        }
+    }
+    if profile == "runtime" || profile == "bootstrap" {
         for path in RUNTIME_FILES {
             require(!std.sys.Fs.exists("$out_abs/target/$path")?, "Unexpected runtime file: $path")?
         }
-        check_digest("$out_abs/target/usr/bin/k3s", K3S_DIGEST)?
+        if profile == "runtime" { check_digest("$out_abs/target/usr/bin/k3s", K3S_DIGEST)? }
         let kconfig = load("$out_abs/build/linux-$kernel/.config")?
         for opt in RUNTIME_KERNEL_OPTS {
             require(kconfig.contains("CONFIG_$opt=y"), "Missing kernel config CONFIG_$opt")?
@@ -388,12 +429,12 @@ pub fn main() -> u8 {
                 }
                 profile = args[i].clone()
             } else {
-                std.sys.Stdio.eprintln("usage: guestbuilder [--check] [--target sbc-minimal|cloud-base|nas-full|runtime]")
+                std.sys.Stdio.eprintln("usage: guestbuilder [--check] [--target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]")
                 return 2u8
             }
             i += 1u64
         }
-        if profile != "sbc-minimal" && profile != "cloud-base" && profile != "nas-full" && profile != "runtime" {
+        if profile != "sbc-minimal" && profile != "cloud-base" && profile != "nas-full" && profile != "runtime" && profile != "bootstrap" {
             std.sys.Stdio.eprintln("Unknown target: $profile")
             return 2u8
         }

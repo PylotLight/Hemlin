@@ -28,13 +28,20 @@ test "split_words splits codegen flags" {
     assert split_words("   ").len() == 0u64
 }
 
-test "valid_target takes the four profiles" {
+test "valid_target takes bootstrap and the four v1 profiles" {
+    assert valid_target("bootstrap")
     assert valid_target("sbc-minimal")
     assert valid_target("cloud-base")
     assert valid_target("nas-full")
     assert valid_target("runtime")
     assert !valid_target("")
     assert !valid_target("desktop")
+}
+
+test "bootstrap publication appends only hashes to the exact embedded header" {
+    let header = "schema=2\nproduct=hemlin-os\nkernel=7.3.11\n"
+    let text = hemlin.guestbuilder.manifest_text("bootstrap", header, "", "", "", false, ["sha256 Image a", "sha256 rootfs.ext2 b"])
+    assert text == "schema=2\nproduct=hemlin-os\nkernel=7.3.11\nsha256 Image a\nsha256 rootfs.ext2 b\n"
 }
 
 test "platform_for resolves the vendor platforms" {

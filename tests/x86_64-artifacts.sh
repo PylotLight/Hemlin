@@ -41,6 +41,7 @@ else
 fi
 FAKE
 chmod +x "$root/bin/limactl"
+(cd tools && blood build -o "$root/bin/hemlin-tools")
 export HOME="$root" LIMA_HOME="$root/.hemlin-lima-hemlin" PATH="$root/bin:$PATH"
 export HEMLIN_CHECKOUT="$root/checkout"
 
@@ -51,7 +52,7 @@ for ext in img iso; do
   printf 'gui %s\n' "$ext" > "$HOME/guest/gui/out-live/images/hemlin-x86_64-live.$ext"
 done
 
-run_tool() { (cd "$repo" && blood run tools -- "$@"); }
+run_tool() { (cd "$repo" && "$root/bin/hemlin-tools" "$@"); }
 
 run_tool x86_64 live
 [[ ! -e "$root/checkout/bin/hemlin-x86_64.img" ]]

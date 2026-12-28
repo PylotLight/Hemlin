@@ -3,7 +3,7 @@ namespace hemlin.tools
 // Shared host plumbing for the Blood tooling: checkout resolution, the
 // HEMLIN_* environment policy, the dependency probes every CI stage
 // degrades on, and the Lima guest transport the build paths share
-// (the port of scripts/lib-env.sh + scripts/lib-guest.sh, docs/os-core.md).
+// (docs/os-core.md).
 //
 // The process vocabulary (command_at, checked, capture, scratch, clean,
 // say, load, save, file_hash, e2tool, require, invalid) is the boot-
@@ -30,7 +30,7 @@ pub fn tool_root() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoEr
 
 // --- environment policy --------------------------------------------------
 
-// Resolve a public Hemlin setting (the port of scripts/lib-env.sh):
+// Resolve a public Hemlin setting:
 // HEMLIN_<suffix> when present, else the fallback. The OS clone reads
 // its own key only — the HEMVM_* pair lives on the VM side.
 pub fn env_value(suffix: str, fallback: str) -> str needs { std.sys.Env } {

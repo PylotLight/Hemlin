@@ -1,11 +1,6 @@
 namespace hemlin.tools
 
-// The build, run, guest and test verbs — the port of scripts/build-os.sh,
-// build-runtime.sh (delegated to guestbuilder.blood), build-boot.sh,
-// build-cli.sh, build-portal.sh, build.sh, run.sh, guestagent.sh,
-// x86_64.sh, minimal.sh, hemlin-in-hemlin.sh, mac-proof.sh,
-// test-host.sh and test-native.sh. Every verb keeps its bash contract:
-// the same arguments, the same outputs, the same exit codes.
+// Host build, guest transport and qualification commands.
 
 // --- staleness and packaging helpers ----------------------------------------
 
@@ -190,7 +185,7 @@ fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
 }
 
 // Build hemlin-nasd with the vendored Blood compiler inside a container
-// (scripts/build.sh): the Fedora builder needs a network on first use;
+// The Fedora builder needs a network on first use;
 // the toolchain is mounted and compilation runs offline.
 pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
@@ -262,7 +257,7 @@ pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
     0u8
 }
 
-// Run the PoC daemon in a container and smoke-test it (scripts/run.sh).
+// Run the PoC daemon in a container and smoke-test it.
 pub fn run_daemon(root: str, platform: str, smoke: bool, check: bool, port: str) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock
 } fails { std.sys.IoError } {
@@ -411,7 +406,7 @@ fn input_paths(br: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError
 }
 
 fn valid_target(target: str) -> bool {
-    target == "sbc-minimal" || target == "cloud-base" || target == "nas-full" || target == "runtime"
+    target == "sbc-minimal" || target == "cloud-base" || target == "nas-full" || target == "runtime" || target == "bootstrap"
 }
 
 // Build Hemlin from source in the Fedora VM. No mounted host directories:
@@ -421,7 +416,7 @@ pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
     std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
     if !valid_target(target) {
-        std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime")
+        std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap")
         return 2u8
     }
     let home = home_dir()
@@ -454,13 +449,23 @@ pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
             std.sys.Stdio.eprintln("Buildroot tree lacks board/qemu/aarch64-virt/linux.config")
             return 1u8
         }
-        for profile in ["sbc-minimal", "cloud-base", "nas-full", "runtime"] {
+        for profile in ["sbc-minimal", "cloud-base", "nas-full", "runtime", "bootstrap"] {
             let code = build_runtime(root, profile, true)?
             if code != 0u8 { return code }
         }
         return 0u8
     }
 
+    let der = std.sys.Env.var("HEMLIN_RELEASE_DER").unwrap_or("")
+    if target == "bootstrap" {
+        if der.is_empty() || std.sys.Fs.stat(der)?.len != 44 || !env_value("GUESTAGENT", "").is_empty() || !env_value("HEMLIN_THORN", "").is_empty() {
+            std.sys.Stdio.eprintln("Bootstrap requires a public Ed25519 HEMLIN_RELEASE_DER and no guest agent or Thorn SDK")
+            return 1u8
+        }
+        let go = hemlin.boot.command_at("$root/os/thorn", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", "$root/bin/thorn-import", "./cmd/import"])
+        go.env = .Some(env_with(["CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64"]))
+        let _ = hemlin.boot.checked(go)?
+    }
     if !guest_pin(root)? { return 1u8 }
     let setup = std.text.concat(GUEST_GUARD, "\n")
     let setup = std.text.concat(setup, r#"sudo -n dnf -y install clang lld make cmake gcc-c++ rsync unzip wget which patch diffutils \
@@ -500,7 +505,7 @@ echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-gue
         return 1u8
     }
     let tree: Vec<str> = ["os", "VERSION"]
-    if target != "runtime" { tree.push("nasd"); tree.push("web/index.html"); tree.push("web/portal") }
+    if target != "runtime" && target != "bootstrap" { tree.push("nasd"); tree.push("web/index.html"); tree.push("web/portal") }
     if !guest_send(root, root, "hemlin-build", tree)? {
         std.sys.Stdio.eprintln("Tree stream failed")
         return 1u8
@@ -521,6 +526,13 @@ echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-gue
     let remote: Vec<str> = [r#"cd "$HOME/hemlin-build""#,
         r#"export BUILDROOT="$PWD/buildroot" BLOOD_DIR="$PWD/compiler" BR2_DL_DIR="$PWD/buildroot/dl""#]
     if agent { remote.push(r#"export HEMLIN_AGENT="$PWD/lima-guestagent""#) }
+    if target == "bootstrap" {
+        if !guest_pipe(root, ["cat", der.clone()], r#"cat > "$HOME/hemlin-build/release.der""#)? { return 1u8 }
+        if !guest_send(root, "$root/bin", "hemlin-build", ["thorn-import"])? { return 1u8 }
+        let source = hemlin.boot.checked(hemlin.boot.command_at(root, ["git", "rev-parse", "HEAD"]))?.trim()
+        remote.push("export HEMLIN_SOURCE=$source")
+        remote.push(r#"export HEMLIN_IMPORT="$PWD/thorn-import" HEMLIN_RELEASE_DER="$PWD/release.der""#)
+    }
     if !thorn.is_empty() { remote.push(r#"export HEMLIN_THORN="$PWD/thorn""#) }
     let logged = r#"set -o pipefail
 if "$BLOOD_DIR/blood" run guestbuilder.blood -- --target TARGET 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then
@@ -632,7 +644,7 @@ echo "guest agent pinned: $got (installed and running)""#
 
 // --- x86_64 ---------------------------------------------------------------------
 
-// The x86-64 tree (scripts/x86_64.sh): exclusively inside the existing
+// The x86-64 tree runs exclusively inside the existing
 // Fedora Lima instance — the shared transport, build-host guard and make
 // progress reporting (docs/os-core.md, docs/x86_64.md).
 pub fn x86_64_tree(root: str, verb: str) -> u8 needs {
@@ -903,7 +915,7 @@ portForwards: []
 // --- in-hemlin --------------------------------------------------------------------
 
 // Boot the Hemlin OS image inside the running Fedora guest: hemlin in
-// hemlin (scripts/hemlin-in-hemlin.sh). Nothing is mounted. The images
+// hemlin. Nothing is mounted. The images
 // are streamed over SSH, booted under QEMU TCG and qualified from their
 // serial console. The host VM keeps its k3s cluster.
 const NESTED_CHECK: str = r#"set -euo pipefail

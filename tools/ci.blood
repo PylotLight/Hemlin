@@ -1,6 +1,6 @@
 namespace hemlin.tools
 
-// The full hemlin matrix (scripts/ci.sh), offline-first. Every stage
+// The full hemlin matrix, offline-first. Every stage
 // degrades to SKIPPED with a reason when a dependency or artifact is
 // missing — qemu, debugfs, blood, the live guest, a build artifact —
 // and --strict makes skips fatal too. Each stage is timed (the perf item
@@ -85,8 +85,7 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     let root = ctx.root.clone()
     // ---------------------------------------------------------------- C host --
     if name == "host-c" {
-        // The suite is the tools' own verb now (the scripts/test-host.sh
-        // port); only the compiler gates it.
+        // The host suite requires a C compiler.
         if !have("cc") { return skip_plan("no cc") }
         return plan_of([verb(tools, ["test", "host"])])
     }
@@ -301,10 +300,7 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
         return plan_of([step(["bash", "tests/e2e.sh"], root)])
     }
     if name == "cutover" {
-        if !native_up()? || !std.sys.Fs.exists("$root/scripts/cutover.sh")? {
-            return skip_plan("native reference instance not running, or no cutover script")
-        }
-        return plan_of([step(["bash", "scripts/cutover.sh", "gates"], root)])
+        return skip_plan("run blood run tools -- cutover gates in HemVM")
     }
     skip_plan("unknown stage")
 }
