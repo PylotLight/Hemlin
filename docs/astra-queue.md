@@ -156,6 +156,17 @@ Serial evidence: `docs/assets/a5-minimal-lane-20261229.log`. A5
 remainder: item 3 (live-gui + mac-proof item-29 evidence) and item 4
 (per-target lockfile verification).
 
+**A5 item 4 VERIFIED host-side (09:3x take-over):** the setup-pull
+boundary is consistent — `os/thorn` Go tests green (`ok hemlin/thorn
+0.721s`, incl. A4's policy tests), the `blood-reconcile` CI stage
+PASSes, and `cmd/seed` builds the signed lock (Schema 1 /
+Platform / Registry + package set + cache index) while the import
+side is already proven against pinned upstreams by A2 (k3s two-version
+stage/confirm/rollback across an offline reboot) and A4.1 (Docker
+engine across seedless reboot + rollback). Remaining nuance: the
+SBC target's setup path awaits hardware; the virt target is proven.
+Item 3's live-gui build is RUNNING (background, guest-side).
+
 ## Phase 3 — spare usage
 
 **A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
