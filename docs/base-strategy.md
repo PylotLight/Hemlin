@@ -7,6 +7,10 @@ so the decision (or its deferral) is deliberate. Companion to
 [build-model.md](build-model.md) (the plain-language explainer) and
 [package-management.md](package-management.md) (the Thorn evaluation).
 
+**Decision:** use the [A0 thin-base plan](thin-base-plan.md)
+for the final package boundary, ARM64 delivery and kernel trials. The
+options below record how that decision evolved.
+
 ## The question, precisely
 
 1. What does Buildroot's "compile everything, no runtime package manager"

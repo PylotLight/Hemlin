@@ -4,6 +4,11 @@
 **Status:** H0 selects a read-only USB trial. H1–H3 remain open.
 **Unlocks:** item 19's parked "NAS untouched" hardware gates
 
+The [thin-base kernel plan](thin-base-plan.md#4-install-many-kernels-trial-one)
+uses a separate signed entry per build and a one-shot firmware trial.
+Prove fallback and matched ZFS modules on disposable systems before
+relying on package-managed kernels here.
+
 ## 0. Why now
 
 The [journalled fixture](x86_64.md#the-storage-path-s98storage)

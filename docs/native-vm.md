@@ -462,7 +462,7 @@ with PLAN.md and the logs beside it in `qualification-20261228/`):
 - Config checks pass on macOS and the guest builder; Colima, the
   production state disk and the x86 live-ISO guest were never touched.
 
-**The open decision (for astra).** The reference native instance was
+**Reference recovery and A0 decision.** The reference native instance was
 restored at 01:51 on a *reconstructed 0.3.4 CLI* (rebuilt from its
 release commit `7ebc4b0` plus its signed helper, under
 `qualification-20261228/hemvm-034/`) and verified: portal
@@ -470,7 +470,8 @@ release commit `7ebc4b0` plus its signed helper, under
 host key untouched. 0.3.5's stricter validation rejects the refreshed
 reference image — and the reference is a **docker+k3s+portal hybrid**
 for which the new contract has **no profile shape** (`runtime` carries
-no portal; `nas-full` carries no docker/k3s). Either rebuild the
-reference under the new contract (defining the hybrid profile) or keep
-the reference on the v0.3.4 CLI. After that: publish the signed
-bundle, then the full NAS install test.
+no portal; `nas-full` carries no docker/k3s). The refreshed root also
+lacks the embedded MANIFEST. Keep the recovery CLI until the
+[reference migration](thin-base-plan.md#5-reference-migration-and-release-gates)
+qualifies the bootstrap plus locked runtime and portal packages on a
+v2-aware HemVM release. This supersedes adding a hybrid image profile.

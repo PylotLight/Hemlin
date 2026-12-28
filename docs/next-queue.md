@@ -10,7 +10,7 @@ Items 28 and 30 follow-up — [ext4 exchange proof](package-management.md)
 and [authoritative version decision](formula-plan.md#the-boundary--cut-2026-12-28-astra).
 
 **Reset-window work list (astra, 03:00/08:00):** [astra-queue.md](astra-queue.md)
-— A0 thin-base review first, then A1 tooling finish → A2 Thorn → A3 portal
+— [A0 thin-base review](thin-base-plan.md) done; A1 tooling finish → A2 Thorn → A3 portal
 → A4 reference under the new contract → A5 ISO builder + CI for the
 minimal image → A6 UI/glass pass → A7 OS build-out → A8 close-out. Every
 tick reads it and dispatches the top open item.

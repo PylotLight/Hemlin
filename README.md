@@ -136,6 +136,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 ## Documentation
 
 - [Build targets and first setup](docs/targets.md) · [Native VM qualification](docs/native-vm.md)
+- [Thin-base roadmap: per-device packages and kernel switching](docs/thin-base-plan.md)
 
 - [Status & qualification](docs/status.md) · [Blockers](docs/blockers.md) · [Next queue](docs/next-queue.md)
 - [x86_64 build & storage](docs/x86_64.md) · [OS core map](docs/os-core.md) · [NAS hardware install runbook](docs/nas-hardware-install.md)

@@ -2,6 +2,9 @@
 
 Use [the version decision](formula-plan.md#the-boundary--cut-2026-12-28-astra)
 for current CLI and OS artifact names. Item 30 preserves the old walk.
+The [thin-base plan](thin-base-plan.md) keeps `product=hemlin-os` as the
+image identifier; `bootstrap` denotes an image target, not a new product.
+
 The parked [GUI experiment](live-gui.md) keeps the live filenames under
 `bin/gui/` and uses an explicit ISO path. The release pin is unchanged.
 

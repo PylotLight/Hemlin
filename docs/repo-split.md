@@ -5,6 +5,10 @@
 > (OS/product + these fleet docs) and `hemvm` (VM/CLI). The three-repo
 > proposal below is retained as the record of the split that landed.
 
+For the [thin-base rollout](thin-base-plan.md), Hemlin owns the bootstrap,
+guest importer, boot contract and qualification fixtures. HemVM owns the
+host-side Thorn integration, instance selection and native launcher.
+
 The OS repo now owns [serial and portal replay](../tests/live-media.py)
 (restored from the umbrella in `f699e56`). HemVM owns the console and SSH
 path. The [desktop experiment](live-gui.md) is parked.

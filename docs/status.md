@@ -3,6 +3,16 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 A0 DONE — [thin-base plan](thin-base-plan.md).** The
+[fresh ARM64 runtime](native-vm.md#runtime-image-fresh-build-qualification-2026-12-29)
+passed VZ qualification and a clean provision/restart. It is the baked
+control. The reference was restored on reconstructed 0.3.4; its mixed
+image fails 0.3.5 validation. A4 requires a v2-capable HemVM release
+for one bootstrap plus locked runtime and portal packages. First prove
+verified ARM64 delivery and reuse after reboot on a disposable guest.
+
+## Earlier validation and build snapshots
+
 **2026-12-29 hemvm 0.3.5 + validation baseline.** The grouped cluster
 CLI (`hemvm cluster up|status|connect`; hyphenated forms removed, no
 compatibility aliases — hemvm `e147875`) and the native-image validation

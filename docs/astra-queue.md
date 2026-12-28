@@ -1,6 +1,6 @@
 # Astra queue — the reset-window work list
 
-Status: 2026-12-29 ~03:40. The owner's instruction: *"tee up a bunch of work
+Status: 2026-12-29. The owner's instruction: *"tee up a bunch of work
 for 3am and 8am astra resets… collect all this now ready for usage."*
 **Every tick reads this file:** at/after an astra reset, with usage
 available and no astra child already running on the top open item, launch
@@ -18,7 +18,12 @@ parity vs colima; plus the a35 ferritin purge.
 
 ## Phase 0 — review first (before implementation)
 
-**A0. Astra review of the thin-base direction** — confirm the logic and
+**A0. DONE · 2026-12-29 — [Thin-base implementation guide](thin-base-plan.md).**
+One bootstrap per platform, per-instance locked layers and kernel trials.
+First slice: prove pinned ARM64 delivery across an offline reboot. A4
+requires a v2-capable HemVM release; 0.3.5 is the v1 control.
+
+Original brief: confirm the logic and
 produce the guide. Inputs: [base-strategy.md](base-strategy.md) (thin-base
 end state; k3s + docker engine pulled as digest-pinned packages; kernel
 OMV-style — multiple kernels, install-as-user, reboot swap via the
@@ -61,9 +66,10 @@ persistent monitoring, logs, backup/restore, UPS, certificates; dashboard
 pass (draggable widgets, throughput graphs, ZFS topology, history
 ranges).
 
-**A4. Reference + fleet under the new contract** — minimal base image +
-pulled engine/k3s as the reference instance (supersedes the hybrid-profile
-decision); six-check green on brew hemvm 0.3.5 — no reconstructed CLI.
+**A4. Reference + fleet under the new contract** — minimal base + pinned
+engine/k3s and nasd/portal. [Qualify and migrate](thin-base-plan.md#5-reference-migration-and-release-gates)
+on a v2-capable Homebrew HemVM with all six checks green. Retire the
+reconstructed CLI after cutover.
 
 ## Phase 2 — the minimal image all systems use
 
@@ -100,9 +106,9 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
-- **A0 — RUNNING** (launched ~04:0x via the harness subagent path,
-  `openai/gpt-6.3-astra#high`, session `ses_d429b750effeuPQDXBXTYAw7v0`;
-  parent-side T3 delegate/launch remain `parent_not_active`).
+- **Next astra: A2 — Thorn hardening** ([A0 guide](thin-base-plan.md),
+  [T1–T6](review-a39.md#package-follow-ups)). Coordinate with A1 on the
+  builder and CLI; A0 review is complete.
 - **A1 — in flight (qwen):** tooling migration final wave (vm-repo
   compile-pass fixes being applied).
 - **A3 — front landed** (`b71300e`: privileged worker foundation,
