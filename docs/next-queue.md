@@ -1207,15 +1207,18 @@ User 2026-12-28: "ideally we replace all scripts with native blood
 tooling", then "look at replacing all sh scripts with native blood
 CLI tooling where possible too." Two fronts:
 
-- **hemvm CLI (in flight):** the ember child ports the `manage()`-shelled
-  scripts — `scripts/k3s.sh` (connect/status/up/disconnect),
-  `scripts/guest.sh` (check/ready/onboard/smoke/deploy),
+- **hemvm CLI (DONE 2026-12-28, ember — shipped as 0.3.4):** the
+  `manage()`-shelled scripts — `scripts/k3s.sh` (connect/status/up/
+  disconnect), `scripts/guest.sh` (check/ready/onboard/smoke/deploy),
   `scripts/docker.sh` (connect/smoke/benchmark), `cli/doctor.sh`,
-  `scripts/build-in-guest.sh` — into Blood so no verb depends on
-  CWD-relative bash (`cluster-status`/`cluster-connect`/`check`/
-  `doctor` were broken outside a checkout; `agent-info` has its own
-  gRPC-prefix bug). Then rebuild, re-sweep from a neutral CWD,
-  release, tap + mirror bump, brew-verify.
+  `scripts/build-in-guest.sh` — ported into Blood; every verb verified
+  from a neutral CWD via brew (`check`, `doctor`, `cluster-status`/
+  `connect`/`up`, `onboard`, `smoke`, `benchmark`, `start`, `stop`/
+  `restart`/`delete`, `agent-info` gRPC fix, `boot --check-kernel`
+  embedded pin fallback). Also fixed: `scripts/k3s-install.sh` lost in
+  the repo split (re-vendored byte-identical + embedded) and k3s
+  connect dropping `-L` flags on a fresh tunnel. Release + tap +
+  mirror + brew-verify all landed (`6b3e1d7` mirror entry).
 - **hemlin repo (remaining scope):** `scripts/` — `build-os.sh`,
   `build-runtime.sh`, `build-boot.sh`, `run.sh`, `lib-guest.sh`,
   `lib-env.sh`, `guestagent.sh`, `ci.sh`, `x86_64.sh`, `minimal.sh`
