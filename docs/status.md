@@ -28,6 +28,29 @@ Companion to [hemlin-report.md](hemlin-report.md) §8 (phases) and
 [hemlin-fleet.md](hemlin-fleet.md) (device profiles and gates).
 Evidence = commits in this repo and the local test suites.
 
+## hemvm v0.3.4 — native Blood lifecycle ops, 28 December 2026
+
+**The scripts→Blood port (queue item 33, hemvm side) landed.** Tag
+`v0.3.4`, release with tarball + SHA256SUMS, tap formula bumped
+(`4104cfb`), `brew upgrade` verified. Every verb now works from a
+non-checkout CWD: `cli/ops.blood` replaces the `manage()`-shelled bash
+(scripts/k3s.sh, scripts/guest.sh, scripts/docker.sh,
+scripts/build-in-guest.sh, cli/doctor.sh — doctor without jq) with
+Blood logic; the Lima template, systemd units and the guest install +
+k3s install scripts are embedded byte-identical with the checkout
+copies, and checkout assets resolve CWD → exe-relative →
+`HEMVM_CHECKOUT`, skipping with a note when absent. `scripts/k3s-
+install.sh` — lost in the two-repo split, so `cluster-up` tarred a
+missing file even in a checkout — is vendored back and embedded.
+`agent-info` keeps its stdin hex-frame contract and otherwise queries
+the running guest itself (the before/after sweep: nine lifecycle verbs
+plus `agent-info` broken from `~`, all green after). `boot --check-
+kernel` falls back to the embedded defconfig pin — this repo's `boot/`
+carries the same fix (`615e931`). Full matrix 7/7, `blood test` 26/26,
+lint clean; the from-`~` sweep covers every verb including the
+mutating/slow ones (cluster-up, onboard, smoke, benchmark, start,
+stop, restart, delete, clone, boot, efi, slots, native, load, perf).
+
 ## Live GUI qualification, 28 December 2026
 
 **Local GUI validation gates all NAS testing.** The OS now has an

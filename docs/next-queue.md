@@ -1227,3 +1227,16 @@ CLI tooling where possible too." Two fronts:
 Order: the hemvm side lands first (in flight); the hemlin side after,
 or interleaved as capacity allows. Item 32's reconcile is born in
 Blood, not new bash.
+
+**Update (2026-12-28): the hemvm side landed as v0.3.4.** `cli/ops.blood`
+ports every `manage()`-shelled script into Blood (k3s
+connect/status/up/disconnect, guest check/ready/onboard/smoke/deploy,
+docker connect/smoke/benchmark, doctor without jq, the in-guest
+build), with the Lima template, units and install scripts embedded and
+checkout assets resolved CWD → exe-relative → `HEMVM_CHECKOUT`.
+`scripts/k3s-install.sh` — lost in the repo split — is vendored back.
+`agent-info` queries the running guest when stdin carries no frame;
+`boot --check-kernel` falls back to the embedded defconfig pin (this
+repo's `boot/` carries the same fix). Full verb sweep from `~` green,
+CI matrix 7/7, tap bumped, brew-verified. The hemlin-repo scripts
+front remains.
