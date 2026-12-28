@@ -20,6 +20,11 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <arpa/inet.h>
+#include <pwd.h>
+#include <grp.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -2258,8 +2263,12 @@ static bool safe_id(const char *s) {
         strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") == strlen(s);
 }
 
+static int broker_fd = -1;
+static bool broker_worker;
+
 static bool nas_user(const char *name) {
     if (local_setup() || !valid_name(name, false)) return false;
+    if (broker_worker) return true; /* broker_policy has checked name and UID */
     for (int i=0; i<STATE.n_users; i++) {
         if (strcmp(STATE.user[i], name)) continue;
         PasswdFact f = passwd_lookup(name);
@@ -2270,17 +2279,30 @@ static bool nas_user(const char *name) {
 
 static void nas_capabilities(Resp *r) {
     const char *tools[] = {"smartctl","lsblk","findmnt","zpool","zfs","ip","nmcli","systemctl",
-        "udisksctl","groupadd","gpasswd","smbpasswd","getent","smbd"};
+        "udisksctl","groupadd","gpasswd","smbpasswd","getent","smbd","usermod",
+        "timedatectl","hostnamectl","journalctl","upsc","syncoid","certbot","systemd-inhibit",
+        "wipefs","sfdisk","e2fsck","rsync","testparm","smbstatus","zfs-auto-snapshot"};
     jb_add(&r->body, "{\"admin\":%s,\"accounts\":%s,\"tools\":{",
            admin_token(NULL) ? "true":"false", local_setup() ? "false":"true");
     for (size_t i=0; i<sizeof tools / sizeof tools[0]; i++)
         jb_add(&r->body, "%s\"%s\":%s", i ? "," : "", tools[i], portal_tool(tools[i]) ? "true":"false");
-    jb_add(&r->body, "},\"pool\":");
+    jb_add(&r->body, "},\"worker\":\"%s\",\"actions\":",
+           broker_fd>=0 ? "connected" : broker_fd==-2 ? "disconnected" : "local");
+    jb_str(&r->body,broker_fd>=0 ? hemlin_env("HEMLIN_BROKER_ACTIONS","") : "");
+    jb_add(&r->body, ",\"pool\":");
     jb_str(&r->body, hemlin_env("HEMLIN_ZFS_POOL",""));
     jb_add(&r->body, ",\"volume\":");
     jb_str(&r->body, hemlin_env("HEMLIN_VOLUME_UUID",""));
     jb_add(&r->body, ",\"connection\":");
     jb_str(&r->body, hemlin_env("HEMLIN_CONNECTION_UUID",""));
+    jb_add(&r->body,",\"disk\":");
+    jb_str(&r->body,hemlin_env("HEMLIN_DISK_ID",""));
+    jb_add(&r->body,",\"replica\":");
+    jb_str(&r->body,hemlin_env("HEMLIN_REPLICA_DATASET",""));
+    jb_add(&r->body,",\"replica_source\":");
+    jb_str(&r->body,hemlin_env("HEMLIN_REPLICA_SOURCE",""));
+    jb_add(&r->body,",\"mount_unit\":");
+    jb_str(&r->body,hemlin_env("HEMLIN_MOUNT_UNIT",""));
     jb_add(&r->body, "}");
 }
 
@@ -2302,7 +2324,7 @@ static void nas_smart(Resp *r, const char *name) {
     if (!found || err) { nas_error(r,404,"Whole disk not found"); return; }
     char device[96];
     snprintf(device,sizeof device,"/dev/%s",name);
-    char *args[]={"smartctl","-n","standby","-j","-H","-A",device,NULL};
+    char *args[]={"smartctl","-n","standby","-j","-H","-A","-l","selftest",device,NULL};
     int code=-1;
     char *raw=capture_with_timeout(args,&code,12);
     JV *j=raw && code>=0 && !(code&3) ? jv_parse(raw) : NULL;
@@ -2313,6 +2335,10 @@ static void nas_smart(Resp *r, const char *name) {
     if (temp && temp->type==JV_NUM && temp->num>=-50 && temp->num<=200)
         jb_add(&r->body,"%.0f",temp->num);
     else jb_add(&r->body,"null");
+    if (j) {
+        jb_add(&r->body,",\"detail\":");
+        jb_str(&r->body,raw);
+    }
     jb_add(&r->body,"}");
     jv_free(j);
     free(raw);
@@ -2320,7 +2346,16 @@ static void nas_smart(Resp *r, const char *name) {
 
 static void nas_report(Resp *r, const char *report) {
     static const struct { const char *key; char *argv[10]; } reports[] = {
-        {"storage", {"lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,RO"}},
+        {"storage", {"lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,RO,WWN,SERIAL,MODEL,PARTUUID,TRAN"}},
+        {"imports", {"zpool","import"}},
+        {"timers", {"systemctl","list-timers","--no-pager","--all","--no-legend","hemlin-*"}},
+        {"clients", {"smbstatus","--shares"}},
+        {"clock", {"timedatectl","status"}},
+        {"power", {"systemd-inhibit","--list","--no-pager"}},
+        {"ups", {"upsc","ups@localhost"}},
+        {"arc", {"cat","/proc/spl/kstat/zfs/arcstats"}},
+        {"io", {"cat","/proc/diskstats"}},
+        {"traffic", {"cat","/proc/net/dev"}},
         {"filesystems", {"findmnt","-J","--list","-o","TARGET,SOURCE,FSTYPE,SIZE,AVAIL,USE%","--real"}},
         {"pools", {"zpool","list","-H","-p","-o","name,size,alloc,free,health"}},
         {"datasets", {"zfs","list","-H","-p","-o","name,used,avail,mountpoint"}},
@@ -2332,6 +2367,20 @@ static void nas_report(Resp *r, const char *report) {
         {"connections", {"nmcli","-t","-f","UUID,TYPE,DEVICE","connection","show"}},
     };
     if (!strcmp(report,"capabilities")) { nas_capabilities(r); return; }
+    if (!strcmp(report,"signatures") || !strcmp(report,"partitions")) {
+        const char *disk=hemlin_env("HEMLIN_DISK_ID","");
+        if (!safe_id(disk)) { nas_error(r,404,"No approved disk ID"); return; }
+        char device[128];
+        snprintf(device,sizeof device,"/dev/disk/by-id/%s",disk);
+        char *sigs[]={"wipefs","--no-act",device,NULL};
+        char *parts[]={"sfdisk","--json",device,NULL};
+        int code=-1;
+        char *out=capture_with_timeout(!strcmp(report,"signatures") ? sigs:parts,&code,8);
+        if (!out || code) nas_error(r,503,"Disk metadata unavailable");
+        else { jb_add(&r->body,"{\"output\":"); jb_str(&r->body,out); jb_add(&r->body,"}"); }
+        free(out);
+        return;
+    }
     if (!strncmp(report,"smart/",6)) { nas_smart(r,report+6); return; }
     if (!strcmp(report,"groups")) {
         FILE *f=fopen(hemlin_env("HEMLIN_GROUP_FILE","/etc/group"),"r");
@@ -2411,15 +2460,56 @@ static bool nas_dataset(const char *s, const char *pool) {
     return true;
 }
 
-static void nas_action(Resp *r, const char *req, const char *body) {
-    if (!admin_token(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
-    JV *j=jv_parse(body);
-    const char *op=jv_str(j,"action");
-    char *target=(char *)jv_str(j,"target"), *value=(char *)jv_str(j,"value");
+static bool zfs_snapshot_id(char *s, const char *pool) {
+    char *sep=strchr(s,'@');
+    if (!sep || !safe_id(sep+1)) return false;
+    *sep=0;
+    bool ok=nas_dataset(s,pool);
+    *sep='@';
+    return ok;
+}
+
+static bool approved_mount(const char *unit) {
+    size_t n=strlen(unit);
+    return safe_id(unit) && n>6 && !strcmp(unit+n-6,".mount") &&
+        !strcmp(hemlin_env("HEMLIN_MOUNT_UNIT",""),unit);
+}
+
+static void nas_execute(Resp *r, const char *op, char *target, char *value) {
     char *args[16]={0}, path[256];
     const char *pool=hemlin_env("HEMLIN_ZFS_POOL","");
     if (!op || !target || !value || !*target) goto invalid;
-    if (!strcmp(op,"scrub") && safe_id(target) && !strcmp(target,pool)) {
+    if (!strcmp(op,"automount") && approved_mount(target) &&
+        (!strcmp(value,"enable") || !strcmp(value,"disable"))) {
+        args[0]="systemctl"; args[1]="--no-ask-password"; args[2]=value; args[3]=target;
+    } else if (!strcmp(op,"checkfs") && safe_id(target) &&
+               !strcmp(target,hemlin_env("HEMLIN_VOLUME_UUID",""))) {
+        snprintf(path,sizeof path,"/dev/disk/by-uuid/%s",target);
+        args[0]="e2fsck"; args[1]="-fn"; args[2]=path;
+    } else if (!strcmp(op,"pool-import") && safe_id(target) && !strcmp(target,pool)) {
+        args[0]="zpool"; args[1]="import"; args[2]="-N"; args[3]="-o";
+        args[4]="readonly=on"; args[5]="-o"; args[6]="cachefile=none"; args[7]=target;
+    } else if (!strcmp(op,"pool-export") && safe_id(target) && !strcmp(target,pool)) {
+        args[0]="zpool"; args[1]="export"; args[2]=target;
+    } else if (!strcmp(op,"clone") && zfs_snapshot_id(target,pool) && safe_id(value)) {
+        snprintf(path,sizeof path,"%s/%s",pool,value);
+        args[0]="zfs"; args[1]="clone"; args[2]="-o"; args[3]="mountpoint=none";
+        args[4]="-o"; args[5]="canmount=off"; args[6]=target; args[7]=path;
+    } else if ((!strcmp(op,"hold") || !strcmp(op,"release")) && zfs_snapshot_id(target,pool)) {
+        args[0]="zfs"; args[1]=!strcmp(op,"hold")?"hold":"release";
+        args[2]="hemlin-retain"; args[3]=target;
+    } else if (!strcmp(op,"replicate") && nas_dataset(target,pool) &&
+               !strcmp(target,hemlin_env("HEMLIN_REPLICA_SOURCE","")) &&
+               !strcmp(value,hemlin_env("HEMLIN_REPLICA_DATASET","")) &&
+               nas_dataset(value,hemlin_env("HEMLIN_REPLICA_POOL","")) &&
+               strcmp(pool,hemlin_env("HEMLIN_REPLICA_POOL",""))) {
+        args[0]="syncoid"; args[1]="--no-rollback"; args[2]="--no-sync-snap";
+        args[3]=target; args[4]=value;
+    } else if (!strcmp(op,"quota") && nas_dataset(target,pool) && strcmp(target,pool) &&
+               *value && strlen(value)<=7 && strspn(value,"0123456789")==strlen(value) && atoi(value)>0) {
+        snprintf(path,sizeof path,"quota=%sG",value);
+        args[0]="zfs"; args[1]="set"; args[2]=path; args[3]=target;
+    } else if (!strcmp(op,"scrub") && safe_id(target) && !strcmp(target,pool)) {
         args[0]="zpool"; args[1]="scrub"; args[2]=target;
     } else if ((!strcmp(op,"dataset") || !strcmp(op,"snapshot")) &&
                nas_dataset(target,pool) && safe_id(value)) {
@@ -2464,6 +2554,11 @@ static void nas_action(Resp *r, const char *req, const char *body) {
                !strcmp(target,"nfs-server.service") || !strcmp(target,"smartd.service")) &&
                (!strcmp(value,"start") || !strcmp(value,"stop") || !strcmp(value,"restart"))) {
         args[0]="systemctl"; args[1]="--no-ask-password"; args[2]=value; args[3]=target;
+    } else if ((!strcmp(op,"lock") || !strcmp(op,"unlock")) && nas_user(target)) {
+        args[0]="smbpasswd"; args[1]=!strcmp(op,"lock")?"-d":"-e"; args[2]=target;
+    } else if (!strcmp(op,"comment") && nas_user(target) && *value && strlen(value)<=96 &&
+               !strpbrk(value,":\n\r") && *value!='-') {
+        args[0]="usermod"; args[1]="-c"; args[2]=value; args[3]=target;
     } else if (!strcmp(op,"group") && !local_setup() && nas_group(target)) {
         args[0]="groupadd"; args[1]=target;
     } else if ((!strcmp(op,"join") || !strcmp(op,"leave")) && nas_user(target) && nas_group(value)) {
@@ -2499,6 +2594,149 @@ static void nas_action(Resp *r, const char *req, const char *body) {
 invalid:
     nas_error(r,400,"Invalid action, account or unapproved target");
 done:
+    return;
+}
+
+/* The worker never accepts JSON, command lines, arbitrary paths or argv.
+ * Both ends use one fixed-size record over an inherited, private socket.
+ * Nothing listens on a filesystem path or TCP port as root. */
+typedef struct {
+    char op[24], target[192], value[256];
+} NasRequest;
+
+
+static bool policy_has(const char *key, const char *item) {
+    const char *p = hemlin_env(key,"");
+    if (!*item || strchr(item,',')) return false;
+    while (*p) {
+        size_t n = strcspn(p,",");
+        if (n == strlen(item) && !memcmp(p,item,n)) return true;
+        p += n;
+        if (*p) p++;
+    }
+    return false;
+}
+
+static bool broker_policy(const NasRequest *q) {
+    if (!memchr(q->op,0,sizeof q->op) || !memchr(q->target,0,sizeof q->target) ||
+        !memchr(q->value,0,sizeof q->value) || !*q->target ||
+        !policy_has("HEMLIN_BROKER_ACTIONS",q->op)) return false;
+    /* Never let the worker consume the portal's writable state, including
+     * share paths. Privileged accounts require an independent name:uid pin. */
+    if (!strcmp(q->op,"permission")) return false;
+    if (!strcmp(q->op,"password") || !strcmp(q->op,"join") || !strcmp(q->op,"leave") ||
+        !strcmp(q->op,"lock") || !strcmp(q->op,"unlock") || !strcmp(q->op,"comment")) {
+        if (local_setup() || !valid_name(q->target,false)) return false;
+        struct passwd *pw = getpwnam(q->target);
+        if (!pw || pw->pw_uid < 1000 || pw->pw_uid == 65534) return false;
+        char pin[64];
+        snprintf(pin,sizeof pin,"%s:%lu",q->target,(unsigned long)pw->pw_uid);
+        if (!policy_has("HEMLIN_BROKER_USERS",pin)) return false;
+    }
+    if ((!strcmp(q->op,"join") || !strcmp(q->op,"leave")) &&
+        !policy_has("HEMLIN_BROKER_GROUPS",q->value)) return false;
+    if (!strcmp(q->op,"group") && !policy_has("HEMLIN_BROKER_GROUPS",q->target)) return false;
+    return true;
+}
+
+static bool read_exact(int fd, void *buf, size_t n) {
+    char *p=buf;
+    while (n) {
+        ssize_t got=read(fd,p,n);
+        if (got<0 && errno==EINTR) continue;
+        if (got<=0) return false;
+        p+=got;
+        n-=(size_t)got;
+    }
+    return true;
+}
+
+static void broker_loop(int fd) {
+    NasRequest q;
+    broker_worker=true;
+    while (read_exact(fd,&q,sizeof q)) {
+        unsigned char status=1;
+        if (broker_policy(&q)) {
+            Resp response;
+            resp_init(&response,-1);
+            int before=JOB_NEXT;
+            nas_execute(&response,q.op,q.target,q.value);
+            status=response.status==200 && JOB_NEXT==before+1 &&
+                !strcmp(JOBS[(before-1)%MAX_JOBS].state,"done") ? 0 : 2;
+            resp_free(&response);
+            fprintf(stderr,"hemlin management action %.23s result %u\n",q.op,status);
+        }
+        memset(&q,0,sizeof q);
+        if (!send_bytes(fd,(char *)&status,1)) break;
+    }
+    close(fd);
+}
+
+/* Called only from the explicit --managed entry point before HTTP starts. */
+uint8_t hemlin_srv_manage(void) {
+#ifdef __linux__
+    if (getuid()!=0 || geteuid()!=0 || strcmp(hemlin_env("HEMLIN_ROLE",""),"nas-full") ||
+        !*hemlin_env("HEMLIN_BROKER_ACTIONS","") || !*hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") ||
+        hemlin_setting("HEMLIN_CONTAINER")) return 1;
+    struct passwd *pw=getpwnam(hemlin_env("HEMLIN_WEB_USER","hemlin"));
+    if (!pw || !pw->pw_uid || !pw->pw_gid) return 1;
+    uid_t uid=pw->pw_uid;
+    gid_t gid=pw->pw_gid;
+    int pair[2];
+    if (socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,pair)) return 1;
+    signal(SIGPIPE,SIG_IGN);
+    pid_t pid=fork();
+    if (!pid) {
+        close(pair[0]);
+        if (chdir("/") || setenv("PATH","/usr/sbin:/usr/bin:/sbin:/bin",1)) _exit(1);
+        umask(077);
+        broker_loop(pair[1]);
+        _exit(0);
+    }
+    close(pair[1]);
+    if (pid<0 || setgroups(0,NULL) || setgid(gid) || setuid(uid) ||
+        getuid()!=uid || geteuid()!=uid || getgid()!=gid || getegid()!=gid ||
+        prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0) || !admin_token(NULL)) {
+        close(pair[0]);
+        return 1;
+    }
+    broker_fd=pair[0];
+    return 0;
+#else
+    return 1;
+#endif
+}
+
+static void nas_action(Resp *r, const char *req, const char *body) {
+    if (!admin_token(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
+    JV *j=jv_parse(body);
+    const char *op=jv_str(j,"action");
+    char *target=(char *)jv_str(j,"target"), *value=(char *)jv_str(j,"value");
+    NasRequest q={0};
+    if (!op || !target || !value || !*target || strlen(op)>=sizeof q.op ||
+        strlen(target)>=sizeof q.target || strlen(value)>=sizeof q.value) {
+        nas_error(r,400,"Invalid management request");
+    } else if (broker_fd==-1 || !strcmp(op,"permission")) {
+        nas_execute(r,op,target,value);
+    } else if (broker_fd<0) {
+        nas_error(r,503,"Privileged worker unavailable");
+    } else {
+        strcpy(q.op,op);
+        strcpy(q.target,target);
+        strcpy(q.value,value);
+        unsigned char status;
+        if (!send_bytes(broker_fd,(char *)&q,sizeof q) || !read_exact(broker_fd,&status,1)) {
+            close(broker_fd);
+            broker_fd=-2;
+            nas_error(r,503,"Worker disconnected. Inspect host state before retrying.");
+        } else if (status==1) {
+            nas_error(r,403,"Operation outside host policy");
+        } else {
+            Job *job=job_start(op);
+            job_finish(job,NULL,status==0);
+            job_reply(r,job);
+        }
+    }
     jv_free(j);
 }
 
@@ -2756,6 +2994,7 @@ uint32_t hemlin_srv_tick(uint64_t handle) {
 
 void hemlin_srv_stop(uint64_t handle) {
     (void)handle;
+    if (broker_fd>=0) { close(broker_fd); broker_fd=-2; }
     STOPPED = true;
     if (LISTEN_FD >= 0) close(LISTEN_FD);
     free(WEB_HTML);

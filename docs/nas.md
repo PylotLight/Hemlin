@@ -1,5 +1,7 @@
 # Bare-metal NAS bring-up
 
+The [NAS delivery tracker](nas-backlog.md) lists remaining critical, high-priority and dashboard work.
+
 **H1.2 shipping decision (2026-12-28).** Ship the Blood 0.0.25 daemon in the image against its qualified Linux ABI, run HTTP unprivileged and confine privileged NAS operations to a scoped guest helper.
 
 The ARM runtime's boot helper restores only the migrated reference

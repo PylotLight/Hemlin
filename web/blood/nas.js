@@ -100,6 +100,8 @@ function protectIslandWrites() {
 }
 function action(panel, label, op, target, value, explanation) {
   if (!caps.admin || !window.isSecureContext) return;
+  if (op!=="permission" && (caps.worker==="disconnected" ||
+      (caps.worker==="connected" && !caps.actions.split(",").includes(op)))) return;
   const form = el("form", null, "rowform");
   const controls = [target,value].filter(v => typeof v !== "string");
   for (const c of controls) form.append(c.wrap);
@@ -159,14 +161,25 @@ function storage() {
     const rows=[];
     function walk(items) {
       for (const d of items) {
-        rows.push([d.name,d.type,bytes(d.size),d.fstype,d.label,d.uuid,d.mountpoint,d.ro?"RO":"RW"]);
+        rows.push([d.name,d.type,bytes(d.size),d.model,d.wwn || d.serial || d.partuuid,d.fstype,d.label,d.uuid,d.mountpoint,d.ro?"RO":"RW"]);
         walk(d.children || []);
       }
     }
     walk(data.blockdevices);
-    return table(["Device","Type","Size","Format","Label","UUID","Mount","Mode"],rows);
+    return table(["Device","Type","Size","Model","WWN / serial / partition ID","Format","Label","UUID","Mount","Mode"],rows);
   });
   else p.append(note("lsblk unavailable."));
+  p.append(button("Rescan devices",()=>location.reload()));
+  if (caps.disk) {
+    p.append(note("Approved device · "+caps.disk));
+    for (const [tool,key] of [["wipefs","signatures"],["sfdisk","partitions"]])
+      if (caps.tools[tool]) load(p,async()=>el("pre",(await report(key)) || "No signatures detected."));
+  }
+  if (caps.mount_unit && caps.tools.systemctl)
+    action(p,"Set startup mount","automount",caps.mount_unit,field("Boot behavior",["enable","disable"]),
+      "Change the approved mount unit at next boot. This does not mount or detach the live volume.");
+  if (caps.volume && caps.tools.e2fsck)
+    action(p,"Check ext filesystem","checkfs",caps.volume,"","Run a read-only check. Mounted volumes can produce inconsistent results.");
   if (caps.tools.findmnt) load(p,async()=>table(["Mount","Source","Format","Size","Available","Used"],
     JSON.parse(await report("filesystems")).filesystems.map(f=>[f.target,f.source,f.fstype,f.size,f.avail,f["use%"]])));
   if (caps.volume && caps.tools.udisksctl) {
@@ -184,6 +197,10 @@ function zfs() {
   load(p,async()=>table(["Pool","Size","Allocated","Free","Health"],
     lines(await report("pools")).map(([n,s,a,f,h])=>[n,bytes(s),bytes(a),bytes(f),h])));
   load(p,async()=>el("pre",await report("scrubs")));
+  if (caps.pool) {
+    action(p,"Import read-only","pool-import",caps.pool,"","Import without mounting datasets or updating the pool cache.");
+    action(p,"Export pool","pool-export",caps.pool,"","Disconnect this pool and its filesystems. Stop clients first. Busy exports will not be forced.");
+  }
   if (caps.pool) action(p,"Start scrub","scrub",caps.pool,"","Verify pool checksums. This can increase disk load.");
   if (!caps.tools.zfs) return;
   const d=card("Datasets and snapshots");
@@ -193,11 +210,23 @@ function zfs() {
     if (allowed.length) {
       action(d,"Create dataset","dataset",field("Parent",allowed),field("Dataset","archive"),"The dataset starts unmounted.");
       action(d,"Take snapshot","snapshot",field("Dataset",allowed),field("Snapshot","before-update"),"Snapshots retain changed blocks until removed.");
+      const children=allowed.filter(n=>n!==caps.pool);
+      if (children.length) action(d,"Set quota","quota",field("Dataset",children),field("Limit in GiB","100","number"),"Limit total space consumed by the dataset and its children.");
+      if (caps.tools.syncoid && caps.replica && allowed.includes(caps.replica_source))
+        action(d,"Replicate snapshots","replicate",caps.replica_source,caps.replica,"Send existing snapshots to the approved local dataset without rollback.");
     }
     return table(["Dataset","Used","Available","Mount"],rows.map(([n,u,a,m])=>[n,bytes(u),bytes(a),m]));
   });
-  load(d,async()=>table(["Snapshot","Used","Created"],lines(await report("snapshots"))
-    .map(([n,u,t])=>[n,bytes(u),new Date(t*1000).toLocaleString()])));
+  load(d,async()=>{
+    const rows=lines(await report("snapshots"));
+    const snaps=rows.map(r=>r[0]).filter(n=>caps.pool && (n.startsWith(caps.pool+"@") || n.startsWith(caps.pool+"/")));
+    if (snaps.length) {
+      action(d,"Clone snapshot","clone",field("Source",snaps),field("New dataset","recovery"),"Create an unmounted recovery clone under the pool root.");
+      action(d,"Protect snapshot","hold",field("Snapshot",snaps),"","Prevent removal using the hemlin-retain hold.");
+      action(d,"Release hold","release",field("Snapshot",snaps),"","Remove the Hemlin retention hold without deleting the snapshot.");
+    }
+    return table(["Snapshot","Used","Created"],rows.map(([n,u,t])=>[n,bytes(u),new Date(t*1000).toLocaleString()]));
+  });
 }
 function network() {
   const p=card("Network");
@@ -234,6 +263,12 @@ async function access() {
   p.append(table(["NAS group","Members"],groups.map(g=>[g.name,g.members || "None"])));
   const users=(await api("users")).users.filter(u=>u.exists && u.uid>=1000 && u.uid!==65534).map(u=>u.name);
   if (caps.accounts) {
+    if (users.length && caps.tools.usermod)
+      action(p,"Edit display name","comment",field("Account",users),field("Name","Full name"),"Replace the account description.");
+    if (users.length && caps.tools.smbpasswd) {
+      action(p,"Disable SMB","lock",field("Account",users),"","Deny new Samba logins. Local login remains unchanged.");
+      action(p,"Enable SMB","unlock",field("Account",users),"","Allow Samba login with an existing credential.");
+    }
     if (caps.tools.groupadd) action(p,"Create group","group",field("Local group","nas_family"),"","Only groups prefixed nas_ are supported.");
     if (users.length && caps.tools.gpasswd && names.length) {
       for (const [op,label] of [["join","Add member"],["leave","Remove member"]])
@@ -343,6 +378,8 @@ async function init() {
   function show() {
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
     root.replaceChildren(nav);
+    if (caps.admin) root.append(note(caps.worker==="connected"?"Privileged worker connected · Host policy enforced":
+      caps.worker==="disconnected"?"Worker disconnected · Check host logs":"Local mode · Actions run with the portal account’s permissions"));
     nav.replaceChildren();
     for (const key of Object.keys(sections)) {
       const link=el("a",key,"pill");

@@ -4,6 +4,7 @@ namespace hemlin.nasd
 
 pub extern service HemlinHost {
     fn inventory() -> u8 = "hemlin_srv_inventory"
+    fn manage() -> u8 = "hemlin_srv_manage"
     fn start(port: i32) -> u64 = "hemlin_srv_start"
     fn tick(handle: u64) -> u32 = "hemlin_srv_tick"
     fn stop(handle: u64) -> () = "hemlin_srv_stop"
@@ -16,7 +17,9 @@ pub fn main() -> u8 {
         if args.len() == 1 && args[0] == "--inventory" {
             return HemlinHost.inventory()
         }
-        if args.len() != 0 { return 2u8 }
+        if args.len() == 1 && args[0] == "--managed" {
+            if HemlinHost.manage() != 0u8 { return 1u8 }
+        } else if args.len() != 0 { return 2u8 }
         let handle = HemlinHost.start(8199)
         if handle == 0u64 { return 1u8 }
         while true {

@@ -146,6 +146,32 @@ static void admin_fixture(const char *dir, const char *self) {
     setenv("HEMLIN_ZFS_POOL","tank",1);
     setenv("HEMLIN_VOLUME_UUID","abcd-1234",1);
     setenv("HEMLIN_CONNECTION_UUID","profile1",1);
+    /* No host privileges: the same IPC protocol drives private PATH fixtures. */
+    int pair[2];
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    setenv("HEMLIN_BROKER_ACTIONS","scrub,snapshot",1);
+    pid_t broker=fork();
+    assert(broker>=0);
+    if (!broker) {
+        close(pair[0]);
+        broker_loop(pair[1]);
+        _exit(0);
+    }
+    close(pair[1]);
+    broker_fd=pair[0];
+    check(ACTION("service","smartd.service","start"),"403","outside host policy");
+    check(ACTION("scrub","wrong",""),"200 OK","error");
+    check(ACTION("scrub","tank",""),"200 OK","done");
+    assert(count_in_log("zpool scrub tank\n")==1);
+    assert(!strstr(read_log(),"wrong"));
+    close(broker_fd);
+    broker_fd=-2;
+    check(ACTION("scrub","tank",""),"503","unavailable");
+    assert(count_in_log("zpool scrub tank\n")==1);
+    int worker_status;
+    assert(waitpid(broker,&worker_status,0)==broker && WIFEXITED(worker_status) && !WEXITSTATUS(worker_status));
+    broker_fd=-1;
+    unsetenv("HEMLIN_BROKER_ACTIONS");
     setenv("FIXTURE","ok",1);
     check("GET /api/nas/capabilities HTTP/1.1\r\n\r\n","200 OK","\"admin\":true");
     check("GET /api/nas/smart/vda HTTP/1.1\r\n\r\n","200 OK","\"health\":\"passed\",\"temperature\":36");
