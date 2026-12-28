@@ -1083,3 +1083,29 @@ native virtual networking and load balancers on localhost, a full k3s
 cluster tested separately from Colima, the bare-metal image booted inside
 the host ("hemlin inside hemlin"), embedded ARM and bare-metal x64
 profiles, the remaining fleet gates above, and all astra milestones.
+
+## Disk reclaim (2026-12-28, qwen)
+
+User asked for the local disk clear (84% used, 147Gi free). **~36 Gi
+reclaimed → 183Gi free (80%)**, post-checked (`hemvm 0.3.4` linked,
+colima datadisk + active clones untouched):
+
+- **HF cache orphaned blobs ~17G** — `hf cache prune`: 16 unreferenced
+  shared blobs (stale downloads superseded by per-model blob stores);
+  all 7 model repos intact, dsif2012 snapshot symlinks verified.
+- **Homebrew caches 5.6G** — `brew cleanup -s` + `--prune=all` (cask
+  DMGs/bottles re-download on demand); Cellar had only hemvm 0.3.4.
+- **hemlin-umbrella-local-20261228 6.7G** — verified inert (0 unpushed
+  commits, clean tree, remote gone from GitHub, tap's hemvm.rb 0.3.4
+  supersedes its mirror role) and deleted; only loss is the 69M/308-commit
+  local history of the deleted umbrella. The leftover is gone for good.
+- **Runner stale versions ~2.2G** — `bin.2.338.0`/`externals.2.338.0`
+  in all 5 runners; every symlink repointed to 2.338.2 (RUNNER_LINKS_OK).
+- **Stale node_modules 2.8G** (Blobfish, Rowfish, bun-electron-app,
+  Parrotfish, openpi — ≥8 days untouched, reinstall from lockfile;
+  Inkfish + Surffish kept), **npm `_cacache` 1.3G**, **lima/colima
+  caches 2.3G**.
+- **Kept:** HF models 96G (dsif2012/Qwen4-oQ5e-mtp 42G active), colima
+  default datadisk 54G (migration pending), the active scratch workspace
+  + all 5 runners (every one touched today by the 10-min schedule),
+  `~/repos/Personal/hemlin` + homebrew-tap.
