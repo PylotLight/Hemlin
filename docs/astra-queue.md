@@ -1,0 +1,107 @@
+# Astra queue — the reset-window work list
+
+Status: 2026-12-29 ~03:40. The owner's instruction: *"tee up a bunch of work
+for 3am and 8am astra resets… collect all this now ready for usage."*
+**Every tick reads this file:** at/after an astra reset, with usage
+available and no astra child already running on the top open item, launch
+(or ask the owner to launch — parent-side delegate/launch is blocked by
+`parent_not_active`) the next item; fold finished items into the docs and
+mark them DONE here.
+
+Reset windows (owner, 2026-12-29): **03:00** and **08:00**. (The codex
+pool reset was observed ~04:30 earlier; treat 03:00/08:00 as the owner's
+windows.)
+
+Standing user priorities (tick prompt, ~02:55): 28 Thorn/pkg-mgr fully
+working → 29 GUI hemvm live ISO → 30 feat checklist walkthrough → 31 CLI
+parity vs colima; plus the a35 ferritin purge.
+
+## Phase 0 — review first (before implementation)
+
+**A0. Astra review of the thin-base direction** — confirm the logic and
+produce the guide. Inputs: [base-strategy.md](base-strategy.md) (thin-base
+end state; k3s + docker engine pulled as digest-pinned packages; kernel
+OMV-style — multiple kernels, install-as-user, reboot swap via the
+hemlin-boot slots), [native-vm.md](native-vm.md) qualification evidence,
+[package-management.md](package-management.md) (Thorn), and the fresh
+runtime image report (`qualification-20261228/REPORT.md`).
+
+Deliverables:
+
+- Confirmed or adjusted decisions — what moves to packages, what stays
+  static in the bootstrap base.
+- A concrete implementation guide: the profile/layer model; MANIFEST +
+  lockfile changes; slot generalisation for kernel-only switching; the
+  acquisition flow (engine + k3s pulled at setup, online, pinned); and how
+  the reference instance resolves under the new model (the hybrid-profile
+  decision is superseded — the reference becomes minimal base + packages).
+- Risks + the first implementation slice.
+
+Output: `docs/thin-base-plan.md` (or amend base-strategy.md) + a DONE note
+here.
+
+## Phase 1 — refinement / implementation of what we have
+
+**A1. Finish the Blood tooling migration** *(qwen child in flight: hemlin
+`tools/` at 70/71; vm-repo `build.blood` complete ~3400 lines with
+main/ci/tests being written)*. Green `blood test` + `blood lint` in both
+repos; commit `tools/`; replace superseded sh entry points; wire
+`ci.blood` into `.github/workflows/ci.yml`; docs updated. **Blocks A5** —
+the ISO builder uses the new tooling.
+
+**A2. Thorn hardening (item 28)** — A39 T1–T6; M1.6 license check; Thorn
+fully working as the package layer the thin base depends on. *(User
+priority #1; prerequisite for the kernel-as-package story.)*
+
+**A3. Portal completion** — the two worker-path gaps the portal child
+found; storage inspection + recovery controls; then the backlog in
+[nas-backlog.md](nas-backlog.md): auth/sessions/roles/MFA, ACL editor,
+network rollback, updates/rollback, notifications, scheduled tasks,
+persistent monitoring, logs, backup/restore, UPS, certificates; dashboard
+pass (draggable widgets, throughput graphs, ZFS topology, history
+ranges).
+
+**A4. Reference + fleet under the new contract** — minimal base image +
+pulled engine/k3s as the reference instance (supersedes the hybrid-profile
+decision); six-check green on brew hemvm 0.3.5 — no reconstructed CLI.
+
+## Phase 2 — the minimal image all systems use
+
+**A5. ISO builder + CI for the minimal image** — an installer ISO + a CI
+lane producing the minimal base image; each target pulls its specific
+config/deps at setup ("somehow? when?" — A0's guide answers: setup time,
+online, lockfile-pinned; nix-like but ours). Scale: **embedded SBC ↔
+minimal base VM ↔ NAS** — one base, per-device layers. Built with the
+Blood tooling from A1. *(Covers user priority #2: the GUI hemvm live ISO —
+item 29.)*
+
+## Phase 3 — spare usage
+
+**A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
+portal (zimaos direction); live browser verification when loopback
+permits.
+
+**A7. OS build-out sweep** — whatever the checklist (item 30) +
+full-stack inventory still list as open; bootloader deep-dive (queue 25 /
+boot-plan §6); risky/complex items; full-system push.
+
+**A8. Checklist + parity close-out** — item 30 walkthrough; item 31 CLI
+parity vs colima (verify nothing regressed under 0.3.5).
+
+## Rules
+
+- One astra child per phase item at a time; no over-spawning (owner:
+  *"way too many what are you doing"*).
+- PylotLight commit identity per repo; path-limited commits; push.
+- The six-check stays green through every item.
+- Fold each finished item into docs/status.md + mark DONE here.
+- Ticks: read this file, dispatch the top open item at/after a reset with
+  usage, fold results, update the NOW pointer.
+
+## NOW
+
+- **A0** (review first) — tee'd, awaiting the 03:00 reset. Parent-side
+  launch blocked (`parent_not_active`); the owner may launch it from the
+  client, or a tick retries the launch when the credential re-attaches.
+- In flight (qwen): **A1** tooling migration (both repos); the portal
+  child is finishing **A3**'s worker/storage/recovery work.
