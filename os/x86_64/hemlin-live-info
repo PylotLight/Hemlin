@@ -1,0 +1,22 @@
+#!/bin/sh
+# Read-only session report. Never infer disk ownership from these facts.
+set -eu
+printf 'System settings\n'
+printf '  Host       %s    %s CPUs\n' "$(hostname)" "$(nproc)"
+printf '  Display    %s / Pixman    %s\n' "$HEMLIN_GUI_BACKEND" "$WAYLAND_DISPLAY"
+awk '$2 == "/" {split($4, opts, ","); print "  Root      ", $3, opts[1]}' /proc/mounts
+printf '  Network    %s\n' "$(ls /sys/class/net | tr '\n' ' ')"
+printf '\nDisks   (RO = kernel read-only flag)\n'
+lsblk -e 7 -o NAME,TYPE,SIZE,RO,MOUNTPOINT
+if [ "${HEMLIN_GUI_PORTAL:-}" = yes ]; then
+    printf '\nPortal at 127.0.0.1:8199\n  '
+    for route in health system inventory disks users shares jobs onboarding; do
+        file="$XDG_RUNTIME_DIR/$route.json"
+        wget -qO "$file" "http://127.0.0.1:8199/api/$route" || {
+            echo "$route unavailable"
+            exit 1
+        }
+        printf '%s ' "$route"
+    done
+    printf '\n'
+fi

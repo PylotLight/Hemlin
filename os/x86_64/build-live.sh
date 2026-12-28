@@ -38,7 +38,7 @@ fi
 make "${opts[@]}"
 test -x out-live/target/usr/bin/enroll
 if [[ ${1:-live} == live-gui ]]; then
-  for program in weston weston-terminal weston-screenshooter wayland-info hemlin-gui; do
+  for program in weston weston-terminal weston-screenshooter wayland-info hemlin-gui hemlin-live-info; do
     test -x "out-live/target/usr/bin/$program"
   done
   du -sk out-live/target

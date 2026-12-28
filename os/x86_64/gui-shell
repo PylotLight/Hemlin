@@ -2,10 +2,14 @@
 # This shell runs in weston-terminal on a PTY, after the client connects.
 export SHELL=/bin/sh
 printf '\033[1;36mHemlin OS\033[0m   Live session    %s\n\n' "$(uname -mr)"
-printf 'Wayland    %s   %s / Pixman\n' "$WAYLAND_DISPLAY" "$HEMLIN_GUI_BACKEND"
 terminal=$(tty)
-printf 'Terminal   %s\n' "$terminal"
-printf 'Root       %s\n' "$(awk '$2 == "/" {print $3, $4}' /proc/mounts)"
+printf 'Wayland terminal   %s\n\n' "$terminal"
+if hemlin-live-info > "$XDG_RUNTIME_DIR/session.txt" 2>&1; then
+    cat "$XDG_RUNTIME_DIR/session.txt"
+    printf '%s\n' "$terminal" > "$XDG_RUNTIME_DIR/terminal.tty"
+else
+    cat "$XDG_RUNTIME_DIR/session.txt"
+    echo 'Live checks incomplete. Run hemlin-live-info to retry.'
+fi
 printf '\nClose the terminal or type exit to return to the console.\n\n'
-printf '%s\n' "$terminal" > "$XDG_RUNTIME_DIR/terminal.tty"
 exec /bin/sh -i

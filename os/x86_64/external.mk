@@ -25,6 +25,8 @@ endef
 TARGET_FINALIZE_HOOKS += HEMLIN_X86_LIVE_INSTALL
 ifeq ($(BR2_PACKAGE_WESTON),y)
 define HEMLIN_X86_GUI_INSTALL
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/hemlin-live-info \
+		$(TARGET_DIR)/usr/bin/hemlin-live-info
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/hemlin-gui \
 		$(TARGET_DIR)/usr/bin/hemlin-gui
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/gui-shell \
