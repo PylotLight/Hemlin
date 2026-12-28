@@ -126,10 +126,13 @@ parity vs colima (verify nothing regressed under 0.3.5).
   integration; assets regenerated → 13 tests / 90 assertions green) +
   `41900da` (the tools/ package replacing the scripts surface); vm
   `f32893d` + `9e86a7c` (hemvm tools/ + CLI/tests; **blood test
-  966/966**). Known environmental failure: hemlin's slots suite needs a
-  valid `bin/os-daemon` artifact — rebuild with the tooling. Blood CLI
-  resolution verified (`build portal`, `test host`, `test native
-  --offline` from tools/).
+  966/966**). Environmental failure **RESOLVED (~05:4x):** hemlin's
+  slots suite actually wants `bin/nas-full` (the repos' tests differ —
+  vm's wants os-daemon); built fresh via `build os` with the new
+  tooling (which also validated A1 end to end), after fixing `pump`'s
+  consumer timeout (`ff28048` — cold builds died at "Operation timed
+  out at limactl"). The suite is **71/71 green**. Blood CLI resolution
+  verified (`build portal`, `test host`, `test native --offline`).
 - **A0's first slice is DONE — via A2's evidence**
   (`docs/assets/thorn/a2-arm64-20261229.log` +
   [thorn-delivery.md](thorn-delivery.md)): k3s delivered as a Thorn
