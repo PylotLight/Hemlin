@@ -1,14 +1,22 @@
 #!/bin/sh
-# One-shot native reference restore. Run before nasd or workloads, never
-# from HTTP. Only the known migration layout is eligible. The daemon's
-# writable state may request this layout but cannot supply paths or argv.
+# Prepare the fixed local resources before dropping privileges. A dedicated
+# state directory distinguishes new instances from the migration layout.
 set -eu
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 base=/var/lib/hemlin
 state=$base/state.json
 file=$base/disks/data0.img
 target=$base/mnt/data0
-[ -e "$state" ] || exit 0
+[ ! -L "$state" ]
+if [ ! -e "$state" ] || [ -d /run/state/portal-data ]; then
+    [ ! -L /run/state/portal-data ]
+    mkdir -p /run/state/portal-data /run/hemlin-data
+    chown nobody:nobody /run/state/portal-data
+    mount -o bind /run/state/portal-data /run/hemlin-data
+    adduser -D -H -u 2000 -s /bin/false admin
+    echo HEMLIN_LOCAL_STORAGE
+    exit 0
+fi
 for path in "$base" "$state" "$base/disks" "$file" "$base/mnt" "$target"; do
     [ ! -L "$path" ] || exit 1
 done

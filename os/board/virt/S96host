@@ -74,6 +74,8 @@ if [ "$role" = cloud-base ]; then
     echo "HEMLIN_SSH_READY $ip"
     exit 0
 fi
+export HEMLIN_ROLE="$role"
+if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
 PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
     -x "/usr/bin/$nasd"
 for attempt in $(seq 1 20); do

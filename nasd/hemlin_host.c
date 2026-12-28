@@ -34,6 +34,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #if defined(__linux__) && __has_include(<sys/sysmacros.h>)
 #include <sys/sysmacros.h>
 #endif
@@ -984,7 +985,28 @@ static bool mount_matches(const char *mp, const char *source) {
 
 static bool mountpoint_active(const char *mp) { return mount_matches(mp, NULL); }
 
+static bool local_setup(void) {
+    return !strcmp(hemlin_env("HEMLIN_LOCAL_SETUP", ""), "1");
+}
+
+static bool local_user(void) {
+    PasswdFact f = passwd_lookup("admin");
+    return f.found && f.uid == 2000 && !strcmp(f.shell, "/bin/false");
+}
+
+/* Only init can supply this bind mount. Never trust a state-file path or
+ * ask the portal to mount, format or open a raw block device. */
+static bool local_disk(const Disk *d) {
+    struct stat volume, state;
+    return local_setup() && !strcmp(d->name, "state") &&
+        !strcmp(d->mountpoint, "/run/hemlin-data") &&
+        mount_matches(d->mountpoint, "/dev/vdb") &&
+        !lstat(d->mountpoint, &volume) && S_ISDIR(volume.st_mode) &&
+        !stat("/var/lib", &state) && volume.st_dev == state.st_dev;
+}
+
 static bool disk_ready(const Disk *d) {
+    if (local_setup()) return local_disk(d);
 #ifdef __linux__
     if (!hemlin_setting("HEMLIN_MOUNTS")) {
         /* The service may see propagated mounts under a different device
@@ -1009,6 +1031,26 @@ uint8_t hemlin_srv_inventory(void) {
     bool written = puts(r.body.buf) >= 0 && fflush(stdout) == 0;
     resp_free(&r);
     return r.status == 200 && written ? 0 : 1;
+}
+
+/* The supervisor writes these PIDs. Check the process name too, as a
+ * stale pid file can outlive a restart. Running does not imply readiness. */
+static const char *process_status(const char *file, const char *name) {
+    long pid = 0;
+    FILE *f = fopen(file, "r");
+    if (!f) return errno == ENOENT ? "stopped" : "unknown";
+    int parsed = fscanf(f, "%ld", &pid);
+    fclose(f);
+    if (parsed != 1 || pid <= 1) return "unknown";
+    char path[64], comm[32] = "";
+    snprintf(path, sizeof(path), "/proc/%ld/comm", pid);
+    f = fopen(path, "r");
+    if (!f) return errno == ENOENT ? "stopped" : "unknown";
+    if (!fgets(comm, sizeof(comm), f)) comm[0] = 0;
+    fclose(f);
+    comm[strcspn(comm, "\n")] = 0;
+    return !strcmp(comm, name) || (!strcmp(name, "k3s") && !strcmp(comm, "k3s-server"))
+        ? "running" : "unknown";
 }
 
 static void route_system(Resp *r) {
@@ -1038,8 +1080,17 @@ static void route_system(Resp *r) {
     jb_str(&r->body, host);
     jb_add(&r->body,
            ",\"kernel\":\"%s\",\"mem_total\":%lld,\"mem_avail\":%lld,"
-           "\"uptime_s\":%.0f,\"load\":[%.2f,%.2f,%.2f],\"version\":\"%s\"}",
+           "\"uptime_s\":%.0f,\"load\":[%.2f,%.2f,%.2f],\"version\":\"%s\"",
            un.release, mem_total, mem_avail, up, l1, l5, l15, HEMLIN_VERSION);
+    const char *role = hemlin_env("HEMLIN_ROLE", "unknown");
+    bool runtime = !strcmp(role, "runtime");
+    const char *inactive = !strcmp(role, "nas-full") ? "disabled" : "unknown";
+    jb_add(&r->body, ",\"role\":");
+    jb_str(&r->body, role);
+    jb_add(&r->body, ",\"local_setup\":%s,\"services\":{\"docker\":\"%s\",\"k3s\":\"%s\"}}",
+           local_setup() ? "true" : "false",
+           runtime ? process_status("/run/dockerd.pid", "dockerd") : inactive,
+           runtime ? process_status("/run/k3s.pid", "k3s") : inactive);
 }
 
 static void route_jobs(Resp *r, const char *verb) {
@@ -1123,7 +1174,13 @@ static void route_user_add(Resp *r, const char *body) {
             return;
         }
     }
-    if (passwd_lookup(name).found) {
+    if (local_setup() && (strcmp(name, "admin") || !local_user())) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"Only the locked NAS account can be enrolled\"}");
+        jv_free(jv);
+        return;
+    }
+    if (!local_setup() && passwd_lookup(name).found) {
         r->status = 409;
         jb_add(&r->body, "{\"error\":\"name exists on the system\"}");
         jv_free(jv);
@@ -1144,10 +1201,10 @@ static void route_user_add(Resp *r, const char *body) {
         return;
     }
     char *argv[] = {"useradd", "-m", owned, NULL};
-    Job *job = job_start("user-add");
+    Job *job = job_start(local_setup() ? "user-enroll" : "user-add");
     int code = -1;
-    char *out = argv_capture(argv, &code);
-    bool ok = out != NULL && code == 0;
+    char *out = local_setup() ? NULL : argv_capture(argv, &code);
+    bool ok = local_setup() || (out != NULL && code == 0);
     if (ok) {
         char *copy = strdup(owned);
         if (!copy) {
@@ -1167,6 +1224,11 @@ static void route_user_add(Resp *r, const char *body) {
 }
 
 static void route_user_remove(Resp *r, const char *name) {
+    if (local_setup()) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"The NAS account is managed at boot\"}");
+        return;
+    }
     if (!valid_name(name, false)) {
         r->status = 400;
         jb_add(&r->body, "{\"error\":\"invalid user name\"}");
@@ -1446,6 +1508,28 @@ static void route_disk_add(Resp *r, const char *body) {
         jv_free(jv);
         return;
     }
+    if (local_setup()) {
+        const char *source = jv_str(jv, "source");
+        Disk d = {.name = "state", .file = "/dev/vdb", .fs = "ext4", .mountpoint = "/run/hemlin-data"};
+        struct statvfs fs;
+        bool valid = !strcmp(name, d.name) && source && !strcmp(source, "state") && !size &&
+            !STATE.n_disks && STATE.n_users && local_user() && local_disk(&d) &&
+            !statvfs(d.mountpoint, &fs);
+        jv_free(jv);
+        if (!valid) {
+            r->status = 409;
+            jb_add(&r->body, "{\"error\":\"Enroll admin and select the available state volume\"}");
+            return;
+        }
+        Job *job = job_start("disk-enroll");
+        d.size = (unsigned long long)fs.f_blocks * fs.f_frsize;
+        STATE.disk[STATE.n_disks++] = d;
+        bool saved = state_save();
+        if (!saved) STATE.n_disks--;
+        job_finish(job, NULL, saved);
+        job_reply(r, job);
+        return;
+    }
     unsigned long long mb = 0;
     if (!size || size->type != JV_NUM || size->num < 1 ||
         size->num > (double)MAX_DISK_MB ||
@@ -1511,6 +1595,11 @@ static void route_disk_add(Resp *r, const char *body) {
 }
 
 static void route_disk_remove(Resp *r, const char *name) {
+    if (local_setup()) {
+        r->status = 409;
+        jb_add(&r->body, "{\"error\":\"The state volume cannot be removed\"}");
+        return;
+    }
     if (!valid_name(name, true)) {
         r->status = 400;
         jb_add(&r->body, "{\"error\":\"invalid disk name\"}");
@@ -2043,7 +2132,7 @@ static bool reconcile_mount_pass(void) {
         Disk *d = &STATE.disk[i];
         if (disk_ready(d)) continue;
         all = false;
-        if (mountpoint_active(d->mountpoint)) continue;
+        if (local_setup() || mountpoint_active(d->mountpoint)) continue;
         storage_host.restore(d);
     }
     return all;

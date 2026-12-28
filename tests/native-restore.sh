@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the packaged role selector and restore hooks twice on disposable state.
+# Exercise the packaged role selector, real first setup and both restore paths.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 runtime=${1:-bin/nas-full}
@@ -18,17 +18,19 @@ EOF
 mkdir -p "$tmp/data0/data" "$tmp/data0/team"
 mke2fs -q -t ext4 -F -d "$tmp/data0" "$base/disks/data0.img" 256M
 mke2fs -q -t ext4 -F -d "$tmp/seed" "$tmp/state" 512M
-for phase in sbc-minimal cloud-base fresh WRITTEN VERIFIED; do
+for phase in sbc-minimal cloud-base fresh restart WRITTEN VERIFIED; do
     state="$tmp/state"
     args=hemlin_selftest=1
     case "$phase" in
         sbc-minimal|cloud-base) state="$tmp/fresh"; args="hemlin_role=$phase" ;;
-        fresh) state="$tmp/fresh" ;;
+        fresh|restart) state="$tmp/local" ;;
     esac
     if [[ $state == "$tmp/fresh" ]]; then cp "$tmp/empty.ext4" "$state"; fi
+    if [[ $phase == fresh ]]; then cp "$tmp/empty.ext4" "$state"; fi
     log="$tmp/$phase.log"
     (
         sleep 3
+        echo "phase=$phase"
         cat <<'GUEST'
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc
@@ -38,6 +40,17 @@ mount -t tmpfs tmpfs /tmp
 /etc/init.d/S96host start
 if [ -s /run/hemlin-nasd.pid ]; then
     wget -qO- http://127.0.0.1:8199/api/onboarding; echo
+    if [ "$phase" = fresh ]; then
+        api=http://127.0.0.1:8199/api
+        wget -qO- "$api/system"; echo
+        wget -qO- --post-data='{"name":"admin"}' "$api/users"; echo
+        wget -qO- "$api/onboarding"; echo
+        wget -qO- --post-data='{"name":"state","source":"state"}' "$api/disks"; echo
+        wget -qO- "$api/onboarding"; echo
+        wget -qO- --post-data='{"name":"photos","disk":"state"}' "$api/shares"; echo
+        wget -qO- "$api/onboarding"; echo
+    fi
+    if [ -d /run/state/portal-data/photos ]; then echo LOCAL_SHARE; fi
     if [ -f /run/hemlin-loop1 ]; then cat /sys/block/loop1/loop/backing_file /run/hemlin-loop1; fi
     wget -qO- http://127.0.0.1:8199/api/users; echo
     wget -qO- http://127.0.0.1:8199/api/disks; echo
@@ -70,16 +83,27 @@ GUEST
             fi
             echo "HEMLIN_ROLE $phase"
             continue ;;
-        fresh)
+        fresh|restart)
             grep -Fxq "HEMLIN_ROLE nas-full" "$log"
             grep -q '^HEMLIN_HOST_READY ' "$log"
-            grep '^{"complete":' "$log" | bun -e '
-                const state = await Bun.stdin.json();
-                if (state.complete !== false || state.next !== "user" ||
-                    state.steps.map(step => step.name).join(",") !== "user,disk,share" ||
-                    state.steps.some(step => step.done !== false)) process.exit(1);
+            grep -Fxq LOCAL_SHARE "$log"
+            grep -Eq '^Uid:[[:space:]]+65534[[:space:]]+65534[[:space:]]' "$log"
+            if [[ $phase == fresh ]]; then
+                grep -q '"local_setup":true,"services":{"docker":"disabled","k3s":"disabled"}' "$log"
+            fi
+            grep '^{"complete":' "$log" | PHASE="$phase" bun -e '
+                const states = (await Bun.stdin.text()).trim().split("\n").map(JSON.parse);
+                const next = process.env.PHASE === "fresh" ? ["user","disk","share",null] : [null];
+                if (states.length !== next.length) process.exit(1);
+                states.forEach((s,i) => {
+                    const done = next[i] === null ? 3 : i;
+                    if (s.next !== next[i] || s.complete !== (done === 3) ||
+                        s.publication !== "disabled" ||
+                        s.steps.map(step => step.name).join(",") !== "user,disk,share" ||
+                        s.steps.some((step,j) => step.done !== (j < done))) process.exit(1);
+                });
             '
-            echo HEMLIN_FIRST_SETUP
+            echo "HEMLIN_LOCAL_SETUP $phase"
             continue ;;
     esac
     grep -Fxq "HEMLIN_ROLE nas-full" "$log" &&
