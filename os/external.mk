@@ -16,7 +16,8 @@ HEMLIN_PAYLOAD += thorn
 endif
 
 define HEMLIN_INSTALL_VIRT
-	test "$(HEMLIN_TARGET)" = sbc-minimal || test "$(HEMLIN_TARGET)" = cloud-base || test "$(HEMLIN_TARGET)" = nas-full || test "$(HEMLIN_TARGET)" = runtime
+	test "$(HEMLIN_TARGET)" = sbc-minimal || test "$(HEMLIN_TARGET)" = cloud-base || test "$(HEMLIN_TARGET)" = nas-full || test "$(HEMLIN_TARGET)" = runtime || test "$(HEMLIN_TARGET)" = bootstrap
+	$(RM) $(TARGET_DIR)/usr/libexec/thorn-import $(TARGET_DIR)/usr/share/hemlin/release.der $(TARGET_DIR)/usr/libexec/hemlin-bootstrap
 	$(RM) -r $(TARGET_DIR)/usr/share/hemlin/web $(TARGET_DIR)/usr/libexec/hemlin-nas
 	$(RM) $(TARGET_DIR)/usr/libexec/hemlin-restore-nas
 	$(RM) $(addprefix $(TARGET_DIR)/etc/init.d/,S50dropbear S60dockerd S98qualify)
@@ -31,7 +32,18 @@ define HEMLIN_INSTALL_VIRT
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_VIRT
 
-ifeq ($(BR2_PACKAGE_DROPBEAR),y)
+ifeq ($(HEMLIN_TARGET),bootstrap)
+define HEMLIN_INSTALL_BOOTSTRAP
+	test -z "$(HEMLIN_THORN)$(HEMLIN_GUESTAGENT)"
+	test -x $(TARGET_DIR)/usr/sbin/dropbear
+	LC_ALL=C $(TARGET_READELF) -h "$(HEMLIN_IMPORT)" | grep -Eq 'Machine: +AArch64'
+	$(INSTALL) -D -m 0755 "$(HEMLIN_IMPORT)" $(TARGET_DIR)/usr/libexec/thorn-import
+	$(INSTALL) -D -m 0644 "$(HEMLIN_RELEASE_DER)" $(TARGET_DIR)/usr/share/hemlin/release.der
+	$(INSTALL) -D -m 0644 "$(HEMLIN_HEADER)" $(TARGET_DIR)/usr/share/hemlin/MANIFEST
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/bootstrap $(TARGET_DIR)/usr/libexec/hemlin-bootstrap
+endef
+TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_BOOTSTRAP
+else ifeq ($(BR2_PACKAGE_DROPBEAR),y)
 define HEMLIN_INSTALL_QUALIFY
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_PATH)/board/virt/S98qualify $(TARGET_DIR)/etc/init.d/S98qualify
 endef
@@ -47,7 +59,7 @@ define HEMLIN_INSTALL_PORTAL
 		$(INSTALL) -D -m 0644 "$$file" "$(TARGET_DIR)/usr/share/hemlin/web/portal/$$file" || exit 1; \
 	done
 endef
-ifneq ($(HEMLIN_TARGET),runtime)
+ifeq ($(filter runtime bootstrap,$(HEMLIN_TARGET)),)
 TARGET_FINALIZE_HOOKS += HEMLIN_INSTALL_PORTAL
 endif
 

@@ -1,17 +1,40 @@
 namespace hemlin.reconcile
 
-// The rootfs contains only the target and payload portion of the deploy
-// manifest. Never source a manifest or a kernel argument as shell code.
+// v2 embeds the exact header, without external artifact hashes.
+priv fn bootstrap(manifest: str) -> bool {
+    let lines = manifest.lines()
+    let fixed = ["schema=2", "product=hemlin-os", "arch=aarch64", "platform=virt", "format=ext2",
+                 "target=bootstrap", "profile=bootstrap", "payload=kernel+rootfs+ssh+thorn-import", "base_abi=1"]
+    if lines.len() != 13 || !manifest.ends_with("\n") || manifest.contains("\r") { return false }
+    for i in 0..fixed.len() { if lines[i] != fixed[i] { return false } }
+    let keys = ["version=", "source=", "blood=", "kernel="]
+    for i in 0..keys.len() {
+        let value = lines[i + 9].strip_prefix(keys[i]) ?? ""
+        if value.is_empty() || value.len() > 128 || (i == 1 && value.len() != 40) { return false }
+        for j in 0..value.len() {
+            let c = value.byte(j)
+            if (c >= 48 && c <= 57) || (c >= 97 && c <= 102) { continue }
+            if i == 1 { return false }
+            if (c >= 103 && c <= 122) || (c >= 65 && c <= 90) || c == 43 || c == 45 || c == 46 || c == 95 { continue }
+            return false
+        }
+    }
+    true
+}
+
 priv fn plan(manifest: str, cmdline: str) -> str {
+    let v2 = bootstrap(manifest)
     let target = ""
     let payload = ""
     for line in manifest.lines() {
+        if v2 { break }
         if line.starts_with("target=") && target == "" { target = line.clone() }
         else if line.starts_with("payload=") && payload == "" { payload = line.clone() }
         else { return "invalid" }
     }
     if payload.ends_with("+thorn") { payload = payload.strip_suffix("+thorn") ?? "" }
     let role = ""
+    if v2 { role = "bootstrap" }
     if target == "target=sbc-minimal" && payload == "payload=kernel+rootfs+nasd+portal" { role = "sbc-minimal" }
     if target == "target=cloud-base" && payload == "payload=kernel+rootfs+ssh+nasd+portal" { role = "cloud-base" }
     if target == "target=nas-full" {
@@ -39,6 +62,7 @@ priv fn plan(manifest: str, cmdline: str) -> str {
     }
     if !host { return "off" }
     if qualify { return "invalid" }
+    if v2 && (selftest || !requested.is_empty()) { return "invalid" }
     // A boot override can only remove services present in this image.
     if requested != "" && requested != role {
         if role == "runtime" { return "invalid" }
@@ -130,4 +154,14 @@ test "runtime cannot select NAS or portal roles" {
     assert plan(runtime, "hemlin_host hemlin_role=nas-full") == "invalid"
     assert plan(runtime, "hemlin_host hemlin_role=cloud-base") == "invalid"
     assert plan("target=nas-full\npayload=kernel+rootfs+ssh+nasd+portal+docker+k3s", "hemlin_host") == "invalid"
+}
+
+test "bootstrap requires canonical embedded metadata and accepts no role overrides" {
+    let header = "schema=2\nproduct=hemlin-os\narch=aarch64\nplatform=virt\nformat=ext2\ntarget=bootstrap\nprofile=bootstrap\npayload=kernel+rootfs+ssh+thorn-import\nbase_abi=1\nversion=1\nsource=0123456789012345678901234567890123456789\nblood=0.0.25\nkernel=7.3.11\n"
+    assert plan(header, "hemlin_host") == "bootstrap"
+    assert plan(header, "quiet") == "off"
+    assert plan(header, "hemlin_host hemlin_role=nas-full") == "invalid"
+    assert plan(header, "hemlin_host hemlin_selftest") == "invalid"
+    assert plan(header.replace("thorn-import", "thorn"), "hemlin_host") == "invalid"
+    assert plan(header.replace("version=1", "version=1\nversion=2"), "hemlin_host") == "invalid"
 }

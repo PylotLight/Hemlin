@@ -145,6 +145,32 @@ func run(verb, id string) error {
 		return err
 	}
 	store := thorn.Store{Root: root, Trust: thorn.Trust{Key: key, Base: thorn.SHA(base)}}
+	if verb == "boot" {
+		args, err := os.ReadFile("/proc/cmdline")
+		if err != nil {
+			return err
+		}
+		client, err := os.ReadFile("/run/state/client.pub")
+		if err != nil {
+			return err
+		}
+		record, err := os.ReadFile("/run/state/enrollment")
+		if err != nil {
+			return err
+		}
+		e, err := thorn.EnrollmentFor(string(args), client, record)
+		if err != nil {
+			return err
+		}
+		if err := checkMount(e.Seed); err != nil {
+			return err
+		}
+		if err := store.Boot(e, seed); err != nil {
+			return err
+		}
+		fmt.Println(e.Generation, e.Preset, e.Seed)
+		return nil
+	}
 	state, err := store.Apply(verb, id, seed)
 	if err != nil {
 		return err
@@ -155,11 +181,11 @@ func run(verb, id string) error {
 func main() {
 	syscall.Umask(0022)
 	a := os.Args[1:]
-	if len(a) == 1 && a[0] == "status" {
+	if len(a) == 1 && (a[0] == "status" || a[0] == "boot") {
 		a = append(a, "")
 	}
 	if len(a) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: thorn-import status | stage|verify|confirm|abort|rollback ID")
+		fmt.Fprintln(os.Stderr, "usage: thorn-import status|boot | stage|verify|confirm|abort|rollback ID")
 		os.Exit(2)
 	}
 	if err := run(a[0], a[1]); err != nil {

@@ -8,9 +8,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import selectors
 import shutil
 import subprocess
 import tempfile
+import time
 
 SOURCE = Path(__file__).resolve().parents[1] / "os/thorn"
 REGISTRY = "0c082ef8197c261b6ac26d124c9446b540372205"
@@ -77,6 +79,27 @@ def fixture(tmp, args, version, header, key):
     return generation, seed
 
 
+def power_cut(qemu):
+    """Stop only this disposable emulator when B's private copy has started."""
+    output = bytearray()
+    with subprocess.Popen(qemu, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as vm:
+        try:
+            end = time.monotonic() + 180
+            with selectors.DefaultSelector() as events:
+                events.register(vm.stdout, selectors.EVENT_READ)
+                while b"HEMLIN_THORN_CUT_NOW" not in output:
+                    if time.monotonic() >= end or not events.select(end - time.monotonic()):
+                        raise TimeoutError("no staging checkpoint")
+                    chunk = os.read(vm.stdout.fileno(), 4096)
+                    if not chunk:
+                        raise RuntimeError("QEMU stopped before the power cut")
+                    output.extend(chunk)
+        finally:
+            vm.kill()
+            vm.wait()
+            print(output.decode(errors="replace"), flush=True)
+
+
 def proof(tmp, args):
     root = tmp / "root"
     for d in ("dev", "proc", "run", "usr/share/hemlin", "tmp", "sys", "etc", "var"):
@@ -122,8 +145,12 @@ def proof(tmp, args):
         seeds.extend(disk(f"seed{i}", 384 if args.engine else 112, seed))
     (root / "pins").write_text("\n".join(pins))
     drives = disk("system", 48, root) + disk("state", 1024 if args.engine else 320)
-    for boot in (1, 2):
+    for boot in ((0, 1, 2) if args.power_cut else (1, 2)):
         cmdline = "console=ttyAMA0 root=/dev/vda rootfstype=ext4 ro rootwait init=/init panic=1 quiet"
+        if boot == 0:
+            cmdline += " power-cut"
+        if boot == 1 and args.power_cut:
+            cmdline += " recover-cut"
         if args.engine:
             cmdline += " engine-proof"
         if boot == 2:
@@ -131,10 +158,15 @@ def proof(tmp, args):
         qemu = ["qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max",
                 "-m", "768", "-smp", "2", "-nic", "none", "-nographic", "-no-reboot",
                 "-kernel", args.image, "-append", cmdline, "-device", "virtio-rng-pci",
-                *drives, *(seeds if boot == 1 else [])]
+                *drives, *(seeds if boot != 2 else [])]
+        if boot == 0:
+            power_cut(qemu)
+            continue
         output = run(*qemu, timeout=360 if args.engine else 180, stderr=subprocess.STDOUT)
         print("boot", boot, output, flush=True)
         assert "HEMLIN_THORN_ARM64_OK" in output
+        if boot == 1 and args.power_cut:
+            assert "HEMLIN_THORN_RECOVERED" in output
         if args.engine:
             assert output.count("GET /_ping 200 OK") == 2
 
@@ -143,7 +175,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cli", type=Path)
     p.add_argument("image", type=Path)
-    p.add_argument("--engine", action="store_true", help="Docker → Docker plus k3s → Docker")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--engine", action="store_true", help="Docker → Docker plus k3s → Docker")
+    mode.add_argument("--power-cut", action="store_true", help="kill disposable QEMU during private staging and recover")
     p.add_argument("--a2-cache", type=Path, help="restore the pinned A2 k3s index for the engine trial")
     p.add_argument("--sources", nargs="+", type=Path, help="offline upstream inputs, checked by digest")
     p.add_argument("--mkfs", default=shutil.which("mkfs.ext4") or "/opt/homebrew/opt/e2fsprogs/sbin/mkfs.ext4")
