@@ -439,12 +439,38 @@ boot kept the enrolled host key and the state disk intact; the verify
 phase passed — Docker tokens survived the restart, the nginx ServiceLB
 route re-served, and cleanup was clean.
 
-**The one open blocker.** The reference native instance was restored
-at 01:51 on a *reconstructed 0.3.4 CLI* (the v0.3.4 tarball was cut at
-`7ebc4b0`, predating the embedded-manifest check) because brew 0.3.5's
-stricter validation rejects the refreshed reference image — its rootfs
-has no embedded `/usr/share/hemlin/MANIFEST`. The fresh image above is
-the fix path: point the native instance at it and restart under 0.3.5;
-the qualification instance has already proven it boots and verifies.
-After that: publish the signed bundle, then clean acquisition and the
-full NAS install test.
+**Gates passed** (full details, commands and logs in
+[REPORT.md](/Users/lochy/.t3/scratch/2026-12-26-setup-a-scheudle-every-10m-dde7762e/qualification-20261228/REPORT.md),
+with PLAN.md and the logs beside it in `qualification-20261228/`):
+
+- **Apple VZ two-boot `native qualify`, exit 0** — seed boot (markers
+  in order, cold 8.75s) + verify boot (warm 4.00s): Docker aarch64, a
+  Ready node, nginx behind pure ServiceLB answering on host
+  `127.0.0.1:28081` on both boots, ConfigMap+volume token round-trip,
+  the same host key across changed NAT addresses, instance
+  self-deleted. The embedded manifest equals the external one; NAS
+  components are absent (debugfs-verified); dockerd, containerd, runc,
+  k3s, workloads and dropbear are present; the kernel
+  netfilter/vxlan/overlay pins are verified; the k3s digest equals its
+  pin (cached input, re-verified twice).
+- **Clean acquisition/provisioning** — a fresh `native run` instance
+  (cold 10.91s, fresh keys) passed `tests/native-runtime.sh` (seed
+  exit 0), and reboot persistence held: clean stop → restart (warm
+  4.45s, `hosts` sha unchanged) → verify exit 0 ("Docker volume and
+  Kubernetes state survived restart"). The instance is retained at
+  `~/.hemlin-vm/qualify-20261228` (2.6G).
+- Config checks pass on macOS and the guest builder; Colima, the
+  production state disk and the x86 live-ISO guest were never touched.
+
+**The open decision (for astra).** The reference native instance was
+restored at 01:51 on a *reconstructed 0.3.4 CLI* (rebuilt from its
+release commit `7ebc4b0` plus its signed helper, under
+`qualification-20261228/hemvm-034/`) and verified: portal
+`{"ok":true,"name":"hemlin"}`, engine `hemlin` 29.10.1, node Ready,
+host key untouched. 0.3.5's stricter validation rejects the refreshed
+reference image — and the reference is a **docker+k3s+portal hybrid**
+for which the new contract has **no profile shape** (`runtime` carries
+no portal; `nas-full` carries no docker/k3s). Either rebuild the
+reference under the new contract (defining the hybrid profile) or keep
+the reference on the v0.3.4 CLI. After that: publish the signed
+bundle, then the full NAS install test.

@@ -127,6 +127,7 @@ image instead of one general-purpose base.
 - [targets.md](targets.md) — the build commands.
 - [package-management.md](package-management.md) — the Thorn evaluation.
 - [native-vm.md](native-vm.md) — native boot + qualification evidence.
-- hemvm repo [native-images.md](../extraction/vm/docs/native-images.md) —
+- hemvm repo
+  [native-images.md](/Users/lochy/.t3/scratch/2026-12-26-setup-a-scheudle-every-10m-dde7762e/extraction/vm/docs/native-images.md) —
   signing, publishing and acquiring image bundles.
 - [stack-map.md](stack-map.md) — the full stack inventory.
