@@ -117,17 +117,31 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
+- **All three fronts usage-capped (~04:2x) until the 08:03 reset** —
+  subagent sessions resume by id: A2 `ses_d4295717dffeRQDi9wW0QdCC2A`,
+  A3 remainder `ses_d4292e554ffeNR3ic0UjNv5pmy`; A1 = T3 child
+  `04371cc7`. Everything they left is **folded + pushed**: hemlin
+  `59f5302` (A2 evidence + thorn-delivery.md) + `2dcda1f` (A3
+  checkpoint — auth form, ZFS recovery, recursive ACLs, boot
+  integration; assets regenerated → 13 tests / 90 assertions green) +
+  `41900da` (the tools/ package replacing the scripts surface); vm
+  `f32893d` + `9e86a7c` (hemvm tools/ + CLI/tests; **blood test
+  966/966**). Known environmental failure: hemlin's slots suite needs a
+  valid `bin/os-daemon` artifact — rebuild with the tooling. Blood CLI
+  resolution verified (`build portal`, `test host`, `test native
+  --offline` from tools/).
+- **A0's first slice is DONE — via A2's evidence**
+  (`docs/assets/thorn/a2-arm64-20261229.log` +
+  [thorn-delivery.md](thorn-delivery.md)): k3s delivered as a Thorn
+  package on ARM64, two versions (v1.37.3 → v1.37.4), through
+  stage/verify/confirm/**rollback** with offline-reboot persistence —
+  `HEMLIN_THORN_ARM64_OK` twice. Moving the engine is unblocked.
 - **Next unassigned astra: A4** — build on [A2 delivery](thorn-delivery.md)
   and the [A0 gates](thin-base-plan.md). Resolve release rights before
   distributing the SDK/registry. Keep the v1 fleet as the control.
-- **A3 remainder — RUNNING** (ZFS recovery → dashboard; harness subagent
-  `ses_d4292e554ffeNR3ic0UjNv5pmy`).
-- **A1 — in flight (qwen):** tooling migration final wave (vm-repo
-  compile-pass fixes being applied).
+- **At 08:03:** resume A2 (the failed M1.6 redistribution check +
+  remaining A39 gates), A3 (dashboard + remaining A3 items), A1 (close
+  out); then A4, A5.
 - **Take-over rule (owner, 2026-12-29):** any item astra is stuck on or
   cannot run due to perms — the parent session runs it and hands the
   results back. Keep usage used up through the 08:00 reset.
-- **A3 — front landed** (`b71300e`: privileged worker foundation,
-  storage/ZFS recovery controls; 10 tests / 76 assertions green).
-- Blood CLI resolution verified: `blood run -- build portal`, `test host`
-  and `test native --offline` from `tools/` now resolve.
