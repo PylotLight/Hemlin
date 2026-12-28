@@ -37,11 +37,17 @@ portal capability pass (`14b9505` — nasd capability detection,
 profile-aware controls, glass UI; portal packaged into images).
 
 **In flight (2026-12-29).** The minimal-VM-image qualification (qwen)
-is building a fresh ARM64 runtime image in the guest builder; the
-tooling→Blood migration (qwen) is auditing root-relative paths toward
-`ci.blood`. Fresh image → Apple VZ qualification, the nas-full build
-with the packaged portal, image publishing and the full NAS install
-test remain open.
+is building a fresh ARM64 runtime image in the guest builder. The
+tooling→Blood migration (item 33) **landed on the hemlin side**: the
+`tools/` workspace package replaces the whole `scripts/` shell surface
+(build/run/ci/test/guestagent/x86_64/minimal/in-hemlin/mac-proof verbs,
+the guest transport, the Buildroot contract twin and the 31-stage CI
+matrix); `blood check`/`lint`/`test` green, the strict CI subset 8/8 on
+the shift Mac. The hemvm clone's scripts front (vm.sh's lifecycle
+lock/guards → the CLI, its `ci.sh` → a `hemvm.tools` package) remains.
+Fresh image → Apple VZ qualification, the nas-full build with the
+packaged portal, image publishing and the full NAS install test remain
+open.
 
 **2026-12-28 item-30 second pass (late).** The giant checklist was
 re-walked against the live fleet: [full-stack-inventory.md](full-stack-inventory.md)
