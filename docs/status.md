@@ -90,6 +90,24 @@ The final Mac run logged `HEMLIN_STAGED`, trial entry 0007, rollback
 retaining 0001,0002 and `HEMLIN_H14_SMOKE_OK`. An unrelated pending
 0002 survived a refused cancellation. Firmware responses were simulated.
 
+**2026-12-28 portal visual pass.** The overview was rebuilt on the
+clean-glass language (queue item 9): a labelled sidebar rail replaces
+the topbar + icon-tile rail, and the overview gains a hero with a
+generated landscape, host and health facts and live stats (kernel,
+memory with a usage meter, uptime, load); a Storage card over
+`/api/disks` + inventory and a Services card over the daemon's `role`,
+`local_setup` and `services` fields (`6bdf976`); and count cards linking
+to the users, disks and shares screens. Under 930 px the rail collapses
+to a bottom tab bar. Verified against the live native instance through
+the SSH tunnel and against the 0.3.0 daemon's JSON shape; the contract
+and behaviour tests were updated with it. Captures:
+[overview live](assets/portal-ui-overview-live-20261228.png),
+[services](assets/portal-ui-services-20261228.png),
+[mobile](assets/portal-ui-mobile-20261228.png) and
+[disks](assets/portal-ui-disks-20261228.png). The native instance still
+runs daemon 0.2.0 behind a read-only rootfs with no root shell, so the
+Services card shows its degraded state there until the next image build.
+
 ## The a37 shift — full local boot, the NAS validation, CI on the
 self-hosted runners (2026-12-28)
 
@@ -330,6 +348,7 @@ session that can bind it.
 | Disposable Lima Docker workspace, opt-in writable project mount (fleet gate: writable mounts + dev workflow) | `6b51ad7` |
 | Isolated Fedora restart verification; Blood inventory checks enforced on ARM64 boots (fleet gate: restart persistence) | `7b6c6f3` |
 | Portal rebuilt on the ported fishkit glass design system (queue item 9): rail nav + six screens (overview/inventory/disks/shares/users/jobs), onboarding banner over `/api/onboarding`, audit reason chips on disk candidates; `tests/portal.sh` contract + the `portal` ci stage; decision, rationale and six guest screenshots in `docs/ui-plan.md` + `docs/assets/` | `0e903e2`, `2b20057` |
+| Portal overview redesign (2026-12-28): labelled sidebar rail, hero with generated landscape, live Storage + Services dashboard and count cards, responsive bottom tab bar; contract + behaviour tests updated; four captures in `docs/assets/portal-ui-*` | `8e1dec5` |
 
 ### Phase 3 — k3s (VM-host side of the exit criteria)
 

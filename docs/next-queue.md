@@ -844,6 +844,14 @@ session or streamed framebuffer is needed.
 - The 0.3.0 console release passed the four boots again. Its temporary
   payload test does not establish a self-contained portal ISO. Physical
   NAS work remains unscheduled.
+- **2026-12-28 portal visual pass.** The redesigned portal (sidebar
+  rail, hero + generated landscape, live Storage/Services dashboard,
+  count cards, responsive bottom tab bar) is verified against the live
+  native instance through its SSH tunnel and against the 0.3.0 daemon's
+  JSON shape; captures in `docs/assets/portal-ui-*`. The ISO still has
+  to bundle the page unprivileged, and the native instance keeps daemon
+  0.2.0 behind its read-only rootfs (no root shell on `probe`) until
+  the next image build — the Services card degrades gracefully there.
 
 > **Console window done 2026-12-28 on the purged artifact.** The post-N5 live build
 > (hemlin-os `0f87d7c`, `liveproof: 3/3 passed`) booted through
