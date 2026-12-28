@@ -1884,7 +1884,7 @@ static void route_onboarding(Resp *r) {
     jb_add(&r->body, "},{\"name\":\"share\",\"done\":%s,\"detail\":",
            share_done ? "true" : "false");
     jb_str(&r->body, share_done ? (publishing() ? "share configuration applied" : "local share directory ready") : "create or repair a share");
-    jb_add(&r->body, "]}");
+    jb_add(&r->body, "}]}");
 }
 
 /* ------------------------------------------------------------------ */

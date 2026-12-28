@@ -277,12 +277,12 @@ if want native-daemon; then
 fi
 
 # First-boot onboarding end to end over HTTP: the real daemon with
-# synthetic disks and argv-recording stand-ins (needs blood + cc).
+# synthetic disks and argv-recording stand-ins. Bun parses the responses.
 if want onboard; then
-  if blood_ok && have cc && [[ -d nasd ]]; then
+  if blood_ok && have cc && have bun && [[ -d nasd ]]; then
     run onboard bash tests/onboard.sh
   else
-    skip onboard "need blood + cc + the daemon package"
+    skip onboard "need blood + cc + bun + the daemon package"
   fi
 fi
 

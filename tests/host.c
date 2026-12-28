@@ -594,6 +594,7 @@ int main(int argc, char **argv) {
     check(onb, "200 OK", "\"complete\":false");
     check(onb, "200 OK", "\"next\":\"user\"");
     check(onb, "200 OK", "{\"name\":\"user\",\"done\":false");
+    check(onb, "200 OK", "\"create or repair a share\"}]}");
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"ferrit\"}", "200 OK", "\"state\":\"done\"");
     check(onb, "200 OK", "\"next\":\"user\"");
     pf = fopen(getenv("HEMLIN_PASSWD"), "a");

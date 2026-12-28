@@ -58,7 +58,10 @@ done
 request -f "$url/api/health" | grep -F '"name":"hemlin"'
 
 # step 1 — onboarding points at the first user
-request -f "$url/api/onboarding" | grep -F '"complete":false' | grep -F '"next":"user"'
+request -f "$url/api/onboarding" | bun -e '
+  const state = await Bun.stdin.json();
+  if (state.complete !== false || state.next !== "user" || state.steps.length !== 3) process.exit(1);
+'
 request -f "$url/api/onboarding" | grep -F '{"name":"user","done":false'
 
 # step 2 — create the first user
@@ -88,7 +91,10 @@ grep -F 'smbcontrol smbd reload-config' "$tmp/log" >/dev/null
 grep -F 'setfacl -m g:staff:rwx,d:g:staff:rwx' "$tmp/log" >/dev/null
 grep -F 'mnt/data0/data *(rw,sync,no_subtree_check)' "$tmp/state/exports/hemlin.exports"
 grep -F '[data]' "$tmp/samba/hemlin.conf" >/dev/null
-request -f "$url/api/onboarding" | grep -F '"complete":true' | grep -F '"next":null'
+request -f "$url/api/onboarding" | bun -e '
+  const state = await Bun.stdin.json();
+  if (state.complete !== true || state.next !== null || state.steps.some(s => !s.done)) process.exit(1);
+'
 
 # step 5 — the portal's views agree, and the job ring shows the sequence
 request -f "$url/api/users" | grep -F '"name":"admin"'
