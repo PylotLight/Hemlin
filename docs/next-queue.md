@@ -1128,43 +1128,24 @@ customised per target — minimal for embedded/SBC, full disk/user
 stuff/portal for NAS, versus a minimal cloud base image — and is there
 a way to separate out what gets installed at boot time?
 
-**Existing levers (recorded, not yet a matrix):**
+**2026-12-28 progress.** The [target matrix and first setup](targets.md)
+now use independent ARM64 virt builds. The default is nas-full.
+HemVM consumes a complete verified image. The Blood reconciler checks
+target, payload and requested role before init mounts state, syncs an
+optional locked Thorn profile and starts the selected services.
 
-- **Build time:** `scripts/build-os.sh` carries `variant=base|daemon`
-  with separate output trees (`bin/os`, `bin/os-daemon`) and a
-  per-variant `MANIFEST` (`profile=`, `payload=kernel+rootfs` vs
-  `payload=kernel+rootfs+nasd+portal`, kernel pin, digests). Kernel
-  config fragments per target: `os/x86_64/linux.config` vs
-  `linux-live.config`, `os/board/virt/linux.fragment`,
-  `os/configs/runtime.fragment`. One defconfig
-  (`os/configs/hemlin_virt_defconfig`), one board dir
-  (`os/board/virt/`).
-- **Boot time:** cmdline-token-gated init fragments — `S96host` starts
-  dockerd/k3s/nasd only when `hemlin_host` is on the cmdline,
-  `S98qualify` gates on `hemlin_qualify`. One image, different roles
-  at boot, no reinstall.
-- **Persistent store:** the Thorn store lives on the data volume via
-  `THORN_HOME`, separate from the base image, so a profile survives
-  image swaps and A/B rollbacks; `thorn.lock`/`sync`/`rollback`
-  profiles are the per-target package sets; signed whole-image A/B
-  updates on top ([package-management.md](package-management.md)).
+The Buildroot configurations resolve. A disposable QEMU fixture passed
+two-boot persistence, reduced-role isolation, first-step onboarding JSON
+and seeded NAS restore. The new portal response test caught and fixed
+a missing closing brace.
 
-**Gaps:** no per-target defconfig/board matrix (one defconfig, two
-variants), and no boot-time provisioning/onboarding step — nothing
-reads role/MANIFEST and reconciles desired state at first boot.
+**Remaining work**
 
-**Work:**
-
-1. **Build-time target matrix:** per-target defconfigs + board
-   fragments — sbc-minimal, cloud-base, nas-full (today's daemon
-   variant). The MANIFEST records target + payload.
-2. **Boot-time role/onboarding:** grow the cmdline-gate pattern into
-   an explicit reconcile step — role detection (MANIFEST/cmdline),
-   data-volume mounting, role services, Thorn profile sync from the
-   persistent store.
-3. **Immutable images stay immutable:** "installing target content"
-   is role-gated services + Thorn profile sync, never apt-on-rootfs —
-   the OMV shape without OMV's update fragility.
+1. Build fresh bundles on a reachable ARM64 builder, boot each separately
+   and qualify the native launcher and SSH tunnel on a VZ-capable Mac.
+2. Exercise a real ARM64 Thorn binary with a provisioned offline store.
+3. Complete privileged account, disk and share creation for the native
+   portal. Qualify a physical SBC separately.
 
 ## 33. All sh scripts → native Blood tooling
 

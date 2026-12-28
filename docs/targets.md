@@ -1,0 +1,107 @@
+# Build targets and first setup
+
+For the portal on Apple silicon, build **nas-full** in Hemlin and open
+the complete bundle with [HemVM](https://github.com/PylotLight/hemvm).
+The browser connects through SSH. The guest needs no desktop.
+
+## Build the image
+
+Use Bash 4+, Buildroot 2026.11 and the Linux ARM64 Blood 0.0.25 toolchain.
+Set `BUILDROOT` to the Buildroot source directory and `BLOOD_DIR` to the
+directory containing the Linux compiler, `std-store` and `share`.
+From the Hemlin checkout on a Mac with the configured Fedora builder,
+run the configuration checks and then the build.
+
+```sh
+bash scripts/build-os.sh --check
+bash scripts/build-os.sh
+images="$PWD/bin/nas-full"
+```
+
+On a Linux ARM64 builder with the [build prerequisites](native-vm.md#runtime-build),
+run `bash scripts/build-runtime.sh --target nas-full` directly. Transfer
+`Image`, `rootfs.ext2` and `MANIFEST` together and set `images` to their
+absolute directory on the Mac. A configuration check alone creates no image.
+
+| Build option | Output | Services with `hemlin_host=1` |
+| --- | --- | --- |
+| `--target sbc-minimal` | `bin/sbc-minimal` | Persistent state only |
+| `--target cloud-base` | `bin/cloud-base` | State and key-only SSH |
+| `--target nas-full` (Mac default) | `bin/nas-full` | SSH, NAS restore, nasd and portal |
+| Linux `build-runtime.sh` without options | `bin/runtime` | NAS-full plus Docker and k3s |
+
+These are ARM64 virt images. Physical SBC boot still needs board
+qualification. Each profile has its own Buildroot output tree. The root
+contains the target and payload in `/usr/share/hemlin/MANIFEST`. The
+deployment manifest also records the profile and image hashes.
+
+## Start a fresh native instance
+
+Use a VZ-capable Mac with Xcode command line tools, Blood 0.0.25,
+e2fsprogs and QEMU. Keep `images` set in the same shell. From the HemVM
+source checkout, build the CLI and signed launcher, then run
+
+```sh
+bash scripts/build-cli.sh
+bin/hemvm native build
+bin/hemvm native test-qemu --images "$images"
+bin/hemvm native test --images "$images"
+bin/hemvm load native --images "$images" --instance "$HOME/.hemlin-vm/first"
+```
+
+Use an unused instance directory for first setup and keep the printed
+ports free. The tests use disposable disks. The last command stays in
+the foreground and creates a private key and a persistent 32 GiB sparse
+state disk. Keep them together. Use Ctrl-C for shutdown and the same
+command to resume. The default directory without `--instance` is
+`~/.hemlin-vm/native`. A packaged HemVM includes the launcher.
+`HEMVM_VM_LAUNCHER` can select a specific signed helper.
+
+HemVM verifies the NAS bundle and reads the embedded manifest before
+starting the VM. Older base images cannot be upgraded by the launcher.
+Open the printed portal URL (normally `http://127.0.0.1:28199/`) after
+the tunnel is ready. A new state disk should show the user step first,
+followed by disk and share. **Native provisioning remains incomplete.**
+The unprivileged daemon can report setup state and inventory. Creating
+real accounts, filesystems and exported shares still needs the
+[native privilege and share work](native-vm.md).
+
+## Boot policy
+
+`S96host` asks the Blood reconciler to check the embedded manifest and
+kernel command line. Without `hemlin_host` or `hemlin_host=1` the managed
+services stay off. A single `hemlin_role=` override can reduce services
+within the image. Conflicting selectors, unknown payloads and requests
+for extra services fail. Self-tests suppress Docker and k3s.
+
+The init script mounts the ext4 state disk at `/run/state`, checks its
+`hemlin-host-v1` marker and binds its `lib` directory to `/var/lib`.
+Network roles require an enrolled Ed25519 public key. The root stays
+read-only. Network configuration uses an ephemeral overlay.
+
+Optionally set `HEMLIN_THORN` to a compatible ARM64 Linux executable at
+build time. The image then records `+thorn`. Provision a locked project
+under `/var/lib/thorn/<role>/project` with `project.js`, `thorn.lock` and
+the matching offline store at `/var/lib/thorn/<role>/store`. The
+unprivileged `thorn` account runs `thorn sync` offline with a 120-second
+limit. An absent project is fine on first boot. An incomplete project
+or failed sync stops startup. ARM64 Thorn delivery and a live sync
+remain open.
+
+## Verification
+
+From Hemlin with a fresh bundle, run
+
+```sh
+HEMVM_BIN=/absolute/path/to/hemvm/bin/hemvm bash scripts/ci.sh --strict native-qemu native-restore
+```
+
+The first stage boots twice and checks the SSH identity, portal and
+persistent state. The second uses Bun, GNU timeout and five disposable
+boots to check reduced roles, parse the fresh onboarding response and
+restore seeded account and disk state twice.
+
+On 2026-12-28 those guest checks passed on a disposable fixture assembled
+from the cached ARM64 runtime with updated guest files. All four
+Buildroot configuration checks passed. The fixture does not qualify a
+clean release build, physical boards, VZ or full first-user provisioning.

@@ -3,7 +3,7 @@
 `scripts/ci.sh` runs the Hemlin test suite and prints a timed
 summary matrix. Every stage degrades to **SKIPPED with a reason** when a
 dependency or build artifact is missing (qemu, debugfs, blood, the
-live Lima guest, `bin/os` images, …). By default skips leave the exit
+live Lima guest, `bin/cloud-base` images, …). By default skips leave the exit
 status unchanged. Unknown stage names and failed tests always fail the run.
 
 ```sh
@@ -114,7 +114,7 @@ one at hemvm HEAD, not a copy of an older record.
 | `cpio` | initramfs assembly for the seed boot | boot-seed* | ships with macOS |
 | Lima + running `hemlin` guest (`LIMA_HOME=~/.hemlin-lima-hemlin`) | nested x86-64, hemlin-in-hemlin, the live guest agent, k3s/ServiceLB, e2e | x86_64, hemlin-in-hemlin, guestagent-vz, k3s, e2e | `bash scripts/vm.sh start`; guestagent-vz also needs curl with HTTP/2 and Unix socket support in the guest |
 | Lima (`limactl`) + ARM64 daemon artifact | fresh-instance share publication (disposable guest, scratch LIMA_HOME, no running guest needed) | share-publish | no limactl / no `bin/hemlin-nasd` |
-| Build artifacts | `bin/os` and `bin/os-daemon`, the ARM64 daemon, guest x86-64 build, the versioned minimal-base export and the bloodos seed | see the stage table | per artifact |
+| Build artifacts | `bin/cloud-base` and `bin/nas-full`, the ARM64 daemon, guest x86-64 build, the versioned minimal-base export and the bloodos seed | see the stage table | per artifact |
 
 \* `debugfs` is resolved from `PATH` or `/opt/homebrew/opt/e2fsprogs/sbin/debugfs`,
 matching the tests' own fallback.
@@ -127,6 +127,7 @@ matching the tests' own fallback.
 | portal | `bash tests/portal.sh` | — (static greps) | never |
 | blood-cli | `cd cli && blood test hemlin.cli && blood lint && blood build --release --opt z --lto full -o ../bin/hemlin` | blood 0.0.25 | no blood/toolchain |
 | blood-boot | `cd boot && blood build --release --opt z --lto full -o ../bin/hemlin-boot && blood test hemlin.boot --skip-tag slots && blood lint` | blood 0.0.25 | no blood/toolchain |
+| blood-reconcile | Test, lint and build the boot role selector in `os/reconcile` | Blood 0.0.25 | no toolchain |
 | blood-nasd | `cd nasd && blood test && blood lint && blood build --release --opt z --lto full -o ../bin/hemlin-nasd-native` | blood 0.0.25 | no blood/toolchain |
 | docker-mock | `bash tests/docker.sh` | — (fully mocked) | never |
 | cli-lifecycle | `bin/hemlin-tests cli` including SSH tunnel rollback, lifecycle guards and template drift | Blood, jq | any missing |
@@ -134,19 +135,20 @@ matching the tests' own fallback.
 | workspace-mock | `bash tests/workspace.sh` including mount drift and cleanup | macOS | other platforms |
 | lima-offline | Mocked nested boot and agent transports, plus x86-64 artifact publication on macOS | Blood, shell fixtures | missing Blood |
 | native-vm | `cd cli && blood test hemlin.cli` checks boot markers, host identity, forwarding and qualification guards | Blood | missing Blood |
-| native-qemu | `bin/hemlin native test-qemu --images bin/os-daemon` boots twice with a private disk | Blood, qemu-aarch64, ssh-keygen, e2fsprogs, daemon image and manifest | any missing |
+| native-qemu | `hemvm native test-qemu --images bin/nas-full` boots twice with a private disk | HemVM on PATH or `HEMVM_BIN`, qemu-aarch64, ssh-keygen, e2fsprogs, NAS image and manifest | any missing |
+| native-restore | `bash tests/native-restore.sh bin/nas-full` checks role isolation, fresh onboarding JSON and seeded restore | Bun, timeout, qemu-aarch64, ssh-keygen, e2fsprogs, NAS image | any missing |
 | native-daemon | `bash scripts/test-native.sh --offline` | blood, cc | no blood/cc |
-| onboard | `bash tests/onboard.sh` | blood, cc | no blood/cc |
+| onboard | `bash tests/onboard.sh` | Blood, cc, Bun | any missing |
 | boot-seed | `bin/hemlin-boot boot --seed …` | qemu-aarch64, debugfs, cpio, seed image | any missing |
 | boot-seed-daemon | `bin/hemlin-boot boot --seed … --daemon bin/hemlin-nasd` | + the ARM64 daemon | any missing |
-| boot-image | `bin/hemlin-boot boot --images bin/os` | qemu-aarch64, `bin/os` | any missing |
-| boot-image-daemon | `bin/hemlin-boot boot --images bin/os-daemon --require-blood`, then repeat with `--daemon bin/hemlin-nasd` | qemu-aarch64, debugfs, daemon, `bin/os-daemon` | any missing |
-| efi | `bin/hemlin-boot efi --images bin/os-daemon` | qemu, EDK II firmware, mke2fs, ssh, `bin/os-daemon` | any missing |
-| slots | `cd boot && BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots` drives `bin/hemlin-boot` | qemu, debugfs, `bin/os-daemon`, Blood | any missing |
-| guestagent | `bun run tests/guestagent.ts` | Bun, qemu, debugfs, `bin/os`, Lima ARM64 agent archive | any missing |
+| boot-image | `bin/hemlin-boot boot --images bin/cloud-base` | qemu-aarch64, `bin/cloud-base` | any missing |
+| boot-image-daemon | `bin/hemlin-boot boot --images bin/nas-full --require-blood` | qemu-aarch64, `bin/nas-full` | any missing |
+| efi | `bin/hemlin-boot efi --images bin/nas-full` | qemu, EDK II firmware, mke2fs, ssh, `bin/nas-full` | any missing |
+| slots | `cd boot && BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots` drives `bin/hemlin-boot` | qemu, debugfs, `bin/nas-full`, Blood | any missing |
+| guestagent | `bun run tests/guestagent.ts` | Bun, qemu, debugfs, `bin/cloud-base`, Lima ARM64 agent archive | any missing |
 | x86_64 | `bash tests/x86_64.sh` | running guest + built x86-64 image inside it | guest down / no image |
 | minimal-vm | `bash scripts/minimal.sh vm` serves the minimal-base image in a disposable Lima/QEMU instance. The guest emits `HEMLIN_X86_64_MINIMAL_OK` and powers off. | limactl and the output of `bash scripts/x86_64.sh iso` | limactl or artifact missing |
-| hemlin-in-hemlin | `bash tests/hemlin-in-hemlin.sh` | running guest, `bin/os-daemon`, firmware in `bin/os` | guest or image missing |
+| hemlin-in-hemlin | `bash tests/hemlin-in-hemlin.sh` | running guest, `bin/nas-full`, firmware in `bin/cloud-base` | guest or image missing |
 | guestagent-vz | `bash tests/guestagent-vz.sh` | running guest + curl with HTTP/2 and Unix socket support inside it | guest down / missing Blood |
 | share-publish | `bash tests/share-publish.sh` | limactl + `bin/hemlin-nasd` (disposable guest under a scratch LIMA_HOME) | limactl or artifact missing |
 | k3s | `bash tests/k3s.sh` | guest + k3s (kubeconfig present) | guest/k3s down |

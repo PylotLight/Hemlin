@@ -3,6 +3,13 @@
 Status: 2026-12-28. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-28 first setup.** [Build targets and native setup](targets.md)
+now default to a self-contained nas-full image. All four ARM64 build
+configurations resolve. QEMU verified portal readiness, role isolation,
+fresh onboarding JSON and persisted state using a disposable runtime
+fixture. Clean builds, VZ qualification, offline Thorn and privileged
+first-user provisioning remain open. See [item 32](next-queue.md).
+
 **Repo restructure (2026-12-28):** the three-repo layout collapsed to
 two. The umbrella (`PylotLight/hemlin`, docs + cross-repo CI + stale
 pre-split `cli/`/`scripts/`/`vm/` duplicates; its `formula/hemvm.rb`

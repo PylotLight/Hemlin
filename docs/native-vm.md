@@ -21,13 +21,14 @@ VZ loads the ARM64 kernel directly. The [x86 ISO replay](nas-hardware-install.md
 uses a separate QEMU process with EDK II pflash and a read-only DVD.
 It does not consume the native instance or its state disk.
 
-On an Apple Silicon Mac with Xcode command line tools, Blood 0.0.25,
-e2fsprogs and QEMU, from the repo root, run
+Follow [first setup](targets.md) to build the nas-full bundle and
+set `images` to its absolute path. From the HemVM checkout, run
 
 ```sh
-bash scripts/vm.sh native build
-bash scripts/vm.sh native test-qemu
-bash scripts/vm.sh native test
+bash scripts/build-cli.sh
+bin/hemvm native build
+bin/hemvm native test-qemu --images "$images"
+bin/hemvm native test --images "$images"
 ```
 
 The first test runs directly under QEMU TCG on the Mac. The second
@@ -39,11 +40,14 @@ UID 1050 with the enrolled host key and checks both the portal page and
 its health response over an SSH local forward on each boot. The QEMU
 test requires no host listener. Neither starts Docker or Kubernetes.
 
-Tests default to the existing `bin/os` images. A development boot checks
-the manifest, copies the images and stages the host init script. For a
-base-only manifest it also stages the local ARM64 `bin/hemlin-nasd` and
-portal. The original images stay unchanged. A runtime build embeds all
-three and boots with no injected files.
+Tests default to `bin/nas-full` under the working directory. HemVM
+verifies both hashes, the target, the payload and the embedded image
+metadata. The build supplies the init script, daemon and portal.
+To start the portal on a new instance, run
+
+```sh
+bin/hemvm load native --images "$images" --instance "$HOME/.hemlin-vm/first"
+```
 
 ## Runtime build
 
@@ -73,7 +77,7 @@ CLI, kubectl and the runtime image. This uses a fresh private state disk,
 leaving the persistent native instance and existing client contexts alone.
 
 ```sh
-bash scripts/vm.sh native qualify
+bin/hemvm native qualify --images /absolute/path/to/hemlin/bin/runtime
 ```
 
 Both boots require Docker, a Ready k3s node, successful Blood inventory,
@@ -94,7 +98,7 @@ Run the foreground supervisor on the Mac. Ctrl-C asks the guest to power
 off. Wait for it to exit before reusing the instance.
 
 ```sh
-bash scripts/vm.sh native run
+bin/hemvm native run --images /absolute/path/to/hemlin/bin/runtime
 ```
 
 The default runtime instance lives under `~/.hemlin-vm/native`. Its
@@ -102,7 +106,7 @@ The default runtime instance lives under `~/.hemlin-vm/native`. Its
 Docker, k3s and the portal state. Preserve that disk and the matching
 client key. The SSH login has Docker and cluster administrator privileges.
 The portal runs unprivileged and listens on guest loopback. Use a separate
-`--instance` directory for experiments with `--images bin/os`.
+`--instance` directory for experiments with a nas-full bundle.
 
 After the supervisor reports readiness, run the following in another
 terminal. The test pulls an ARM64 container, creates a disposable nginx

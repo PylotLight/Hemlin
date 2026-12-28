@@ -135,12 +135,14 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 
 ## Documentation
 
+- [Build targets and first setup](docs/targets.md) · [Native VM qualification](docs/native-vm.md)
+
 - [Status & qualification](docs/status.md) · [Blockers](docs/blockers.md) · [Next queue](docs/next-queue.md)
 - [x86_64 build & storage](docs/x86_64.md) · [OS core map](docs/os-core.md) · [NAS hardware install runbook](docs/nas-hardware-install.md)
 - [Portal decision](docs/compositor-review.md#7-owner-decision) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
 - [HemVM](https://github.com/PylotLight/hemvm) — the macOS VM manager that runs Hemlin by default
 
-<sub>Development: you need Blood 0.0.25 (`blood toolchain install 0.0.25`), then `bash scripts/ci.sh --strict host-c portal blood-boot blood-nasd native-daemon onboard` for the offline gate and `bash scripts/build-os.sh` / `bash scripts/x86_64.sh live` for images. Build matrices, repo-split and naming records live in [docs/](docs/) ([CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md), [agent rules](docs/agent-rules.md)).</sub>
+<sub>Development requires Blood 0.0.25 (`blood toolchain install 0.0.25`) and Bun. Run `bash scripts/ci.sh --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
 
 ## License
 

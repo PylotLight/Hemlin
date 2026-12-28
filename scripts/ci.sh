@@ -95,7 +95,7 @@ record() { # record <result> <name> <seconds> <detail>
 
 checked_stage() {
   case $1 in
-    cli-lifecycle|guestagent|guestagent-vz|lima-offline|native-qemu|hemlin-in-hemlin)
+    cli-lifecycle|guestagent|guestagent-vz|lima-offline|hemlin-in-hemlin)
       bash scripts/build-cli.sh || return 1 ;;
   esac
   case $1 in
@@ -237,12 +237,22 @@ if want native-vm; then
 fi
 
 if want native-qemu; then
-  if [[ -d cli ]] && have qemu-system-aarch64 && have ssh-keygen &&
+  hemvm_bin=${HEMVM_BIN:-hemvm}
+  if have "$hemvm_bin" && have qemu-system-aarch64 && have ssh-keygen &&
     [[ -n $(debugfs_path) && -n $(mke2fs_path) ]] && images_ok bin/nas-full &&
     [[ -f bin/nas-full/MANIFEST ]]; then
-    run native-qemu bin/hemlin native test-qemu --images bin/nas-full
+    run native-qemu "$hemvm_bin" native test-qemu --images "$PWD/bin/nas-full"
   else
-    skip native-qemu "need the lifecycle CLI + qemu + ssh-keygen + e2fsprogs + bin/nas-full with manifest"
+    skip native-qemu "need hemvm (or HEMVM_BIN) + qemu + ssh-keygen + e2fsprogs + bin/nas-full with manifest"
+  fi
+fi
+
+if want native-restore; then
+  if have bun && have timeout && have qemu-system-aarch64 && have ssh-keygen &&
+    [[ -n $(mke2fs_path) ]] && images_ok bin/nas-full; then
+    run native-restore bash tests/native-restore.sh bin/nas-full
+  else
+    skip native-restore "need bun + timeout + qemu + ssh-keygen + e2fsprogs + bin/nas-full"
   fi
 fi
 
