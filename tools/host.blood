@@ -242,6 +242,10 @@ pub fn pump(producer: Vec<str>, producer_dir: str, producer_env: Vec<str>,
     if stdout_file.is_empty() { copts.stdout = .Inherit } else { copts.stdout = .File { path: stdout_file.clone(), append: false } }
     let consumer_cmd = hemlin.boot.command_at(consumer_dir, consumer)
     consumer_cmd.env = .Some(consumer_env.clone())
+    // The consumer is the long leg (guest builds stream through it):
+    // the runtime's default op timeout would kill a cold Buildroot
+    // build mid-flight. Two hours covers every build in the matrix.
+    consumer_cmd.timeout_ns = 7200000000000u64
     let child = std.sys.spawn_io(consumer_cmd, copts)?
     defer std.sys.IoChild.abort(move child)
     // Keep the producer success gate without loading a multi-GiB archive into RAM.
