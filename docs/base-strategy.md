@@ -122,3 +122,56 @@ image rebuilds.
 - **Hemlin:** purpose-built per-target images + separate data disks (the
   Colima split) + Thorn (the package story) + A/B slots (the upgrade story)
   — the same *shape* as both, with our own OS and a digest-verified base.
+
+## The image/userspace cut: k3s first (2026-12-29, owner direction)
+
+*"What's in the image should be only stuff that doesn't change often —
+can't we separate k3s into user space, as that gets semi-regular
+updates?"* Yes — that is the two-tier model applied, and k3s is its
+cleanest first candidate.
+
+**What the image should keep** (boot-critical, slow-moving): the kernel
+pin, libc/toolchain, init + reconciler, SSH, and the container **engine**
+(dockerd/containerd/runc — see the nuance below). These change a few
+times a year at most; when they do, the A/B slot upgrade is the right
+mechanism because they are exactly the "tested whole image" case.
+
+**Why k3s moves to user space cleanly:**
+
+- It is already a single pinned **static binary** (`HEMLIN_K3S`), and its
+  state (`/var/lib/rancher/k3s`) already lives on the **persistent data
+  disk** — the image carries only the binary, the data disk carries the
+  cluster.
+- As a **Thorn package** on the data volume it gets lockfile pins,
+  rollback, the offline binary cache and the self-hosted registry —
+  updates become a package swap + restart, **not** an image rebuild and
+  not an A/B cycle.
+- **Per-instance versions**: a cluster manager benefits — different
+  instances can pin different k3s versions (the Colima per-instance
+  model), with the pin living in each instance's lockfile instead of the
+  shared image.
+- The qualification contract follows: the image MANIFEST records
+  `k3s=userspace`, and the "k3s digest = pin" check moves to the Thorn
+  lockfile.
+
+**The one wrinkle — first boot offline.** A bare install must still get
+a cluster up without a network round-trip: ship k3s **inside the signed
+bundle** for first provisioning, and let Thorn own updates from then on
+(the bundle copy is the initial pin). Alternatively require network for
+the first `cluster up` — the acquisition story already assumes it for
+the bundle itself.
+
+**The docker engine nuance.** dockerd/containerd/runc also update
+semi-regularly, but they are an *interdependent set* needing
+init/cgroup/SELinux integration, and the "Docker-ready" contract (and
+k3s's container runtime — the node reports `docker://29.10.2`) sits on
+them. Keep them **in the image** for now — rebuilds are rare — and
+attack the real pain (the Go build's length) with caches and a
+prebuilt engine in the bundle rather than by moving them out. If engine
+bumps ever become frequent, they follow the k3s path.
+
+**Side effect — the hybrid-profile decision softens.** With k3s in user
+space, `runtime` shrinks to ssh+docker (engine), the cluster becomes a
+package on top, and the portal stays in nas-full's domain: the reference
+hybrid (docker+k3s+portal) becomes *runtime image + k3s package +
+nasd/portal*, which is closer to shapes the contract already has.
