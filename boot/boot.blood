@@ -6,10 +6,16 @@ namespace hemlin.boot
 // entry point (main.blood) builds the same code as bin/hemlin-boot.
 
 priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let pin = ""
-    for line in load("os/configs/hemlin_virt_defconfig")?.lines() {
-        if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") {
-            pin = line.split("=")[1].trim_matches("\"")
+    // The defconfig pin when running from a checkout; the embedded
+    // pin otherwise (keep in sync with
+    // os/configs/hemlin_virt_defconfig), so --check-kernel works
+    // from any directory.
+    let pin = "7.3.11"
+    if std.sys.Fs.exists("os/configs/hemlin_virt_defconfig")? {
+        for line in load("os/configs/hemlin_virt_defconfig")?.lines() {
+            if line.starts_with("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=") {
+                pin = line.split("=")[1].trim_matches("\"")
+            }
         }
     }
     require(!pin.is_empty(), "Missing kernel pin")?
