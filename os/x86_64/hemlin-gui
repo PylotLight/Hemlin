@@ -1,0 +1,30 @@
+#!/bin/sh
+# Start from a logged-in live console. No network listener or auto-login.
+set -eu
+backend=drm
+capture=no
+for arg do
+    case "$arg" in
+        --headless) backend=headless ;;
+        --capture) capture=yes ;;
+        *) echo 'usage: hemlin-gui [--headless] [--capture]' >&2; exit 2 ;;
+    esac
+done
+[ "$(id -u)" = 0 ] || { echo 'Use the live root console' >&2; exit 1; }
+umask 077
+export XDG_RUNTIME_DIR=/run/hemlin-gui
+mkdir -p "$XDG_RUNTIME_DIR"
+export HOME="$XDG_RUNTIME_DIR" XDG_PICTURES_DIR="$XDG_RUNTIME_DIR"
+export LIBSEAT_BACKEND=builtin SHELL=/usr/libexec/hemlin-gui-shell
+export HEMLIN_GUI_BACKEND="$backend"
+cd "$XDG_RUNTIME_DIR"
+set -- --backend="$backend" --renderer=pixman --socket=wayland-0 \
+    --config=/etc/xdg/weston/weston.ini --log="$XDG_RUNTIME_DIR/weston.log"
+if [ "$backend" = headless ]; then
+    set -- "$@" --width=1280 --height=800
+fi
+# Debug grants output capture to clients. Only enable on a private proof run.
+if [ "$capture" = yes ]; then
+    set -- "$@" --debug
+fi
+exec weston "$@"

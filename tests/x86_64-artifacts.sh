@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root/checkout"/{scripts,vm,os/x86_64,os/identity}
-mkdir -p "$root/guest"/{out/images,out-live/images} "$root/.hemlin-lima-hemlin/hemlin"
+mkdir -p "$root/guest"/{out/images,out-live/images,gui/out-live/images} "$root/.hemlin-lima-hemlin/hemlin"
 cp scripts/{x86_64,minimal,lib-guest}.sh "$root/checkout/scripts/"
 cp -R os/x86_64/configs "$root/checkout/os/x86_64/"
 cp VERSION "$root/checkout/"
@@ -29,12 +29,18 @@ version=$(cat VERSION)
 for ext in img iso; do
   printf 'minimal %s\n' "$ext" > "$HOME/guest/out/images/hemlin-x86_64.$ext"
   printf 'live %s\n' "$ext" > "$HOME/guest/out-live/images/hemlin-x86_64-live.$ext"
+  printf 'gui %s\n' "$ext" > "$HOME/guest/gui/out-live/images/hemlin-x86_64-live.$ext"
 done
 
 bash scripts/x86_64.sh live
 [[ ! -e bin/hemlin-x86_64.img ]]
 live=bin/hemlin-os-$version-x86_64-live
 grep -Fxq 'profile=live' "$live.MANIFEST"
+bash scripts/x86_64.sh live-gui
+gui=bin/gui/${live##*/}
+grep -Fxq 'profile=live' "$gui.MANIFEST"
+cmp "$gui.iso" "$HOME/guest/gui/out-live/images/hemlin-x86_64-live.iso"
+cmp "$gui.img" "$HOME/guest/gui/out-live/images/hemlin-x86_64-live.img"
 cmp "$live.iso" "$HOME/guest/out-live/images/hemlin-x86_64-live.iso"
 
 bash scripts/x86_64.sh iso

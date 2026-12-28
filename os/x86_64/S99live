@@ -62,7 +62,9 @@ stage() {
 
 # A SATA disk can appear before the USB stick. Wait for usable media,
 # not just the first block device. /sys/block/* omits partitions, so
-# also try the hybrid's 32 MiB partition 2 if the whole ISO didn't mount.
+# also try the hybrid's partition 2 if the whole ISO didn't mount.
+esp_sectors=65536
+[ ! -x /usr/bin/hemlin-gui ] || esp_sectors=262144
 for attempt in 1 2 3 4 5 6 7 8 9 10 11; do
     for d in /sys/block/*; do
         [ -e "$d/dev" ] || continue
@@ -71,7 +73,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11; do
         for part in "$d"/*/partition; do
             [ -f "$part" ] || continue
             [ "$(cat "$part")" = 2 ] || continue
-            [ "$(cat "${part%/*}/size")" = 65536 ] || continue
+            [ "$(cat "${part%/*}/size")" = "$esp_sectors" ] || continue
             stage "${part%/*}"
         done
     done

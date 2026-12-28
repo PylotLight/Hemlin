@@ -12,8 +12,8 @@ case "${1:-all}" in
       gcc-x86_64-linux-gnu qemu-system-x86-core edk2-ovmf mtools dosfstools \
       elfutils-libelf-devel xorriso
     exit 0 ;;
-  build|run|all|iso|live) ;;
-  *) echo "Usage: bash scripts/x86_64.sh [deps|build|run|all|iso|live]" >&2; exit 2 ;;
+  build|run|all|iso|live|live-gui) ;;
+  *) echo "Usage: bash scripts/x86_64.sh [deps|build|run|all|iso|live|live-gui]" >&2; exit 2 ;;
 esac
 # The tree and the shared helpers travel together; the guest-side build
 # script sources the helpers inside its own lock.
@@ -24,17 +24,23 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest
     cd "$HOME/hemlin-x86_64"
     exec 9>.lock
     flock -n 9
+    if [[ $1 == live-gui ]]; then
+      # A shared C++ toolchain must never reuse the static SDK output.
+      export HEMLIN_DL_DIR="$PWD/dl"
+      mkdir -p gui
+      cd gui
+    fi
     tar -xf -
     . scripts/lib-guest.sh
     hemlin_guest_guard
     free -h
     df -h .
-    if [[ $1 == live ]]; then
+    if [[ $1 == live || $1 == live-gui ]]; then
       # The live-environment ISO for the hardware trial
       # (docs/nas-hardware-install.md §7). The paired boot alone can
       # succeed without a usable optical catalog. Gate each medium too.
-      bash os/x86_64/build-live.sh
-      bash os/x86_64/mkisolive.sh
+      bash os/x86_64/build-live.sh "$1"
+      bash os/x86_64/mkisolive.sh "$1"
       bash os/x86_64/liveboot.sh
       bash os/x86_64/liveproof.sh
     elif [[ $1 == iso ]]; then
@@ -53,22 +59,28 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - os/x86_64 os/identity scripts/lib-guest
     free -h
     df -h .
   ' bash "${1:-all}"
-if [[ "${1:-all}" == iso || "${1:-all}" == live ]]; then
-  mkdir -p bin
+if [[ "${1:-all}" == iso || "${1:-all}" == live || "${1:-all}" == live-gui ]]; then
+  dest=bin
   profile=minimal-base
   guest_out=out
   guest_stem=hemlin-x86_64
   defconfig=os/x86_64/configs/hemlin_x86_64_defconfig
-  if [[ $1 == live ]]; then
+  if [[ $1 == live || $1 == live-gui ]]; then
     profile=live
     guest_out=out-live
     guest_stem=hemlin-x86_64-live
     defconfig=os/x86_64/configs/hemlin_x86_64_live_defconfig
+    if [[ $1 == live-gui ]]; then
+      guest_out=gui/out-live
+      defconfig=os/x86_64/configs/hemlin_x86_64_live_gui_defconfig
+      dest=bin/gui
+    fi
   fi
+  mkdir -p "$dest"
   version=$(cat VERSION)
   [[ $version =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "Invalid project version" >&2; exit 1; }
   stem=hemlin-os-$version-x86_64-$profile
-  stage=$(mktemp -d bin/.hemlin-os-x86_64.XXXXXXXX)
+  stage=$(mktemp -d "$dest/.hemlin-os-x86_64.XXXXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
   # Keep the guest's qualification paths. Publish the fetched files under
   # their versioned product names on the Mac.
@@ -91,7 +103,7 @@ if [[ "${1:-all}" == iso || "${1:-all}" == live ]]; then
       printf 'sha256 %s.%s %s\n' "$stem" "$ext" "${hash%% *}"
     done
   } > "$stage/MANIFEST"
-  for ext in img iso; do mv -f "$stage/$guest_stem.$ext" "bin/$stem.$ext"; done
-  mv -f "$stage/MANIFEST" "bin/$stem.MANIFEST"
-  echo "Fetched bin/$stem.{img,iso,MANIFEST}"
+  for ext in img iso; do mv -f "$stage/$guest_stem.$ext" "$dest/$stem.$ext"; done
+  mv -f "$stage/MANIFEST" "$dest/$stem.MANIFEST"
+  echo "Fetched $dest/$stem.{img,iso,MANIFEST}"
 fi

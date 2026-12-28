@@ -23,6 +23,17 @@ define HEMLIN_X86_LIVE_INSTALL
 		$(TARGET_DIR)/usr/bin/enroll
 endef
 TARGET_FINALIZE_HOOKS += HEMLIN_X86_LIVE_INSTALL
+ifeq ($(BR2_PACKAGE_WESTON),y)
+define HEMLIN_X86_GUI_INSTALL
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/hemlin-gui \
+		$(TARGET_DIR)/usr/bin/hemlin-gui
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/gui-shell \
+		$(TARGET_DIR)/usr/libexec/hemlin-gui-shell
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/weston.ini \
+		$(TARGET_DIR)/etc/xdg/weston/weston.ini
+endef
+TARGET_FINALIZE_HOOKS += HEMLIN_X86_GUI_INSTALL
+endif
 ifeq ($(BR2_PACKAGE_EFIBOOTMGR),y)
 define HEMLIN_X86_INSTALLER
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_HEMLIN_X86_PATH)/hemlin-install \

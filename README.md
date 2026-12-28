@@ -55,6 +55,7 @@ in the guest):
 ```sh
 BUILDROOT=~/hemlin-build/buildroot bash scripts/build-os.sh   # ARM64 images -> bin/os{,-daemon}
 bash scripts/x86_64.sh live                                       # x86_64 live ISO -> bin/hemlin-os-*-x86_64-live.*
+bash scripts/x86_64.sh live-gui                                   # experimental Weston live ISO -> bin/gui/
 ```
 
 Every CI stage degrades to SKIPPED with a reason when a dependency or
