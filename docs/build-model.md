@@ -80,6 +80,8 @@ Thorn = optional components and apps added after install** — the direction
 dynamic packages take. One constraint: Thorn runs natively on Linux x86-64
 and Apple silicon; Linux ARM64 is cross-compile only, so Thorn-managed
 packages are *built for* the ARM64 guest rather than run natively on it yet.
+Whether the base generator itself should stay Buildroot is the open
+[base-strategy](base-strategy.md) question.
 
 ## How it all fits together
 
@@ -119,6 +121,8 @@ image instead of one general-purpose base.
 
 ## Where to read more
 
+- [base-strategy.md](base-strategy.md) — Buildroot vs a distro base: the
+  open decision, the options and the ZFS test case.
 - [os-core.md](os-core.md) — the technical map: targets, artifacts, gates.
 - [targets.md](targets.md) — the build commands.
 - [package-management.md](package-management.md) — the Thorn evaluation.
