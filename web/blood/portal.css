@@ -335,6 +335,24 @@ select.field option { background: #141a21; color: var(--text); }
 }
 .rail a.on { background: linear-gradient(115deg, #28766f99, #27667d55); box-shadow: inset 0 1px #c0fff83d; }
 .service small, .proof { color: #c2d2df; }
+.processor { display: flex; align-items: center; gap: 20px; padding: 12px 0 24px; }
+.processor .hint { margin-top: 5px; white-space: normal; }
+.gauge { display: grid; place-items: center; flex: none; width: 88px; height: 88px;
+  background: conic-gradient(var(--accent) var(--used), #ffffff17 0); border-radius: 50%;
+  box-shadow: 0 0 30px #4acdd31c; }
+.gauge strong { display: grid; place-items: center; width: 74px; height: 74px;
+  border-radius: 50%; background: #162a39; font-size: 21px; font-variant-numeric: tabular-nums; }
+.capacity, .policy { color: #d0e3ed; line-height: 1.6; font-size: 13px; }
+.capacity { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.capacity.low { color: #ffd090; }
+.capacity.low .meter i { background: currentColor; }
+.policy { margin-bottom: 14px; max-width: 65ch; }
+.row .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .drive, .row { flex-wrap: wrap; }
+  .row .acts { flex-basis: 100%; }
+  .processor { gap: 12px; }
+}
 .dashboard > * { min-width: 0; }
 :is(a, button, input, select):focus-visible { outline: 3px solid #94fff1; outline-offset: 3px; }
 @media (max-width: 540px) {

@@ -19,6 +19,7 @@
  */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -419,7 +420,11 @@ typedef struct {
 typedef struct {
     char name[40];
     char disk[40];
+    bool smb_ro;
+    char group[40];
 } Share;
+
+static bool nas_group(const char *s);
 
 typedef struct {
     char *user[MAX_USERS];
@@ -490,6 +495,9 @@ static bool state_save(void) {
         jb_str(&j, s->name);
         jb_add(&j, ",\"disk\":");
         jb_str(&j, s->disk);
+        jb_add(&j, ",\"smb_read_only\":%s", s->smb_ro ? "true" : "false");
+        jb_add(&j, ",\"smb_group\":");
+        jb_str(&j, s->group);
         jb_add(&j, "}");
     }
     jb_add(&j, "]}");
@@ -561,6 +569,14 @@ static bool state_load(void) {
             const char *name = jv_str(s, "name"), *disk = jv_str(s, "disk");
             if (!name || !disk || STATE.n_shares == MAX_SHARES) { jv_free(jv); return false; }
             Share *share = &STATE.share[STATE.n_shares++];
+            const JV *ro = jv_get(s, "smb_read_only");
+            if (ro && ro->type != JV_BOOL) { jv_free(jv); return false; }
+            share->smb_ro = ro && ro->flag;
+            const char *group = jv_str(s, "smb_group");
+            if (jv_get(s,"smb_group") && (!group || (*group && !nas_group(group)))) {
+                jv_free(jv); return false;
+            }
+            snprintf(share->group,sizeof share->group,"%s",group ? group : "");
             snprintf(share->name, sizeof(share->name), "%s", name);
             snprintf(share->disk, sizeof(share->disk), "%s", disk);
         }
@@ -578,11 +594,12 @@ static bool state_load(void) {
  * failed. *code receives the exit status, or -1 when the child could not be
  * waited for; 127 means the program itself is missing. Callers judge success
  * by the code, so the output doubles as the job's error text. */
-static char *argv_capture(char **argv, int *code) {
+static char *capture_with_timeout(char **argv, int *code, unsigned seconds) {
     int pipefd[2];
     if (pipe(pipefd) < 0) return NULL;
     pid_t pid = fork();
     if (pid == 0) {
+        if (seconds) alarm(seconds);
         close(pipefd[0]);
         if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
         if (dup2(pipefd[1], STDERR_FILENO) < 0) _exit(126);
@@ -610,6 +627,10 @@ static char *argv_capture(char **argv, int *code) {
     else if (out && memchr(out, '\0', len)) { free(out); out = NULL; }
     if (out) out[len] = 0;
     return out;
+}
+
+static char *argv_capture(char **argv, int *code) {
+    return capture_with_timeout(argv,code,0);
 }
 
 static char *trim(char *s) {
@@ -1078,6 +1099,27 @@ static bool portal_tool(const char *name) {
     return false;
 }
 
+/* Aggregate Linux CPU counters. Exclude guest ticks already included in user. */
+static int cpu_usage(void) {
+    static unsigned long long prev_total, prev_idle;
+    static int last = -1;
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f) return -1;
+    unsigned long long u,n,s,idle,wait,irq,soft,steal;
+    int fields = fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu",
+                        &u,&n,&s,&idle,&wait,&irq,&soft,&steal);
+    fclose(f);
+    if (fields != 8) return -1;
+    unsigned long long total = u+n+s+idle+wait+irq+soft+steal;
+    idle += wait;
+    if (total == prev_total) return last;
+    unsigned long long dt = total - prev_total, di = idle - prev_idle;
+    last = prev_total && total > prev_total && di <= dt ? (int)(100 * (dt-di) / dt) : -1;
+    prev_total = total;
+    prev_idle = idle;
+    return last;
+}
+
 static void route_system(Resp *r) {
     long long mem_total = 0, mem_avail = 0;
     FILE *f = fopen("/proc/meminfo", "r");
@@ -1112,6 +1154,9 @@ static void route_system(Resp *r) {
     const char *inactive = !strcmp(role, "nas-full") ? "disabled" : "unknown";
     jb_add(&r->body, ",\"role\":");
     jb_str(&r->body, role);
+    jb_add(&r->body, ",\"cpu_percent\":%d,\"cores\":%ld,\"arch\":",
+           cpu_usage(), sysconf(_SC_NPROCESSORS_ONLN));
+    jb_str(&r->body, un.machine);
     jb_add(&r->body, ",\"writes_allowed\":%s,\"tools\":{\"lsblk\":%s,\"zfs\":%s,\"smbd\":%s,\"hemvm\":%s}",
            portal_readonly() ? "false" : "true", portal_tool("lsblk") ? "true" : "false",
            portal_tool("zfs") && portal_tool("zpool") ? "true" : "false",
@@ -1335,8 +1380,18 @@ static void route_disks(Resp *r) {
         jb_str(&r->body, d->fs);
         jb_add(&r->body, ",\"mountpoint\":");
         jb_str(&r->body, d->mountpoint);
-        jb_add(&r->body, ",\"mounted\":%s}",
-               disk_ready(d) ? "true" : "false");
+        bool mounted = disk_ready(d);
+        struct statvfs fs;
+        if (mounted && !statvfs(d->mountpoint, &fs) && fs.f_blocks && fs.f_frsize &&
+            fs.f_bfree <= fs.f_blocks) {
+            jb_add(&r->body, ",\"available_bytes\":%llu,\"used_percent\":%d",
+                   (unsigned long long)fs.f_bavail * fs.f_frsize,
+                   (int)(100.0 * (fs.f_blocks - fs.f_bfree) / fs.f_blocks));
+        }
+        int refs = 0;
+        for (int k = 0; k < STATE.n_shares; k++)
+            if (!strcmp(STATE.share[k].disk, d->name)) refs++;
+        jb_add(&r->body, ",\"share_count\":%d,\"mounted\":%s}", refs, mounted ? "true" : "false");
     }
     jb_add(&r->body, "],\"candidates\":[");
     int n = 0;
@@ -1783,8 +1838,9 @@ static char *exports_apply(bool reconcile) {
         for (int k = 0; k < i; k++)
             if (!strcasecmp(STATE.share[k].name, s->name)) smb_valid = false;
         jb_add(&nfs, "%s/%s *(rw,sync,no_subtree_check)\n", mount, s->name);
-        jb_add(&smb, "[%s]\n    path = %s/%s\n    read only = no\n    guest ok = no\n",
-               s->name, mount, s->name);
+        jb_add(&smb, "[%s]\n    path = %s/%s\n    read only = %s\n    guest ok = no\n",
+               s->name, mount, s->name, s->smb_ro ? "yes" : "no");
+        if (*s->group) jb_add(&smb,"    valid users = +%s\n",s->group);
     }
     char *exportfs[] = {"exportfs", "-r", NULL};
     char *reload[] = {"smbcontrol", "smbd", "reload-config", NULL};
@@ -1811,6 +1867,12 @@ static void route_shares(Resp *r) {
         jb_str(&r->body, s->name);
         jb_add(&r->body, ",\"disk\":");
         jb_str(&r->body, s->disk);
+        jb_add(&r->body,",\"smb_group\":");
+        jb_str(&r->body,s->group);
+        jb_add(&r->body, ",\"smb_read_only\":%s,\"ready\":%s,\"smb_status\":\"%s\"",
+               s->smb_ro ? "true" : "false", share_ready(s) ? "true" : "false",
+               !*hemlin_env("HEMLIN_SAMBA_DIR", "") ? "local only" :
+               publication_ok ? "reload accepted" : "check exports");
         jb_add(&r->body, ",\"path\":");
         if (di >= 0) {
             char path[600];
@@ -1880,6 +1942,14 @@ static void route_share_add(Resp *r, const char *body) {
         jv_free(jv);
         return;
     }
+    const JV *mode = jv_get(jv, "smb_read_only");
+    if (mode && mode->type != JV_BOOL) {
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"smb_read_only must be a boolean\"}");
+        jv_free(jv);
+        return;
+    }
+    bool smb_ro = mode && mode->flag;
     char *owned = strdup(name);
     char *diskcopy = strdup(disk);
     jv_free(jv);
@@ -1911,6 +1981,8 @@ static void route_share_add(Resp *r, const char *body) {
     if (ok) {
         snprintf(step, sizeof(step), "%s", "state");
         Share *share = &STATE.share[STATE.n_shares];
+        share->smb_ro = smb_ro;
+        share->group[0] = 0;
         snprintf(share->name, sizeof(share->name), "%s", owned);
         snprintf(share->disk, sizeof(share->disk), "%s", diskcopy);
         STATE.n_shares++;
@@ -1925,6 +1997,33 @@ static void route_share_add(Resp *r, const char *body) {
     job_reply(r, job);
     free(owned);
     free(diskcopy);
+}
+
+static void route_smb_mode(Resp *r, const char *name, const char *body) {
+    int idx = valid_name(name, false) ? share_index(name) : -1;
+    if (idx < 0) {
+        r->status = 404;
+        jb_add(&r->body, "{\"error\":\"unknown share\"}");
+        return;
+    }
+    JV *j = jv_parse(body);
+    const JV *ro = j ? jv_get(j, "read_only") : NULL;
+    if (!ro || ro->type != JV_BOOL) {
+        jv_free(j);
+        r->status = 400;
+        jb_add(&r->body, "{\"error\":\"read_only must be a boolean\"}");
+        return;
+    }
+    Share *share = &STATE.share[idx];
+    bool old = share->smb_ro;
+    share->smb_ro = ro->flag;
+    jv_free(j);
+    Job *job = job_start("smb-mode");
+    bool saved = state_save();
+    if (!saved) share->smb_ro = old;
+    char *error = saved ? exports_apply(false) : strdup("could not save share settings");
+    job_finish(job, error, saved && !error);
+    job_reply(r, job);
 }
 
 static void route_share_remove(Resp *r, const char *name) {
@@ -2062,7 +2161,7 @@ static void web_serve_asset(Resp *r, const char *rel) {
             return;
         }
     }
-    const char *pages[] = {"inventory", "disks", "shares", "users", "jobs"};
+    const char *pages[] = {"inventory", "disks", "shares", "users", "jobs", "manage"};
     char index[64];
     int allowed = !strcmp(rel, "index.html");
     for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
@@ -2106,6 +2205,274 @@ static bool portal_readonly(void) {
     return *role && strcmp(role, "nas-full") && strcmp(role, "runtime");
 }
 
+/* Management extensions run with nasd's existing privileges. Never use a
+ * shell, accept raw argv, or pass credentials via argv, logs or job output. */
+static bool admin_token(const char *req) {
+    const char *path = hemlin_env("HEMLIN_ADMIN_TOKEN_FILE", "");
+    if (*path != '/' || portal_readonly() || strcmp(hemlin_env("HEMLIN_ROLE", ""), "nas-full"))
+        return false;
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return false;
+    struct stat st;
+    char secret[130];
+    ssize_t n = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && !(st.st_mode & 0077) &&
+        (st.st_uid == geteuid() || st.st_uid == 0) ? read(fd, secret, sizeof(secret)) : -1;
+    close(fd);
+    if (n > 0 && secret[n-1] == '\n') n--;
+    if (n < 32 || n > 128) return false;
+    if (!req) return true;
+    const char *key = "Authorization: Bearer ";
+    const char *p = strstr(req, "\r\n");
+    while (p && p[2] && strncmp(p+2, "\r\n", 2)) {
+        p += 2;
+        const char *end = strstr(p, "\r\n");
+        if (!end) break;
+        if ((size_t)(end-p) == strlen(key)+(size_t)n && !strncasecmp(p, key, strlen(key))) {
+            unsigned diff = 0;
+            for (ssize_t i=0; i<n; i++) diff |= (unsigned char)(secret[i] ^ p[strlen(key)+i]);
+            return diff == 0;
+        }
+        p = end;
+    }
+    return false;
+}
+
+static void nas_error(Resp *r, int status, const char *error) {
+    r->status = status;
+    jb_add(&r->body, "{\"error\":");
+    jb_str(&r->body, error);
+    jb_add(&r->body, "}");
+}
+
+static bool safe_id(const char *s) {
+    return *s && strlen(s) <= 80 && isalnum((unsigned char)*s) &&
+        strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") == strlen(s);
+}
+
+static bool nas_user(const char *name) {
+    if (local_setup() || !valid_name(name, false)) return false;
+    for (int i=0; i<STATE.n_users; i++) {
+        if (strcmp(STATE.user[i], name)) continue;
+        PasswdFact f = passwd_lookup(name);
+        return f.found && f.uid >= 1000 && f.uid != 65534;
+    }
+    return false;
+}
+
+static void nas_capabilities(Resp *r) {
+    const char *tools[] = {"smartctl","lsblk","findmnt","zpool","zfs","ip","nmcli","systemctl",
+        "udisksctl","groupadd","gpasswd","smbpasswd","getent","smbd"};
+    jb_add(&r->body, "{\"admin\":%s,\"accounts\":%s,\"tools\":{",
+           admin_token(NULL) ? "true":"false", local_setup() ? "false":"true");
+    for (size_t i=0; i<sizeof tools / sizeof tools[0]; i++)
+        jb_add(&r->body, "%s\"%s\":%s", i ? "," : "", tools[i], portal_tool(tools[i]) ? "true":"false");
+    jb_add(&r->body, "},\"pool\":");
+    jb_str(&r->body, hemlin_env("HEMLIN_ZFS_POOL",""));
+    jb_add(&r->body, ",\"volume\":");
+    jb_str(&r->body, hemlin_env("HEMLIN_VOLUME_UUID",""));
+    jb_add(&r->body, ",\"connection\":");
+    jb_str(&r->body, hemlin_env("HEMLIN_CONNECTION_UUID",""));
+    jb_add(&r->body, "}");
+}
+
+/* Only issue SMART reads for whole disks from a fresh inventory. Standby
+ * disks stay asleep. smartctl exit bits 3-7 carry health information. */
+static void nas_smart(Resp *r, const char *name) {
+    if (!safe_id(name) || !portal_tool("smartctl")) {
+        nas_error(r, 404, "SMART unavailable"); return;
+    }
+    int n=0;
+    const char *err=NULL;
+    Device *devs=inventory_scan(&n,&err);
+    bool found=false;
+    for (int i=0; devs && i<n; i++) {
+        if (!strcmp(devs[i].type,"disk") && !strcmp(devs[i].name,name)) found=true;
+        device_free(&devs[i]);
+    }
+    free(devs);
+    if (!found || err) { nas_error(r,404,"Whole disk not found"); return; }
+    char device[96];
+    snprintf(device,sizeof device,"/dev/%s",name);
+    char *args[]={"smartctl","-n","standby","-j","-H","-A",device,NULL};
+    int code=-1;
+    char *raw=capture_with_timeout(args,&code,12);
+    JV *j=raw && code>=0 && !(code&3) ? jv_parse(raw) : NULL;
+    const JV *health=jv_get(jv_get(j,"smart_status"),"passed");
+    const JV *temp=jv_get(jv_get(j,"temperature"),"current");
+    jb_add(&r->body,"{\"health\":\"%s\",\"temperature\":",
+        !health || health->type!=JV_BOOL ? "unavailable" : health->flag ? "passed":"failed");
+    if (temp && temp->type==JV_NUM && temp->num>=-50 && temp->num<=200)
+        jb_add(&r->body,"%.0f",temp->num);
+    else jb_add(&r->body,"null");
+    jb_add(&r->body,"}");
+    jv_free(j);
+    free(raw);
+}
+
+static void nas_report(Resp *r, const char *report) {
+    static const struct { const char *key; char *argv[10]; } reports[] = {
+        {"storage", {"lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,RO"}},
+        {"filesystems", {"findmnt","-J","--list","-o","TARGET,SOURCE,FSTYPE,SIZE,AVAIL,USE%","--real"}},
+        {"pools", {"zpool","list","-H","-p","-o","name,size,alloc,free,health"}},
+        {"datasets", {"zfs","list","-H","-p","-o","name,used,avail,mountpoint"}},
+        {"snapshots", {"zfs","list","-H","-p","-t","snapshot","-o","name,used,creation"}},
+        {"scrubs", {"zpool","status"}},
+        {"network", {"ip","-j","address","show"}},
+        {"routes", {"ip","-j","route","show"}},
+        {"services", {"systemctl","show","--property=Id,LoadState,ActiveState,SubState","smbd.service","nfs-server.service","smartd.service"}},
+        {"connections", {"nmcli","-t","-f","UUID,TYPE,DEVICE","connection","show"}},
+    };
+    if (!strcmp(report,"capabilities")) { nas_capabilities(r); return; }
+    if (!strncmp(report,"smart/",6)) { nas_smart(r,report+6); return; }
+    if (!strcmp(report,"groups")) {
+        FILE *f=fopen(hemlin_env("HEMLIN_GROUP_FILE","/etc/group"),"r");
+        if (!f) { nas_error(r,503,"Group database unavailable"); return; }
+        char line[4096];
+        bool first=true;
+        jb_add(&r->body,"{\"groups\":[");
+        while (fgets(line,sizeof line,f)) {
+            if (strncmp(line,"nas_",4) || !strchr(line,'\n')) continue;
+            char *sep=strchr(line,':'), *members=strrchr(line,':');
+            if (!sep || members==sep) continue;
+            *sep=0;
+            if (!valid_name(line,false)) continue;
+            jb_add(&r->body,"%s{\"name\":",first?"":",");
+            first=false;
+            jb_str(&r->body,line);
+            jb_add(&r->body,",\"members\":");
+            jb_str(&r->body,trim(members+1));
+            jb_add(&r->body,"}");
+        }
+        fclose(f);
+        jb_add(&r->body,"]}");
+        return;
+    }
+    for (size_t i=0; i<sizeof reports/sizeof reports[0]; i++) {
+        if (strcmp(report,reports[i].key)) continue;
+        if (!portal_tool(reports[i].argv[0])) break;
+        int code=-1;
+        char *out=capture_with_timeout((char **)reports[i].argv,&code,8);
+        if (!out || code) nas_error(r,503,"Host could not read this report");
+        else {
+            jb_add(&r->body,"{\"output\":");
+            jb_str(&r->body,out);
+            jb_add(&r->body,"}");
+        }
+        free(out);
+        return;
+    }
+    nas_error(r,404,"Report unavailable on this host");
+}
+
+static bool smb_password(const char *user, const char *password) {
+    int p[2];
+    if (pipe(p)) return false;
+    /* The bounded input fits a pipe even before the reader starts. */
+    bool ok = dprintf(p[1],"%s\n%s\n",password,password) == (int)(2*strlen(password)+2);
+    close(p[1]);
+    pid_t pid = ok ? fork() : -1;
+    if (!pid) {
+        alarm(12);
+        int sink=open("/dev/null",O_WRONLY);
+        if (dup2(p[0],0)<0 || dup2(sink,1)<0 || dup2(sink,2)<0) _exit(126);
+        close(p[0]);
+        close(sink);
+        execlp("smbpasswd","smbpasswd","-s","-a",user,(char *)NULL);
+        _exit(127);
+    }
+    close(p[0]);
+    if (pid<0) return false;
+    int status;
+    pid_t waited;
+    do { waited=waitpid(pid,&status,0); } while (waited<0 && errno==EINTR);
+    return waited==pid && WIFEXITED(status) && !WEXITSTATUS(status);
+}
+
+static bool nas_group(const char *s) {
+    return !strncmp(s,"nas_",4) && s[4] && valid_name(s,false);
+}
+
+static bool nas_dataset(const char *s, const char *pool) {
+    if (!safe_id(pool) || strncmp(s,pool,strlen(pool)) || strlen(s)>160) return false;
+    const char *p=s+strlen(pool);
+    while (*p) {
+        if (*p++!='/' || !isalnum((unsigned char)*p)) return false;
+        p+=strspn(p,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-");
+    }
+    return true;
+}
+
+static void nas_action(Resp *r, const char *req, const char *body) {
+    if (!admin_token(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
+    JV *j=jv_parse(body);
+    const char *op=jv_str(j,"action");
+    char *target=(char *)jv_str(j,"target"), *value=(char *)jv_str(j,"value");
+    char *args[16]={0}, path[256];
+    const char *pool=hemlin_env("HEMLIN_ZFS_POOL","");
+    if (!op || !target || !value || !*target) goto invalid;
+    if (!strcmp(op,"scrub") && safe_id(target) && !strcmp(target,pool)) {
+        args[0]="zpool"; args[1]="scrub"; args[2]=target;
+    } else if ((!strcmp(op,"dataset") || !strcmp(op,"snapshot")) &&
+               nas_dataset(target,pool) && safe_id(value)) {
+        bool snap=!strcmp(op,"snapshot");
+        snprintf(path,sizeof path,"%s%c%s",target,snap?'@':'/',value);
+        args[0]="zfs";
+        if (snap) { args[1]="snapshot"; args[2]=path; }
+        else { args[1]="create"; args[2]="-o"; args[3]="mountpoint=none"; args[4]=path; }
+    } else if ((!strcmp(op,"mount") || !strcmp(op,"unmount")) && safe_id(target) &&
+               !strcmp(target,hemlin_env("HEMLIN_VOLUME_UUID",""))) {
+        snprintf(path,sizeof path,"/dev/disk/by-uuid/%s",target);
+        args[0]="udisksctl"; args[1]=!strcmp(op,"mount")?"mount":"unmount";
+        args[2]="--no-user-interaction"; args[3]="-b"; args[4]=path;
+        if (!strcmp(op,"mount")) { args[5]="-o"; args[6]="ro,nosuid,nodev,noexec"; }
+    } else if (!strcmp(op,"dns") && safe_id(target) &&
+               !strcmp(target,hemlin_env("HEMLIN_CONNECTION_UUID",""))) {
+        struct in_addr ip;
+        if (inet_pton(AF_INET,value,&ip)!=1) goto invalid;
+        args[0]="nmcli"; args[1]="connection"; args[2]="modify"; args[3]="uuid";
+        args[4]=target; args[5]="ipv4.dns"; args[6]=value;
+    } else if (!strcmp(op,"service") && (!strcmp(target,"smbd.service") ||
+               !strcmp(target,"nfs-server.service") || !strcmp(target,"smartd.service")) &&
+               (!strcmp(value,"start") || !strcmp(value,"stop") || !strcmp(value,"restart"))) {
+        args[0]="systemctl"; args[1]="--no-ask-password"; args[2]=value; args[3]=target;
+    } else if (!strcmp(op,"group") && !local_setup() && nas_group(target)) {
+        args[0]="groupadd"; args[1]=target;
+    } else if ((!strcmp(op,"join") || !strcmp(op,"leave")) && nas_user(target) && nas_group(value)) {
+        args[0]="gpasswd"; args[1]=!strcmp(op,"join")?"-a":"-d"; args[2]=target; args[3]=value;
+    } else if (!strcmp(op,"password") && nas_user(target) && strlen(value)>=12 &&
+               strlen(value)<=200 && !strpbrk(value,"\r\n") && portal_tool("smbpasswd")) {
+        Job *job=job_start("smb-password");
+        bool ok=smb_password(target,value);
+        job_finish(job,NULL,ok);
+        job_reply(r,job);
+        goto done;
+    } else if (!strcmp(op,"permission") && valid_name(target,false) &&
+               (!*value || nas_group(value))) {
+        int idx=share_index(target);
+        if (idx<0 || !share_ready(&STATE.share[idx])) goto invalid;
+        Share *s=&STATE.share[idx], old=*s;
+        snprintf(s->group,sizeof s->group,"%s",value);
+        Job *job=job_start("smb-access");
+        bool saved=state_save();
+        if (!saved) *s=old;
+        char *err=saved ? exports_apply(false) : strdup("Could not save permissions");
+        job_finish(job,err,saved && !err);
+        job_reply(r,job);
+        goto done;
+    } else goto invalid;
+    if (!portal_tool(args[0])) { nas_error(r,503,"Required host utility unavailable"); goto done; }
+    Job *job=job_start(op);
+    int code=-1;
+    char *out=capture_with_timeout(args,&code,12);
+    job_finish(job,out,out && !code);
+    job_reply(r,job);
+    goto done;
+invalid:
+    nas_error(r,400,"Invalid action, account or unapproved target");
+done:
+    jv_free(j);
+}
+
 static void handle_client(int fd, const char *req, size_t reqlen) {
     (void)reqlen;
     Resp r;
@@ -2121,6 +2488,10 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     if (portal_readonly() && strcmp(method, "GET")) {
         r.status = 403;
         jb_add(&r.body, "{\"error\":\"Read-only portal on this image\"}");
+    } else if (!strcmp(method,"GET") && !strncmp(path,"/api/nas/",9)) {
+        nas_report(&r,path+9);
+    } else if (!strcmp(method,"POST") && !strcmp(path,"/api/nas/action")) {
+        nas_action(&r,req,body);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/health") == 0) {
         route_health(&r);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/inventory") == 0) {
@@ -2160,6 +2531,8 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_disk_add(&r, body);
     } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/disks/", 11) == 0) {
         route_disk_remove(&r, path + 11);
+    } else if (!strcmp(method, "POST") && !strncmp(path, "/api/smb/", 9)) {
+        route_smb_mode(&r, path + 9, body);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/shares") == 0) {
         route_shares(&r);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/shares") == 0) {
@@ -2323,10 +2696,28 @@ uint32_t hemlin_srv_tick(uint64_t handle) {
     if (pr <= 0) return 1;
     int cfd = accept(LISTEN_FD, NULL, NULL);
     if (cfd < 0) return 1;
+    fcntl(cfd,F_SETFD,FD_CLOEXEC);
     char req[REQ_BUF];
     ssize_t n = read(cfd, req, sizeof(req) - 1);
     if (n <= 0) { close(cfd); return 1; }
     req[n] = 0;
+    /* Browsers can deliver request headers and JSON in separate packets. */
+    while ((size_t)n < sizeof(req)-1) {
+        char *sep=strstr(req,"\r\n\r\n");
+        if (sep) {
+            char *cl=strcasestr(req,"\r\nContent-Length:");
+            if (!cl || cl >= sep) break;
+            unsigned long size=strtoul(cl+17,NULL,10);
+            if (size > sizeof(req)-1-(size_t)(sep+4-req)) { close(cfd); return 1; }
+            if ((size_t)(req+n-(sep+4)) >= size) break;
+        }
+        struct pollfd more={cfd,POLLIN,0};
+        if (poll(&more,1,1000)<=0) { close(cfd); return 1; }
+        ssize_t nr=read(cfd,req+n,sizeof(req)-1-(size_t)n);
+        if (nr<=0) { close(cfd); return 1; }
+        n+=nr;
+        req[n]=0;
+    }
     handle_client(cfd, req, (size_t)n);
     return 1;
 }

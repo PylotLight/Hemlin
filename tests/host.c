@@ -2,7 +2,7 @@
 #include <assert.h>
 
 /* The test binary also stands in for lsblk and the Phase-2 write verbs on
- * a private PATH (symlinked per tool name by scripts/test-host.sh). */
+ * a private PATH (symlinked per tool name by the tools' test host verb). */
 static int fixture(int argc, char **argv) {
     assert(argc == 6 && !strcmp(argv[1], "-P") && !strcmp(argv[2], "-b"));
     assert(!strcmp(argv[5], "NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO"));
@@ -468,11 +468,40 @@ int main(int argc, char **argv) {
     setenv("HEMLIN_LOSETUP_BACKING", ghostimg, 1);
     check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "409", "mount unavailable");
     setenv("HEMLIN_LOSETUP_BACKING", data0img, 1);
-    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\"}", "200 OK", "\"state\":\"done\"");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\",\"smb_read_only\":1}", "400", "boolean");
+    check("POST /api/shares HTTP/1.1\r\n\r\n{\"name\":\"data\",\"disk\":\"data0\",\"smb_read_only\":true}", "200 OK", "\"state\":\"done\"");
     assert(!strstr(read_log(), "exportfs") && !strstr(read_log(), "smbcontrol"));
     check(shares_get, "200 OK", "\"name\":\"data\",\"disk\":\"data0\"");
     snprintf(expect, sizeof(expect), "\"path\":\"%s/mnt/data0/data\"", dir);
     check(shares_get, "200 OK", expect);
+    check(disks_get, "200 OK", "\"share_count\":1");
+    check(disks_get, "200 OK", "\"available_bytes\":");
+    check(shares_get, "200 OK", "\"smb_read_only\":true");
+    check("POST /api/smb/data HTTP/1.1\r\n\r\n{\"read_only\":false}", "200 OK", "\"state\":\"done\"");
+    check(shares_get, "200 OK", "\"smb_read_only\":false");
+    const char *restrict_smb = "POST /api/smb/data HTTP/1.1\r\n\r\n{\"read_only\":true}";
+    setenv("HEMLIN_ROLE", "sbc-minimal", 1);
+    check(restrict_smb, "403", "Read-only");
+    unsetenv("HEMLIN_ROLE");
+    check("POST /api/smb/data HTTP/1.1\r\n\r\n{\"read_only\":\"false\"}", "400", "boolean");
+    check("POST /api/smb/ghost HTTP/1.1\r\n\r\n{}", "404", "unknown share");
+    check(restrict_smb, "200 OK", "\"state\":\"done\"");
+    check(shares_get, "200 OK", "\"smb_read_only\":true");
+    snprintf(path, sizeof(path), "%s/exports/hemlin.conf", dir);
+    sf = fopen(path, "r");
+    assert(sf);
+    sn = fread(state, 1, sizeof(state) - 1, sf);
+    state[sn] = 0;
+    fclose(sf);
+    assert(strstr(state, "read only = yes\n    guest ok = no"));
+    snprintf(path, sizeof(path), "%s/state.json", dir);
+    sf = fopen(path, "r");
+    assert(sf);
+    sn = fread(state, 1, sizeof(state) - 1, sf);
+    state[sn] = 0;
+    fclose(sf);
+    assert(strstr(state, "\"smb_read_only\":true"));
+    check("POST /api/smb/data HTTP/1.1\r\n\r\n{\"read_only\":false}", "200 OK", "\"state\":\"done\"");
     snprintf(path, sizeof(path), "%s/exports/hemlin.exports", dir);
     sf = fopen(path, "r");
     assert(sf);
