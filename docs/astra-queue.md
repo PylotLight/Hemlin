@@ -143,6 +143,19 @@ but no stage PRODUCES it. The lane:
    pinned lockfiles — verify each target's setup path honors its lock,
    per thin-base-plan §3.
 
+**A5 lane — items 1+2 LANDED (09:0x take-over, `e48c517`):** the
+`minimal-base` producer stage is implemented in `ci.blood` (STAGES +
+plan: `x86_64 iso` → `minimal check`) and the workflow gained the
+production-leg step. Proven live: the guest built and QEMU-booted the
+ISO (`HEMLIN_X86_64_FS_OK` + `HEMLIN_X86_64_UEFI_OK`), published
+`hemlin-os-0.3.0-x86_64-minimal-base.{img,iso,MANIFEST}` — the img is
+**exactly 16,777,216 bytes** (at budget), sha256
+`f916537b4b8f46edb81852e93dd5c48f8a70b2a7c6fc61bf5b06a71668b1baae`,
+manifest verified — and the `minimal-vm` consumer stage PASSes on it.
+Serial evidence: `docs/assets/a5-minimal-lane-20261229.log`. A5
+remainder: item 3 (live-gui + mac-proof item-29 evidence) and item 4
+(per-target lockfile verification).
+
 ## Phase 3 — spare usage
 
 **A6. UI design pass** — glassy/liquid-glass look, layout/UX across the
