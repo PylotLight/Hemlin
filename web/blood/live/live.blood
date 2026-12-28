@@ -79,6 +79,7 @@ pub struct UserRow {
 pub struct JobRow {
     pub id: i64
     pub verb: str
+    pub target: str
     pub state: str
     pub ms: i64
 }
@@ -379,6 +380,7 @@ priv fn apply(move s: State, root: std.json.Cursor, id: u32) -> State fails { st
                             .Some(d) => js.push(JobRow {
                                 id: d.i64_or("id", 0i64)?,
                                 verb: d.str_or("verb", "")?,
+                                target: d.str_or("target", "")?,
                                 state: d.str_or("state", "")?,
                                 ms: d.i64_or("ms", 0i64)?,
                             }),
@@ -1284,7 +1286,7 @@ pub fn draw_jobs(s: State, mut v: web.View<Msg>) {
                     let j = s.jobs[i]
                     v.tr { v =>
                         v.td { v => v.text("${j.id}") }
-                        v.td { v => v.class("strong"); v.text(j.verb.clone()) }
+                        v.td { v => v.class("strong"); v.text(if j.target == "" { j.verb.clone() } else { "${j.verb} · ${j.target}" }) }
                         v.td { v => v.class("chip ${job_tone(j.state)}"); v.text(j.state.clone()) }
                         v.td { v => v.class("num"); v.text("${j.ms}") }
                     }

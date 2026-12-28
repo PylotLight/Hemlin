@@ -100,7 +100,7 @@ function protectIslandWrites() {
 }
 function action(panel, label, op, target, value, explanation) {
   if (!caps.admin || !window.isSecureContext) return;
-  if (op!=="permission" && (caps.worker==="disconnected" ||
+  if (!["permission","config-backup","config-restore"].includes(op) && (caps.worker==="disconnected" ||
       (caps.worker==="connected" && !caps.actions.split(",").includes(op)))) return;
   const form = el("form", null, "rowform");
   const controls = [target,value].filter(v => typeof v !== "string");
@@ -286,6 +286,12 @@ async function access() {
     action(s,"Set access","permission",field("Share",ready),field("Allowed group",[...names,""]),"Replace this share’s SMB group restriction. An unrestricted share permits all authenticated users subject to filesystem permissions.");
 }
 
+function configuration() {
+  const p=card("Portal configuration");
+  p.append(note("The host keeps one local backup of managed users, volumes and share settings. File contents and credentials are separate."));
+  action(p,"Save backup","config-backup","portal","","Replace the previous local configuration backup.");
+  action(p,"Restore backup","config-restore","portal","","Replace share settings and republish exports. Users, volumes and existing directories must match the backup.");
+}
 function monitor() {
   const p=card("Performance history");
   const chart=el("div",null,"nas-charts"), legend=note("");
@@ -374,7 +380,7 @@ async function init() {
   const nav=el("nav",null,"nas-nav");
   nav.setAttribute("aria-label","Host sections");
   root.append(nav);
-  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access};
+  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Configuration:configuration};
   function show() {
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
     root.replaceChildren(nav);

@@ -1,0 +1,19 @@
+[Unit]
+Description=Hemlin NAS portal with scoped management worker
+After=local-fs.target
+RequiresMountsFor=/var/lib/hemlin
+Conflicts=hemlin-nasd.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/hemlin/managed.env
+Environment=HEMLIN_ROLE=nas-full
+WorkingDirectory=/
+ExecStart=/usr/bin/hemlin-nasd --managed
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

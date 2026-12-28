@@ -27,6 +27,8 @@
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <sys/file.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -184,7 +186,8 @@ static void jb_str(JBuf *j, const char *s) {
 typedef struct {
     int id;
     char verb[24];
-    char state[12];   /* running | done | error */
+    char state[12];   /* running | done | error | interrupted */
+    char target[256];
     long long started_ms;
     long long ended_ms;
     char *output;
@@ -192,6 +195,8 @@ typedef struct {
 
 static Job JOBS[MAX_JOBS];
 static int JOB_NEXT = 1;
+static bool durable, journal_failed, broker_worker;
+static bool jobs_save(void);
 
 static long long now_ms(void) {
     struct timespec ts;
@@ -199,15 +204,23 @@ static long long now_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static Job *job_start(const char *verb) {
+static Job *job_start(const char *verb, const char *target) {
+    if (JOB_NEXT == INT_MAX || journal_failed) return NULL;
     Job *j = &JOBS[(JOB_NEXT - 1) % MAX_JOBS];
-    free(j->output);
+    Job old = *j;
     j->id = JOB_NEXT++;
     snprintf(j->verb, sizeof(j->verb), "%s", verb);
+    snprintf(j->target, sizeof(j->target), "%s", target);
     snprintf(j->state, sizeof(j->state), "running");
     j->started_ms = now_ms();
     j->ended_ms = 0;
     j->output = NULL;
+    if (!jobs_save()) {
+        *j = old;
+        JOB_NEXT--;
+        return NULL;
+    }
+    free(old.output);
     return j;
 }
 
@@ -215,6 +228,7 @@ static void job_finish(Job *j, char *output, bool ok) {
     j->output = output;
     snprintf(j->state, sizeof(j->state), "%s", ok ? "done" : "error");
     j->ended_ms = now_ms();
+    if (!jobs_save()) journal_failed = true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -256,7 +270,7 @@ static void jv_free(JV *v) {
     }
 }
 
-static JV *jv_value(const char **sp);
+static JV *jv_value(const char **sp, unsigned depth);
 
 static JV *jv_string(const char **sp) {
     const char *s = *sp + 1; /* skip the opening quote */
@@ -330,7 +344,7 @@ static JV *jv_word(const char **sp, const char *word, JvType type, bool flag) {
     return v;
 }
 
-static JV *jv_array(const char **sp) {
+static JV *jv_array(const char **sp, unsigned depth) {
     const char *s = jws(*sp + 1);
     JV *v = jv_new(JV_ARR);
     if (!v) return NULL;
@@ -338,7 +352,7 @@ static JV *jv_array(const char **sp) {
     JV *tail = NULL;
     for (;;) {
         s = jws(s);
-        JV *kid = jv_value(&s);
+        JV *kid = jv_value(&s, depth+1);
         if (!kid) { jv_free(v); return NULL; }
         if (tail) tail->next = kid; else v->kid = kid;
         tail = kid;
@@ -350,7 +364,7 @@ static JV *jv_array(const char **sp) {
     }
 }
 
-static JV *jv_object(const char **sp) {
+static JV *jv_object(const char **sp, unsigned depth) {
     const char *s = jws(*sp + 1);
     JV *v = jv_new(JV_OBJ);
     if (!v) return NULL;
@@ -364,7 +378,7 @@ static JV *jv_object(const char **sp) {
         s = jws(s);
         if (*s != ':') { jv_free(key); jv_free(v); return NULL; }
         s = jws(s + 1);
-        JV *val = jv_value(&s);
+        JV *val = jv_value(&s, depth+1);
         if (!val) { jv_free(key); jv_free(v); return NULL; }
         val->key = key->str; /* the member takes over the key buffer */
         free(key);
@@ -378,12 +392,13 @@ static JV *jv_object(const char **sp) {
     }
 }
 
-static JV *jv_value(const char **sp) {
+static JV *jv_value(const char **sp, unsigned depth) {
+    if (depth > 48) return NULL;
     const char *s = jws(*sp);
     *sp = s;
     switch (*s) {
-    case '{': return jv_object(sp);
-    case '[': return jv_array(sp);
+    case '{': return jv_object(sp,depth);
+    case '[': return jv_array(sp,depth);
     case '"': return jv_string(sp);
     case 't': return jv_word(sp, "true", JV_BOOL, true);
     case 'f': return jv_word(sp, "false", JV_BOOL, false);
@@ -395,7 +410,7 @@ static JV *jv_value(const char **sp) {
 /* NULL on malformed input or trailing content. */
 static JV *jv_parse(const char *text) {
     const char *s = text;
-    JV *v = jv_value(&s);
+    JV *v = jv_value(&s,0);
     if (!v) return NULL;
     if (*jws(s)) { jv_free(v); return NULL; }
     return v;
@@ -475,8 +490,108 @@ static bool mkdir_p(const char *path) {
     return mkdir(buf, 0755) == 0 || errno == EEXIST;
 }
 
-static bool state_save(void) {
+static bool send_bytes(int fd, const char *data, size_t size);
+
+/* Only fixed filenames in the daemon's private state directory. */
+static bool checkpoint(const char *name, JBuf *j) {
+    char path[600], tmp[620];
     if (!mkdir_p(state_dir())) return false;
+    snprintf(path,sizeof path,"%s/%s",state_dir(),name);
+    snprintf(tmp,sizeof tmp,"%s.XXXXXX",path);
+    int dir=open(state_dir(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    if (dir<0) return false;
+    int fd=mkstemp(tmp);
+    bool ok=fd>=0 && send_bytes(fd,j->buf,j->len) && !fsync(fd);
+    if (fd>=0 && close(fd)) ok=false;
+    if (ok) ok=!rename(tmp,path);
+    if (!ok && fd>=0) unlink(tmp);
+    /* After rename the new state is visible. Never roll back data files
+     * under that state; stop accepting jobs if durability is uncertain. */
+    if (ok && fsync(dir)) journal_failed=true;
+    close(dir);
+    return ok;
+}
+
+static JV *checkpoint_read(const char *name, bool *missing) {
+    char path[600];
+    snprintf(path,sizeof path,"%s/%s",state_dir(),name);
+    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    *missing=fd<0 && errno==ENOENT;
+    if (fd<0) return NULL;
+    struct stat st;
+    FILE *f=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size<OUT_BUF ? fdopen(fd,"rb") : NULL;
+    if (!f) { close(fd); return NULL; }
+    char *text=malloc(OUT_BUF);
+    size_t n=text ? fread(text,1,OUT_BUF-1,f) : 0;
+    bool ok=n && feof(f) && !ferror(f) && !memchr(text,0,n);
+    fclose(f);
+    if (text) text[n]=0;
+    JV *root=ok ? jv_parse(text) : NULL;
+    free(text);
+    return root;
+}
+
+static bool jobs_save(void) {
+    if (!durable || broker_worker) return true;
+    JBuf j={0};
+    jb_add(&j,"{\"version\":1,\"jobs\":[");
+    int first=JOB_NEXT>MAX_JOBS ? JOB_NEXT-MAX_JOBS : 1;
+    for (int id=first; id<JOB_NEXT; id++) {
+        Job *job=&JOBS[(id-1)%MAX_JOBS];
+        jb_add(&j,"%s{\"id\":%d,\"verb\":",id==first?"":",",id);
+        jb_str(&j,job->verb);
+        jb_add(&j,",\"target\":");
+        jb_str(&j,job->target);
+        jb_add(&j,",\"state\":\"%s\",\"ms\":%lld,\"output\":",job->state,
+               job->ended_ms ? job->ended_ms-job->started_ms : 0);
+        char preview[4097];
+        snprintf(preview,sizeof preview,"%s",job->output ? job->output : "");
+        jb_str(&j,preview);
+        jb_add(&j,"}");
+    }
+    jb_add(&j,"]}");
+    bool ok=checkpoint("jobs.json",&j) && !journal_failed;
+    free(j.buf);
+    return ok;
+}
+
+static bool jobs_load(void) {
+    bool missing, interrupted=false;
+    JV *root=checkpoint_read("jobs.json",&missing);
+    const JV *v=jv_get(root,"version"), *rows=jv_get(root,"jobs");
+    bool ok=v && v->type==JV_NUM && v->num==1 && rows && rows->type==JV_ARR;
+    int count=0;
+    for (const JV *row=ok ? rows->kid : NULL; row; row=row->next) {
+        const JV *id=jv_get(row,"id"), *ms=jv_get(row,"ms");
+        const char *verb=jv_str(row,"verb"), *state=jv_str(row,"state"),
+                   *target=jv_str(row,"target"), *out=jv_str(row,"output");
+        if (!id || id->type!=JV_NUM || !(id->num>=1 && id->num<INT_MAX) ||
+            id->num!=(int)id->num || (count && id->num!=JOB_NEXT) || ++count>MAX_JOBS ||
+            !ms || ms->type!=JV_NUM || !(ms->num>=0 && ms->num<1e14) ||
+            !verb || strlen(verb)>=sizeof JOBS[0].verb || !target || strlen(target)>=sizeof JOBS[0].target ||
+            !out || strlen(out)>4096 || !state || (strcmp(state,"done") && strcmp(state,"error") &&
+            strcmp(state,"running") && strcmp(state,"interrupted"))) { ok=false; break; }
+        JOB_NEXT=(int)id->num+1;
+        Job *job=&JOBS[(JOB_NEXT-2)%MAX_JOBS];
+        job->id=(int)id->num;
+        strcpy(job->verb,verb);
+        strcpy(job->target,target);
+        if (!strcmp(state,"running")) {
+            interrupted=true;
+            state="interrupted";
+            out="Outcome unknown. Inspect the host before retrying.";
+        }
+        strcpy(job->state,state);
+        job->started_ms=1;
+        job->ended_ms=1+(long long)ms->num;
+        job->output=strdup(out);
+        if (!job->output) { ok=false; break; }
+    }
+    jv_free(root);
+    return missing || (ok && (!interrupted || jobs_save()));
+}
+
+static bool state_write(const char *name) {
     JBuf j = {0};
     jb_add(&j, "{\"users\":[");
     for (int i = 0; i < STATE.n_users; i++) {
@@ -513,50 +628,40 @@ static bool state_save(void) {
         jb_add(&j, "}");
     }
     jb_add(&j, "]}");
-    char tmp[520], dest[520];
-    snprintf(tmp, sizeof(tmp), "%s/state.json.tmp", state_dir());
-    snprintf(dest, sizeof(dest), "%s/state.json", state_dir());
-    bool ok = false;
-    FILE *f = fopen(tmp, "wb");
-    if (f) {
-        size_t want = j.len;
-        ok = fwrite(j.buf, 1, want, f) == want && fflush(f) == 0 &&
-             fsync(fileno(f)) == 0;
-        if (fclose(f) != 0) ok = false;
-        if (ok && rename(tmp, dest) != 0) ok = false;
-        if (!ok) unlink(tmp);
-    }
+    bool ok=checkpoint(name,&j);
     free(j.buf);
     return ok;
 }
 
 /* A missing state file is an empty state; malformed content is fatal so a
  * corrupt file is visible instead of silently discarded. */
-static bool state_load(void) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/state.json", state_dir());
-    FILE *f = fopen(path, "rb");
-    if (!f) return errno == ENOENT;
-    char *text = malloc(OUT_BUF);
-    bool ok = text != NULL;
-    if (text) {
-        size_t n = fread(text, 1, OUT_BUF - 1, f);
-        ok = !ferror(f) && n < OUT_BUF - 1;
-        text[n] = 0;
-    }
-    fclose(f);
-    if (!ok) { free(text); return false; }
-    JV *jv = jv_parse(text);
-    free(text);
+static bool state_save(void) { return state_write("state.json"); }
+static bool valid_name(const char *, bool);
+static bool reserved_share(const char *);
+static bool loop_device_ok(const char *);
+static bool local_setup(void);
+static int disk_index(const char *);
+static int share_index(const char *);
+
+static bool state_load(const char *filename) {
+    bool missing;
+    JV *jv=checkpoint_read(filename,&missing);
+    if (missing) return !strcmp(filename,"state.json");
     if (!jv || jv->type != JV_OBJ) { jv_free(jv); return false; }
     const JV *users = jv_get(jv, "users");
+    const JV *disks = jv_get(jv, "disks"), *shares = jv_get(jv, "shares");
+    if (!users || users->type!=JV_ARR || !disks || disks->type!=JV_ARR ||
+        !shares || shares->type!=JV_ARR) { jv_free(jv); return false; }
     if (users && users->type == JV_ARR) {
         for (const JV *u = users->kid; u; u = u->next) {
-            if (u->type != JV_STR || !u->str[0] || STATE.n_users == MAX_USERS) { jv_free(jv); return false; }
+            if (u->type != JV_STR || !valid_name(u->str,false) || STATE.n_users == MAX_USERS ||
+                (local_setup() && strcmp(u->str,"admin"))) { jv_free(jv); return false; }
+            for (int i=0;i<STATE.n_users;i++)
+                if (!strcmp(u->str,STATE.user[i])) { jv_free(jv); return false; }
             STATE.user[STATE.n_users++] = strdup(u->str);
+            if (!STATE.user[STATE.n_users-1]) { jv_free(jv); return false; }
         }
     }
-    const JV *disks = jv_get(jv, "disks");
     if (disks && disks->type == JV_ARR) {
         for (const JV *d = disks->kid; d; d = d->next) {
             const char *name = jv_str(d, "name"), *file = jv_str(d, "file");
@@ -564,8 +669,19 @@ static bool state_load(void) {
             const char *mp = jv_str(d, "mountpoint");
             const JV *size = jv_get(d, "size");
             if (!name || !file || !loop || !fs || !mp ||
-                !size || size->type != JV_NUM ||
+                !size || size->type != JV_NUM || !(size->num>0 && size->num<=9e15) ||
+                size->num!=(unsigned long long)size->num || !valid_name(name,true) ||
+                disk_index(name)>=0 || strcmp(fs,"ext4") || strlen(loop)>=64 ||
+                strlen(file)>=512 || strlen(mp)>=512 ||
                 STATE.n_disks == MAX_DISKS) { jv_free(jv); return false; }
+            char image[600],mount[600];
+            snprintf(image,sizeof image,"%s/disks/%s.img",state_dir(),name);
+            snprintf(mount,sizeof mount,"%s/mnt/%s",state_dir(),name);
+            if (local_setup() ? (strcmp(name,"state") || strcmp(file,"/dev/vdb") ||
+                *loop || strcmp(mp,"/run/hemlin-data")) :
+                (!loop_device_ok(loop) || strcmp(file,image) || strcmp(mp,mount))) {
+                jv_free(jv); return false;
+            }
             Disk *disk = &STATE.disk[STATE.n_disks++];
             snprintf(disk->name, sizeof(disk->name), "%s", name);
             snprintf(disk->file, sizeof(disk->file), "%s", file);
@@ -575,11 +691,11 @@ static bool state_load(void) {
             disk->size = (unsigned long long)size->num;
         }
     }
-    const JV *shares = jv_get(jv, "shares");
     if (shares && shares->type == JV_ARR) {
         for (const JV *s = shares->kid; s; s = s->next) {
             const char *name = jv_str(s, "name"), *disk = jv_str(s, "disk");
-            if (!name || !disk || STATE.n_shares == MAX_SHARES) { jv_free(jv); return false; }
+            if (!name || !disk || !valid_name(name,false) || reserved_share(name) ||
+                disk_index(disk)<0 || share_index(name)>=0 || STATE.n_shares == MAX_SHARES) { jv_free(jv); return false; }
             Share *share = &STATE.share[STATE.n_shares++];
             const JV *ro = jv_get(s, "smb_read_only");
             if (ro && ro->type != JV_BOOL) { jv_free(jv); return false; }
@@ -791,6 +907,11 @@ static void resp_send(Resp *r) {
 /* The job record every writer answers with. The captured output rides
  * along so a failure is legible from the portal without journal spelunking. */
 static void job_reply(Resp *r, Job *j) {
+    if (journal_failed) {
+        r->status=503;
+        jb_add(&r->body,"{\"error\":\"Journal failure. Inspect host before retrying.\"}");
+        return;
+    }
     jb_add(&r->body, "{\"id\":%d,\"verb\":", j->id);
     jb_str(&r->body, j->verb);
     jb_add(&r->body, ",\"state\":");
@@ -801,6 +922,15 @@ static void job_reply(Resp *r, Job *j) {
         jb_str(&r->body, j->output);
     }
     jb_add(&r->body, "}");
+}
+
+static Job *begin_job(Resp *r, const char *verb, const char *target) {
+    Job *job=job_start(verb,target);
+    if (!job) {
+        r->status=503;
+        jb_add(&r->body,"{\"error\":\"Job journal unavailable\"}");
+    }
+    return job;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1187,23 +1317,23 @@ static void route_jobs(Resp *r, const char *verb) {
             jb_add(&r->body, "{\"error\":\"unknown verb\"}");
             return;
         }
-        Job *j = job_start(verb);
+        Job *j = begin_job(r,verb,"");
+        if (!j) return;
         char *out = strcmp(verb, "meminfo") == 0 ? meminfo_run() : verb_run(v);
         job_finish(j, out, out != NULL);
-        jb_add(&r->body,
-               "{\"id\":%d,\"verb\":\"%s\",\"state\":\"%s\",\"ms\":%lld}",
-               j->id, j->verb, j->state, j->ended_ms - j->started_ms);
+        job_reply(r,j);
         return;
     }
     jb_add(&r->body, "{\"jobs\":[");
     bool first = true;
-    for (int i = 0; i < MAX_JOBS; i++) {
-        if (!JOBS[i].output && !JOBS[i].started_ms) continue;
-        if (JOBS[i].id == 0) continue;
+    for (int id=JOB_NEXT-1; id>0 && JOB_NEXT-id<=MAX_JOBS; id--) {
+        int i=(id-1)%MAX_JOBS;
         if (!first) jb_add(&r->body, ",");
         first = false;
         jb_add(&r->body, "{\"id\":%d,\"verb\":", JOBS[i].id);
         jb_str(&r->body, JOBS[i].verb);
+        jb_add(&r->body,",\"target\":");
+        jb_str(&r->body,JOBS[i].target);
         jb_add(&r->body, ",\"state\":");
         jb_str(&r->body, JOBS[i].state);
         jb_add(&r->body, ",\"ms\":%lld}",
@@ -1287,7 +1417,8 @@ static void route_user_add(Resp *r, const char *body) {
         return;
     }
     char *argv[] = {"useradd", "-m", owned, NULL};
-    Job *job = job_start(local_setup() ? "user-enroll" : "user-add");
+    Job *job = begin_job(r,local_setup() ? "user-enroll" : "user-add",owned);
+    if (!job) { free(owned); return; }
     int code = -1;
     char *out = local_setup() ? NULL : argv_capture(argv, &code);
     bool ok = local_setup() || (out != NULL && code == 0);
@@ -1329,7 +1460,8 @@ static void route_user_remove(Resp *r, const char *name) {
         return;
     }
     char *argv[] = {"userdel", "-r", (char *)name, NULL};
-    Job *job = job_start("user-del");
+    Job *job = begin_job(r,"user-del",name);
+    if (!job) return;
     int code = -1;
     char *out = argv_capture(argv, &code);
     bool ok = out != NULL && code == 0;
@@ -1617,7 +1749,8 @@ static void route_disk_add(Resp *r, const char *body) {
             jb_add(&r->body, "{\"error\":\"Enroll admin and select the available state volume\"}");
             return;
         }
-        Job *job = job_start("disk-enroll");
+        Job *job = begin_job(r,"disk-enroll",d.name);
+        if (!job) return;
         d.size = (unsigned long long)fs.f_blocks * fs.f_frsize;
         STATE.disk[STATE.n_disks++] = d;
         bool saved = state_save();
@@ -1672,7 +1805,8 @@ static void route_disk_add(Resp *r, const char *body) {
         jb_add(&r->body, "{\"error\":\"out of memory\"}");
         return;
     }
-    Job *job = job_start("disk-create");
+    Job *job = begin_job(r,"disk-create",owned);
+    if (!job) { free(owned); return; }
     DiskCreate txn = {0};
     char *output = NULL;
     bool ok = storage_host.create(&txn, owned, mb, &output);
@@ -1715,7 +1849,8 @@ static void route_disk_remove(Resp *r, const char *name) {
         }
     }
     Disk disk = STATE.disk[idx]; /* a snapshot; state shrinks only on success */
-    Job *job = job_start("disk-remove");
+    Job *job = begin_job(r,"disk-remove",name);
+    if (!job) return;
     char *output = NULL;
     bool ok = storage_host.remove(disk, &output);
     if (ok) {
@@ -1975,7 +2110,8 @@ static void route_share_add(Resp *r, const char *body) {
     char path[600];
     snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, owned);
 
-    Job *job = job_start("share-add");
+    Job *job = begin_job(r,"share-add",owned);
+    if (!job) { free(owned); free(diskcopy); return; }
     char step[32] = "mkdir";
     char *out = NULL;
     int code = -1;
@@ -2028,9 +2164,10 @@ static void route_smb_mode(Resp *r, const char *name, const char *body) {
     }
     Share *share = &STATE.share[idx];
     bool old = share->smb_ro;
+    Job *job = begin_job(r,"smb-mode",name);
+    if (!job) { jv_free(j); return; }
     share->smb_ro = ro->flag;
     jv_free(j);
-    Job *job = job_start("smb-mode");
     bool saved = state_save();
     if (!saved) share->smb_ro = old;
     char *error = saved ? exports_apply(false) : strdup("could not save share settings");
@@ -2059,7 +2196,8 @@ static void route_share_remove(Resp *r, const char *name) {
     }
     char path[600] = "";
     if (di >= 0) snprintf(path, sizeof(path), "%s/%s", STATE.disk[di].mountpoint, saved.name);
-    Job *job = job_start("share-del");
+    Job *job = begin_job(r,"share-del",name);
+    if (!job) return;
     char step[32] = "rmdir";
     char *out = NULL;
     bool ok = true;
@@ -2264,7 +2402,6 @@ static bool safe_id(const char *s) {
 }
 
 static int broker_fd = -1;
-static bool broker_worker;
 
 static bool nas_user(const char *name) {
     if (local_setup() || !valid_name(name, false)) return false;
@@ -2471,6 +2608,7 @@ static bool zfs_snapshot_id(char *s, const char *pool) {
 
 static bool approved_mount(const char *unit) {
     size_t n=strlen(unit);
+    if (n<=6) return false;
     size_t stem=n-6;
     bool valid=stem>0 && isalnum((unsigned char)unit[0]);
     for (size_t i=1; valid && i<n; i++)
@@ -2569,7 +2707,8 @@ static void nas_execute(Resp *r, const char *op, char *target, char *value) {
         args[0]="gpasswd"; args[1]=!strcmp(op,"join")?"-a":"-d"; args[2]=target; args[3]=value;
     } else if (!strcmp(op,"password") && nas_user(target) && strlen(value)>=12 &&
                strlen(value)<=200 && !strpbrk(value,"\r\n") && portal_tool("smbpasswd")) {
-        Job *job=job_start("smb-password");
+        Job *job=begin_job(r,"smb-password",target);
+        if (!job) goto done;
         bool ok=smb_password(target,value);
         job_finish(job,NULL,ok);
         job_reply(r,job);
@@ -2579,8 +2718,9 @@ static void nas_execute(Resp *r, const char *op, char *target, char *value) {
         int idx=share_index(target);
         if (idx<0 || !share_ready(&STATE.share[idx])) goto invalid;
         Share *s=&STATE.share[idx], old=*s;
+        Job *job=begin_job(r,"smb-access",target);
+        if (!job) goto done;
         snprintf(s->group,sizeof s->group,"%s",value);
-        Job *job=job_start("smb-access");
         bool saved=state_save();
         if (!saved) *s=old;
         char *err=saved ? exports_apply(false) : strdup("Could not save permissions");
@@ -2589,7 +2729,8 @@ static void nas_execute(Resp *r, const char *op, char *target, char *value) {
         goto done;
     } else goto invalid;
     if (!portal_tool(args[0])) { nas_error(r,503,"Required host utility unavailable"); goto done; }
-    Job *job=job_start(op);
+    Job *job=begin_job(r,op,target);
+    if (!job) goto done;
     int code=-1;
     char *out=capture_with_timeout(args,&code,12);
     job_finish(job,out,out && !code);
@@ -2666,10 +2807,11 @@ static bool broker_audit(const NasRequest *q, unsigned status) {
     if (!*path) return true;
     if (path[0] != '/') return false;
     struct stat file;
-    if (stat(path,&file)==0 && !S_ISREG(file.st_mode)) return false;
-    int fd=open(path,O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC,0600);
+    int fd=open(path,O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
     if (fd<0) perror("hemlin: audit open");
     if (fd<0) return false;
+    if (fstat(fd,&file) || !S_ISREG(file.st_mode) || file.st_uid!=geteuid() ||
+        (file.st_mode&0077) || file.st_nlink!=1) { close(fd); return false; }
     time_t now=time(NULL);
     struct tm stamp;
     char clock[40];
@@ -2678,10 +2820,14 @@ static bool broker_audit(const NasRequest *q, unsigned status) {
         stamp.tm_year+1900,stamp.tm_mon+1,stamp.tm_mday,
         stamp.tm_hour,stamp.tm_min,stamp.tm_sec);
     if (written<=0 || (size_t)written>=sizeof clock) { close(fd); return false; }
-    char line[640];
-    int n=snprintf(line,sizeof line,"{\"time\":\"%s\",\"action\":\"%s\",\"target\":\"%s\",\"result\":%u}\n",
-                   clock,q->op,q->target,status);
-    bool ok=n>0 && (size_t)n<sizeof line && send_bytes(fd,line,(size_t)n);
+    JBuf line={0};
+    jb_add(&line,"{\"time\":\"%s\",\"action\":",clock);
+    jb_str(&line,memchr(q->op,0,sizeof q->op) ? q->op : "invalid");
+    jb_add(&line,",\"target\":");
+    jb_str(&line,memchr(q->target,0,sizeof q->target) ? q->target : "invalid");
+    jb_add(&line,",\"result\":%u}\n",status);
+    bool ok=send_bytes(fd,line.buf,line.len);
+    free(line.buf);
     if (ok && fsync(fd)!=0) { perror("hemlin: audit fsync"); ok=false; }
     if (close(fd)!=0) ok=false;
     return ok;
@@ -2703,9 +2849,11 @@ static void broker_loop(int fd) {
                 !strcmp(JOBS[(before-1)%MAX_JOBS].state,"done");
             status=done ? 0 : 2;
             reply.status=status;
-            reply.length=(uint32_t)response.body.len;
+            const char *output=response.status==200 && JOB_NEXT==before+1 ?
+                JOBS[(before-1)%MAX_JOBS].output : response.body.buf;
+            reply.length=output ? (uint32_t)strlen(output) : 0;
             if (!broker_audit(&q,status) || !send_bytes(fd,(char *)&reply,sizeof reply) ||
-                (reply.length && !send_bytes(fd,response.body.buf,reply.length))) break;
+                (reply.length && !send_bytes(fd,output,reply.length))) break;
             resp_free(&response);
             fprintf(stderr,"hemlin management action %.23s result %u\n",q.op,status);
         } else if (!broker_audit(&q,status)) {
@@ -2755,6 +2903,48 @@ uint8_t hemlin_srv_manage(void) {
 #endif
 }
 
+static void state_free(State *s) {
+    for (int i=0;i<s->n_users;i++) free(s->user[i]);
+    *s=(State){0};
+}
+
+/* Online restore only rebinds existing directories to the same host
+ * identities. Never adopt a different account, image or loop from a backup. */
+static bool restore_matches(const State *old) {
+    if (old->n_users!=STATE.n_users || old->n_disks!=STATE.n_disks) return false;
+    for (int i=0;i<old->n_users;i++)
+        if (strcmp(old->user[i],STATE.user[i])) return false;
+    for (int i=0;i<old->n_disks;i++) {
+        const Disk *d=&STATE.disk[i], *prev=&old->disk[i];
+        if (strcmp(d->file,prev->file) || strcmp(d->loop,prev->loop) ||
+            d->size!=prev->size || !disk_ready(d)) return false;
+    }
+    for (int i=0;i<STATE.n_shares;i++) if (!share_ready(&STATE.share[i])) return false;
+    return true;
+}
+
+static void config_job(Resp *r,const char *op) {
+    Job *job=begin_job(r,op,"portal");
+    if (!job) return;
+    char *error=NULL;
+    if (!strcmp(op,"config-backup")) {
+        if (!state_write("backup.json")) error=strdup("Backup failed");
+    } else {
+        State old=STATE;
+        STATE=(State){0};
+        if (!state_load("backup.json") || !restore_matches(&old) || !state_save()) {
+            state_free(&STATE);
+            STATE=old;
+            error=strdup("Backup missing, invalid, changed identities, offline share or commit failed");
+        } else {
+            state_free(&old);
+            error=exports_apply(true);
+        }
+    }
+    job_finish(job,error,!error);
+    job_reply(r,job);
+}
+
 static void nas_action(Resp *r, const char *req, const char *body) {
     if (!admin_token(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
     JV *j=jv_parse(body);
@@ -2764,6 +2954,9 @@ static void nas_action(Resp *r, const char *req, const char *body) {
     if (!op || !target || !value || !*target || strlen(op)>=sizeof q.op ||
         strlen(target)>=sizeof q.target || strlen(value)>=sizeof q.value) {
         nas_error(r,400,"Invalid management request");
+    } else if ((!strcmp(op,"config-backup") || !strcmp(op,"config-restore")) &&
+               !strcmp(target,"portal") && !*value) {
+        config_job(r,op);
     } else if (broker_fd==-1 || !strcmp(op,"permission")) {
         nas_execute(r,op,target,value);
     } else if (broker_fd<0) {
@@ -2772,22 +2965,26 @@ static void nas_action(Resp *r, const char *req, const char *body) {
         strcpy(q.op,op);
         strcpy(q.target,target);
         strcpy(q.value,value);
+        Job *job=begin_job(r,op,target);
+        if (!job) { jv_free(j); return; }
         NasReply reply;
         memset(&reply,0,sizeof reply);
+        char *output=NULL;
         if (!send_bytes(broker_fd,(char *)&q,sizeof q) || !read_exact(broker_fd,&reply,sizeof reply) ||
-            reply.length>OUT_BUF) {
+            reply.length>OUT_BUF || reply.status>2 ||
+            (reply.length && (!(output=malloc(reply.length+1)) || !read_exact(broker_fd,output,reply.length)))) {
+            free(output);
             close(broker_fd);
             broker_fd=-2;
+            job_finish(job,strdup("Worker disconnected; outcome unknown"),false);
             nas_error(r,503,"Worker disconnected. Inspect host state before retrying.");
         } else if (reply.status==1) {
+            free(output);
+            job_finish(job,strdup("Operation outside host policy"),false);
             nas_error(r,403,"Operation outside host policy");
         } else {
-            char *output=reply.length ? malloc(reply.length+1) : NULL;
-            bool complete=reply.length==0 || read_exact(broker_fd,output,reply.length);
-
-            if (complete && output) output[reply.length]=0;
-            Job *job=job_start(op);
-            job_finish(job,complete ? output : NULL,reply.status==0);
+            if (output) output[reply.length]=0;
+            job_finish(job,output,reply.status==0);
             job_reply(r,job);
         }
     }
@@ -2811,6 +3008,13 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         jb_add(&r.body, "{\"error\":\"Read-only portal on this image\"}");
     } else if (strcmp(method,"GET") && *hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") && !admin_token(req)) {
         nas_error(&r,403,"NAS administrator authorization required");
+    } else if (!strcmp(method,"GET") && !strncmp(path,"/api/jobs/",10)) {
+        char *end;
+        long id=strtol(path+10,&end,10);
+        if (!admin_token(req)) nas_error(&r,403,"NAS administrator authorization required");
+        else if (*end || id<=0 || id>=JOB_NEXT || JOB_NEXT-id>MAX_JOBS)
+            nas_error(&r,404,"Unknown job");
+        else job_reply(&r,&JOBS[(id-1)%MAX_JOBS]);
     } else if (!strcmp(method,"GET") && !strncmp(path,"/api/nas/",9)) {
         nas_report(&r,path+9);
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/nas/action")) {
@@ -2977,12 +3181,19 @@ static void state_reconcile(void) {
     }
 }
 
+static int state_lock=-1;
+
 uint64_t hemlin_srv_start(int port) {
     signal(SIGPIPE, SIG_IGN);
     if (!portal_readonly() && !mkdir_p(state_dir())) { perror("hemlin: state directory"); return 0; }
-    if (!portal_readonly() && !state_load()) {
-        fprintf(stderr, "hemlin: unreadable or malformed state file\n");
-        return 0;
+    if (!portal_readonly()) {
+        state_lock=open(state_dir(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        durable=true;
+        if (state_lock<0 || flock(state_lock,LOCK_EX|LOCK_NB) ||
+            !state_load("state.json") || !jobs_load()) {
+            fprintf(stderr,"hemlin: locked state or unreadable configuration/job history\n");
+            return 0;
+        }
     }
     /* Listen before reconcile: the mount pass retries for its whole
      * budget — the cold-boot loop-node race, and on this profile a mount
@@ -3051,5 +3262,6 @@ void hemlin_srv_stop(uint64_t handle) {
     if (broker_fd>=0) { close(broker_fd); broker_fd=-2; }
     STOPPED = true;
     if (LISTEN_FD >= 0) close(LISTEN_FD);
+    if (state_lock>=0) close(state_lock);
     free(WEB_HTML);
 }

@@ -14,8 +14,8 @@ workflow is verified. Record partial support and deployment gaps separately.
   state or arbitrary paths, and a disconnected worker does not fall back
   to local writes. Replies and optional append-only audit records now
   reach the HTTP process. Share-state mutations remain local to the HTTP
-  process; full boot integration, durable job history and recovery still
-  need qualification. See [the operator contract](nas.md#privileged-worker).
+  process. Systemd unit and durable job recovery landed; a real guest
+  reboot remains to qualify. See [the operator contract](nas.md#privileged-worker).
 
 ## Critical
 
@@ -27,7 +27,8 @@ workflow is verified. Record partial support and deployment gaps separately.
 6. [ ] Shared folders — existing directories, ownership, recursion and POSIX ACL editing.
 7. [ ] Accounts — edit, disable, reset passwords, manage SSH keys and quotas.
 8. [ ] Portal authentication — sign-in, sessions, multiple administrators, roles and MFA.
-9. [ ] Configuration — backup, restore and boot reconciliation.
+9. [~] Configuration — local checkpoint, validated restore and startup
+   reconciliation covered by fixtures. Guest recovery drill pending.
 
 ## High priority
 

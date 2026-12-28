@@ -124,7 +124,7 @@ fails { std.sys.IoError } {
         "Compare managed accounts with users on this host.",
         "users", "users", portal_live.draw_users))
     site.add_page("/jobs", page_doc(css_url, nas_url, live_url, "/jobs", "Jobs",
-        "Run a diagnostic or review changes made during this session.",
+        "Run a diagnostic or review recent jobs across restarts.",
         "jobs", "jobs", portal_live.draw_jobs))
     let rep = site.build()?
     std.sys.Stdio.write_out(rep.format_table())?

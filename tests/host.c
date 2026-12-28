@@ -382,6 +382,7 @@ int main(int argc, char **argv) {
     fputs("root:x:0:0:root:/root:/bin/sh\n", pf);
     fclose(pf);
     setenv("HEMLIN_STATE", dir, 1);
+    durable=true;
     setenv("HEMLIN_PASSWD", path, 1);
     snprintf(path, sizeof(path), "%s/log", dir);
     setenv("HEMLIN_FIXTURE_LOG", path, 1);
@@ -546,7 +547,8 @@ int main(int argc, char **argv) {
     check("DELETE /api/disks/ghost HTTP/1.1\r\n\r\n", "404", "unknown disk");
     check("DELETE /api/disks/Data0 HTTP/1.1\r\n\r\n", "400", "invalid disk name");
     /* removal: unmount, detach, drop from state */
-    snprintf(path, sizeof(path), "%s/state.json.tmp", dir);
+    snprintf(path, sizeof(path), "%s/state.json", dir);
+    assert(!unlink(path));
     assert(!mkdir(path, 0700));
     check("DELETE /api/disks/data0 HTTP/1.1\r\n\r\n", "200 OK", "failed at state");
     assert(STATE.n_disks == 1 && !access(STATE.disk[0].file, F_OK));
@@ -687,6 +689,7 @@ int main(int argc, char **argv) {
     setenv("HEMLIN_ADMIN_TOKEN_FILE",token_file,1);
     check(ACTION("permission","data","wheel"),"400","Invalid");
     check(ACTION("permission","data","nas_team"),"200 OK","done");
+    check(ACTION("config-backup","portal",""),"200 OK","done");
     check(shares_get,"200 OK","\"smb_group\":\"nas_team\"");
     sf=fopen(path,"r");
     assert(sf);
@@ -694,6 +697,17 @@ int main(int argc, char **argv) {
     state[sn]=0;
     fclose(sf);
     assert(strstr(state,"valid users = +nas_team\n"));
+    check(ACTION("permission","data",""),"200 OK","done");
+    check(ACTION("config-restore","portal",""),"200 OK","done");
+    check(shares_get,"200 OK","\"smb_group\":\"nas_team\"");
+    snprintf(path,sizeof path,"%s/backup.json",dir);
+    sf=fopen(path,"w");
+    assert(sf);
+    fputs("{\"users\":[],\"disks\":[],\"shares\":[{\"name\":\"../bad\",\"disk\":\"data0\"}]}",sf);
+    fclose(sf);
+    check(ACTION("config-restore","portal",""),"200 OK","\"state\":\"error\"");
+    check(shares_get,"200 OK","\"smb_group\":\"nas_team\"");
+    assert(!unlink(path));
     check(ACTION("permission","data",""),"200 OK","done");
     unsetenv("HEMLIN_ROLE");
     assert(!unlink(getenv("HEMLIN_ADMIN_TOKEN_FILE")));
@@ -867,6 +881,23 @@ int main(int argc, char **argv) {
     check(onb, "200 OK", "\"complete\":true");
     check(onb, "200 OK", "\"next\":null");
     check(onb, "200 OK", "\"publication\":\"disabled\"");
+    /* Simulate cold start with an unacknowledged worker request. */
+    int next=JOB_NEXT;
+    assert(job_start("scrub","tank"));
+    for (int i=0;i<MAX_JOBS;i++) free(JOBS[i].output);
+    memset(JOBS,0,sizeof JOBS);
+    JOB_NEXT=1;
+    state_free(&STATE);
+    assert(state_load("state.json") && jobs_load() && JOB_NEXT==next+1);
+    assert(!strcmp(JOBS[(next-1)%MAX_JOBS].state,"interrupted"));
+    assert(!strcmp(JOBS[(next-2)%MAX_JOBS].state,"done"));
+    check(onb, "200 OK", "\"complete\":true");
+    check("GET /api/jobs HTTP/1.1\r\n\r\n","200 OK","\"target\":\"tank\",\"state\":\"interrupted\"");
+    snprintf(path,sizeof path,"%s/jobs.json",dir);
+    assert(!unlink(path) && !mkdir(path,0700));
+    reset_log();
+    check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"blocked\"}","503","journal");
+    assert(!strstr(read_log(),"useradd") && !rmdir(path));
     setenv("HEMLIN_LOSETUP_BACKING", ghostimg, 1);
     check(onb, "200 OK", "\"next\":\"disk\"");
     unlink(data0img);

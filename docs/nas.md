@@ -106,11 +106,36 @@ arbitrary paths. Share permission changes remain an explicit local-mode
 operation. A disconnected worker returns an error instead of escalating
 or silently repeating a possibly completed command.
 
-The worker returns its result to the HTTP job ring. An audit write failure
-is reported as an operation failure; inspect the host before retrying.
-The audit records outcomes, not a complete command transcript. The job
-ring remains in memory, and the worker's boot integration is not yet
-qualified in the image.
+### Managed startup and recovery
+
+For systemd hosts, install `nasd/hemlin-managed.service` in
+`/etc/systemd/system/`, the daemon at `/usr/bin/hemlin-nasd`, and the
+portal under `/usr/share/hemlin/web/portal`. Provision a dedicated
+`hemlin` account, a private writable `/var/lib/hemlin` on persistent
+storage and a root-controlled `/etc/hemlin/managed.env` with the settings
+above. Put the token outside state, readable after the UID drop. Use a
+separate root-only directory for the audit. Enable `hemlin-managed.service`
+instead of the ordinary service. The unit waits for state mounts and
+restarts the pair on daemon failure. The Buildroot init path remains a
+separate deployment gate.
+
+The HTTP process locks its state directory. Before dispatch it atomically
+records intent in `jobs.json`; it keeps 16 jobs and up to 4096 bytes of
+each result across restarts. `GET /api/jobs/<id>` requires administrator
+access. The Jobs page lists most recent first. A running job becomes
+`interrupted` at startup. Check host state and worker audit before retrying;
+operations are never replayed. Audit or transport failures can occur after
+the host changed. Invalid state/history blocks startup. Preserve the files
+for inspection; recover from a known good copy with the service stopped.
+
+**Host controls → Configuration** replaces `backup.json` with the current
+managed account, disk and share configuration. Online restore requires
+matching account and volume records and verified live share directories;
+it commits state before republishing. Boot rechecks mounts, ACL defaults
+and exports, and shows missing users as drift. For offline recovery copy
+the trusted backup to `state.json` with original ownership and mode 0600.
+Keep an off-host copy separately, including the operator policy and
+credentials. These checkpoints contain neither file data nor credentials.
 
 The UI hides actions missing from the worker allowlist. Tool visibility
 still comes from the HTTP process's environment, so a split deployment
@@ -123,7 +148,7 @@ remain outstanding; these controls do not complete the ZFS or disk MVP.
 
 ## First vertical slice
 
-Run `bash scripts/test-host.sh` on the development host. The test builds a
+Run `blood run -- test host` from `tools/`. The test builds a
 stand-in for `lsblk` and replaces PATH for the test process. It exercises the
 real C request handler and subprocess runner with synthetic output. No block
 device access, VM or root privileges are needed. The same stand-in binary
@@ -204,8 +229,8 @@ returns an empty report. This is advisory and never authorises a write.
 Add schema versioning, topology and persistent identity before planning.
 Keep root privileges out of the HTTP process.
 Protect the portal with authenticated transport and scoped authorisation
-before exposing it beyond loopback. The current in-memory job ring cannot
-serve as a durable audit trail.
+before exposing it beyond loopback. Bounded job history cannot replace
+the independent worker audit.
 
 ## Release gates in order
 
