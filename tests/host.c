@@ -122,12 +122,93 @@ static void check_asset(const char *prefix, const char *mime) {
 }
 
 #define JOB(v) "POST /api/jobs HTTP/1.1\r\n\r\n{\"verb\":\"" v "\"}"
+#define TEST_TOKEN "fixture0000000000000000000000000000"
+#define ACTION(op,name,arg) "POST /api/nas/action HTTP/1.1\r\nAuthorization: Bearer " TEST_TOKEN \
+    "\r\n\r\n{\"action\":\"" op "\",\"target\":\"" name "\",\"value\":\"" arg "\"}"
+
+static void admin_fixture(const char *dir, const char *self) {
+    const char *tools[]={"smartctl","zfs","zpool","nmcli","systemctl","udisksctl","smbpasswd","groupadd","gpasswd"};
+    char path[1024], token[512];
+    char *old=strdup(getenv("PATH"));
+    for (size_t i=0; i<sizeof tools/sizeof tools[0]; i++) {
+        snprintf(path,sizeof path,"%s/%s",dir,tools[i]);
+        assert(!symlink(self,path));
+    }
+    snprintf(path,sizeof path,"%s:%s",dir,old);
+    setenv("PATH",path,1);
+    snprintf(token,sizeof token,"%s/token",dir);
+    FILE *f=fopen(token,"w");
+    assert(f && !fchmod(fileno(f),0600));
+    fputs(TEST_TOKEN "\n",f);
+    fclose(f);
+    setenv("HEMLIN_ADMIN_TOKEN_FILE",token,1);
+    setenv("HEMLIN_ROLE","nas-full",1);
+    setenv("HEMLIN_ZFS_POOL","tank",1);
+    setenv("HEMLIN_VOLUME_UUID","abcd-1234",1);
+    setenv("HEMLIN_CONNECTION_UUID","profile1",1);
+    setenv("FIXTURE","ok",1);
+    check("GET /api/nas/capabilities HTTP/1.1\r\n\r\n","200 OK","\"admin\":true");
+    check("GET /api/nas/smart/vda HTTP/1.1\r\n\r\n","200 OK","\"health\":\"passed\",\"temperature\":36");
+    check("GET /api/nas/smart/vda1 HTTP/1.1\r\n\r\n","404","Whole disk");
+    check("GET /api/nas/pools HTTP/1.1\r\n\r\n","200 OK","ONLINE");
+    check("POST /api/nas/action HTTP/1.1\r\n\r\n{}","403","authorization");
+    check("POST /api/nas/action HTTP/1.1\r\nAuthorization: Bearer invalid\r\n\r\n{}","403","authorization");
+    check(ACTION("dataset","tank/../root","new"),"400","Invalid");
+    check(ACTION("snapshot","tank","--help"),"400","Invalid");
+    check(ACTION("snapshot","tank","before\\u0000after"),"400","Invalid");
+    check(ACTION("scrub","other",""),"400","Invalid");
+    check(ACTION("mount","os",""),"400","Invalid");
+    check(ACTION("dns","profile1","1.2.3.999"),"400","Invalid");
+    check(ACTION("ipv4","profile1","192.0.2.9/33,192.0.2.1"),"400","Invalid");
+    check(ACTION("ipv4","profile1","192.0.2.9/24,192.0.2.1"),"200 OK","done");
+    check(ACTION("dhcp","profile1",""),"200 OK","done");
+    check(JOB("lsblk"),"403","authorization");
+    check(ACTION("service","ssh.service","stop"),"400","Invalid");
+    check(ACTION("join","alice","wheel"),"400","Invalid");
+    check(ACTION("password","root","fixture-password"),"400","Invalid");
+    check(ACTION("password","alice","fixture-password"),"200 OK","\"state\":\"done\"");
+    check(ACTION("group","nas_team",""),"200 OK","done");
+    check(ACTION("join","alice","nas_team"),"200 OK","done");
+    check(ACTION("leave","alice","nas_team"),"200 OK","done");
+    check(ACTION("dataset","tank","new"),"200 OK","done");
+    check(ACTION("snapshot","tank/new","before"),"200 OK","done");
+    check(ACTION("scrub","tank",""),"200 OK","done");
+    check(ACTION("mount","abcd-1234",""),"200 OK","done");
+    check(ACTION("unmount","abcd-1234",""),"200 OK","done");
+    check(ACTION("dns","profile1","192.0.2.1"),"200 OK","done");
+    check(ACTION("service","smartd.service","start"),"200 OK","done");
+    assert(strstr(read_log(),"smbpasswd -s -a alice\n") && !strstr(read_log(),"fixture-password"));
+    assert(strstr(read_log(),"zfs create -o mountpoint=none tank/new\n"));
+    assert(strstr(read_log(),"zfs snapshot tank/new@before\n"));
+    assert(strstr(read_log(),"nmcli connection modify uuid profile1 ipv4.dns 192.0.2.1\n"));
+    assert(strstr(read_log(),"ipv4.method manual ipv4.addresses 192.0.2.9/24 ipv4.gateway 192.0.2.1"));
+    assert(strstr(read_log(),"udisksctl mount --no-user-interaction -b /dev/disk/by-uuid/abcd-1234 -o ro,nosuid,nodev,noexec"));
+    setenv("HEMLIN_ROLE","sbc-minimal",1);
+    check(ACTION("scrub","tank",""),"403","Read-only");
+    unsetenv("HEMLIN_ROLE");
+    unsetenv("HEMLIN_ZFS_POOL");
+    unsetenv("HEMLIN_ADMIN_TOKEN_FILE");
+    unsetenv("HEMLIN_VOLUME_UUID");
+    unsetenv("HEMLIN_CONNECTION_UUID");
+    setenv("PATH",old,1);
+    free(old);
+    for (size_t i=0; i<sizeof tools/sizeof tools[0]; i++) {
+        snprintf(path,sizeof path,"%s/%s",dir,tools[i]);
+        assert(!unlink(path));
+    }
+}
 #define USERS_GET "GET /api/users HTTP/1.1\r\n\r\n"
 int main(int argc, char **argv) {
     const char *tool = tool_name(argv[0]);
     if (argc > 1) {
         if (!strcmp(tool, "lsblk")) return fixture(argc, argv);
         record(tool, argc, argv);
+        if (!strcmp(tool,"smartctl")) puts("{\"smart_status\":{\"passed\":true},\"temperature\":{\"current\":36}}");
+        if (!strcmp(tool,"zpool") && !strcmp(argv[1],"list")) puts("tank\t100\t30\t70\tONLINE");
+        if (!strcmp(tool,"smbpasswd")) {
+            char input[100];
+            for (int i=0;i<2;i++) assert(fgets(input,sizeof input,stdin) && !strcmp(input,"fixture-password\n"));
+        }
         if (getenv("FAIL_TOOL") && !strcmp(tool, getenv("FAIL_TOOL"))) return 1;
         if (!strcmp(tool, "userdel") && getenv("TEST_USERDEL_EXIT"))
             return atoi(getenv("TEST_USERDEL_EXIT"));
@@ -209,6 +290,7 @@ int main(int argc, char **argv) {
     fputs("alice:x:1001:1001:Alice:/home/alice:/bin/bash\n", pf);
     fclose(pf);
     check(USERS_GET, "200 OK", "\"name\":\"alice\",\"uid\":1001");
+    admin_fixture(dir,argv[0]);
     check(USERS_GET, "200 OK", "\"home\":\"/home/alice\",\"shell\":\"/bin/bash\",\"exists\":true}");
     /* bob: managed but never created — drift shows as exists:false */
     check("POST /api/users HTTP/1.1\r\n\r\n{\"name\":\"bob\"}", "200 OK", "\"state\":\"done\"");
@@ -494,6 +576,23 @@ int main(int argc, char **argv) {
     state[sn] = 0;
     fclose(sf);
     assert(strstr(state, "read only = yes\n    guest ok = no"));
+    setenv("HEMLIN_ROLE","nas-full",1);
+    char token_file[512];
+    snprintf(token_file,sizeof token_file,"%s/token",dir);
+    setenv("HEMLIN_ADMIN_TOKEN_FILE",token_file,1);
+    check(ACTION("permission","data","wheel"),"400","Invalid");
+    check(ACTION("permission","data","nas_team"),"200 OK","done");
+    check(shares_get,"200 OK","\"smb_group\":\"nas_team\"");
+    sf=fopen(path,"r");
+    assert(sf);
+    sn=fread(state,1,sizeof(state)-1,sf);
+    state[sn]=0;
+    fclose(sf);
+    assert(strstr(state,"valid users = +nas_team\n"));
+    check(ACTION("permission","data",""),"200 OK","done");
+    unsetenv("HEMLIN_ROLE");
+    assert(!unlink(getenv("HEMLIN_ADMIN_TOKEN_FILE")));
+    unsetenv("HEMLIN_ADMIN_TOKEN_FILE");
     snprintf(path, sizeof(path), "%s/state.json", dir);
     sf = fopen(path, "r");
     assert(sf);
@@ -675,6 +774,8 @@ int main(int argc, char **argv) {
     assert(WEB_HTML);
     check_asset("/portal/assets/live.", "application/wasm");
     check_asset("/portal/assets/blood-dom.", "text/javascript");
+    check_asset("/portal/assets/nas.", "text/javascript");
+    check("GET /portal/manage/ HTTP/1.1\r\n\r\n","200 OK","data-nas=\"manage\"");
     check_asset("/portal/assets/portal.", "text/css");
     check("GET /portal/inventory/ HTTP/1.1\r\n\r\n", "200 OK", "Devices reported");
     check("GET /portal/disks/ HTTP/1.1\r\n\r\n", "200 OK", "Manage data volumes");

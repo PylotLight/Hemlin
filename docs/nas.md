@@ -17,6 +17,67 @@ users, loop-file data disks and shares, all driven as jobs against one
 atomic state file. The five release gates below still govern real
 hardware; nothing in the Phase-2 slice touches a production disk.
 
+## Portal host controls
+
+Open **Host controls** at `/portal/manage/`. Blood Web builds the page and
+loads the NAS browser module. The module calls the same nasd process as
+the overview and existing WASM screens. No service or storage operations
+run during the build.
+
+| Panel | Host tools | Supported changes |
+| --- | --- | --- |
+| Storage | lsblk, findmnt, smartctl, udisksctl | Read-only mount and normal unmount of one approved filesystem UUID |
+| ZFS | zpool, zfs | Scrub one approved pool, create an unmounted child dataset, take a snapshot |
+| Network | iproute2, NetworkManager, systemd | Save DNS, DHCP or static IPv4 on one connection profile. Start, stop or restart smbd, nfs-server or smartd |
+| Access | groupadd, gpasswd, smbpasswd, Samba | Create nas_ groups, change membership, set Samba credentials and restrict a share to one local group |
+
+The dashboard samples CPU and memory every ten seconds while open. It
+keeps up to an hour in the current tab's session storage. Disk alerts
+start at 90% usage or 55 °C. SMART and ZFS checks run once a minute
+when installed. Desktop notifications require browser permission and
+an open dashboard. Missing or sleeping devices can return unavailable.
+
+### Operator configuration
+
+Keep nasd unprivileged and behind a trusted loopback tunnel or an
+authenticated TLS proxy. The daemon uses plain HTTP. Do not expose it
+directly to a LAN. The portal requires a secure browser context for
+administrative credentials. Keep the token file outside all served
+directories. Set these variables in the daemon's launch environment.
+
+| Variable | Meaning |
+| --- | --- |
+| `HEMLIN_ROLE=nas-full` | Required for advanced actions |
+| `HEMLIN_ADMIN_TOKEN_FILE` | Absolute path to a private regular file owned by the daemon or root, readable by the daemon, with no group or other permissions. Use a random 32–128 character printable ASCII token without spaces and an optional final newline |
+| `HEMLIN_VOLUME_UUID` | Filesystem UUID of a verified spare data volume. Never select a boot, system, swap or state device |
+| `HEMLIN_ZFS_POOL` | Name of an already imported pool |
+| `HEMLIN_CONNECTION_UUID` | NetworkManager profile UUID. Changes apply on next activation. Keep console access available |
+
+With a token file configured, all writes require a bearer token. An
+unreadable or invalid file blocks writes. Without the variable the
+original portal routes retain their image policy and advanced actions
+are disabled. GET reports remain visible to clients with portal access.
+The dashboard and reports perform no credential enrollment.
+
+Commands run as the daemon user with its existing host permissions.
+An installed executable does not guarantee that the service, device,
+policy grant or kernel module is available. Review Jobs after a failed
+request. A timeout can leave a command's result uncertain. Inspect the
+host before retrying. Avoid granting blanket root access.
+
+Reserve the `nas_` group namespace for nonprivileged NAS users.
+Password and membership changes require managed non-system users and
+are disabled on boot-managed images. SMB group restrictions use
+Samba's Unix group lookup. They do not grant filesystem rights or
+restrict NFS. Check publication status and reconnect clients after
+changes. A failed reload can leave saved settings unapplied.
+
+The standard NAS image requests iproute2 and smartmontools. Device
+access, Samba, UDisks, NetworkManager, systemd and compatible OpenZFS
+support depend on the deployment. The pinned Buildroot OpenZFS package
+does not support the current 7.3.11 kernel and requires udev. No raw
+format, pool creation, destroy, rollback or forced unmount is exposed.
+
 ## First vertical slice
 
 Run `bash scripts/test-host.sh` on the development host. The test builds a

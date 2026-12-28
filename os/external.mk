@@ -43,7 +43,7 @@ define HEMLIN_INSTALL_PORTAL
 	$(INSTALL) -D -m 0755 "$(HEMLIN_NASD)" $(TARGET_DIR)/usr/bin/hemlin-nasd
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_HEMLIN_PATH)/../web/index.html $(TARGET_DIR)/usr/share/hemlin/web/index.html
 	$(RM) -r $(TARGET_DIR)/usr/share/hemlin/web/portal
-	cd $(BR2_EXTERNAL_HEMLIN_PATH)/../web/portal && for file in index.html inventory/index.html disks/index.html users/index.html shares/index.html jobs/index.html assets/*.js assets/*.wasm assets/*.css; do \
+	cd $(BR2_EXTERNAL_HEMLIN_PATH)/../web/portal && for file in index.html inventory/index.html disks/index.html users/index.html shares/index.html jobs/index.html manage/index.html assets/*.js assets/*.wasm assets/*.css; do \
 		$(INSTALL) -D -m 0644 "$$file" "$(TARGET_DIR)/usr/share/hemlin/web/portal/$$file" || exit 1; \
 	done
 endef

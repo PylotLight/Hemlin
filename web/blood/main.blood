@@ -1,9 +1,5 @@
 /// Builds the blood-web portal into `web/portal/` (or the first CLI
-/// argument): six static pages whose chrome renders at build time and
-/// whose live surface is one zero-import WASM island per page, polling
-/// the nasd API and hydrating in place over the SSR skeleton. The static
-/// single-file portal (web/index.html) remains the default UI until the
-/// built site reaches parity (queue item 35).
+/// argument). Blood renders navigation, islands and NAS module mount points.
 namespace portal
 
 /// One page's document: rail + topbar chrome at build time, one island
@@ -11,6 +7,7 @@ namespace portal
 /// single `Site` binding accumulates every route.
 priv fn page_doc(
     css_url: str,
+    nas_url: str,
     live_url: str,
     route: str,
     heading: str,
@@ -23,6 +20,7 @@ priv fn page_doc(
     let h = web.Head.new("Hemlin — Blood NAS")
     h.description = "The Hemlin portal on blood-web: build-time SSR chrome plus one zero-import WASM island polling nasd."
     h.stylesheet(css_url)
+    h.module_script(nas_url)
     let v = web.View.new<web.NoMsg>()
     draw_rail(mut v, active)
     v.main_el { v =>
@@ -30,12 +28,12 @@ priv fn page_doc(
         v.header { v =>
             v.class("topbar")
             v.h2 { v => v.text(heading) }
-            v.span { v => v.class("proof"); v.text("blood-web portal") }
+            v.span { v => v.class("proof"); v.text("Hemlin OS") }
         }
         if subtitle != "" {
             v.p { v => v.class("subtitle"); v.text(subtitle) }
         }
-        v.div { v =>
+        if screen != "manage" { v.div { v =>
             v.island_of<web.NoMsg, portal_live.State, portal_live.Msg>(
                 web.IslandSpec {
                     name: "live",
@@ -46,8 +44,9 @@ priv fn page_doc(
                 portal_live.from_state_json,
                 draw,
             )
-        }
-        v.footer { v => v.text("The island polls the nasd API every 3 seconds once it loads.") }
+        } }
+        v.div { v => v.attr("data-nas", screen) }
+        v.footer { v => v.text("Hemlin · Blood Web") }
     }
     web.Document.from_view(move h, v)
 }
@@ -73,12 +72,13 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
         rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
         rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
         v.span { v => v.class("group"); v.text("Management") }
+        rail_link(mut v, "/portal/manage/", "manage", "Host controls", active)
         rail_link(mut v, "/portal/users/", "users", "Users", active)
         rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
         v.div { v =>
             v.class("foot")
             v.strong { v => v.text("Hemlin OS") }
-            v.span { v => v.text("blood-web portal — the static portal is the default UI") }
+            v.span { v => v.text("Storage and services") }
         }
     }
 }
@@ -104,22 +104,26 @@ fails { std.sys.IoError } {
     let site = web_build.Site.for_subpath(out, "/portal")
     site.runtime_file = "vendor/blood-web/blood-dom.min.js"
     let css_url = site.add_asset("portal.css", "web/blood/portal.css")?
+    let nas_url = site.add_asset("nas.js", "web/blood/nas.js")?
     let live_url = site.add_asset("live.wasm", "target/live.wasm")?
-    site.add_page("/", page_doc(css_url, live_url, "/", "Overview", "",
+    site.add_page("/manage", page_doc(css_url, nas_url, live_url, "/manage", "Host controls",
+        "Inspect storage, network and services. Changes require administrator access.",
+        "manage", "manage", portal_live.draw))
+    site.add_page("/", page_doc(css_url, nas_url, live_url, "/", "Overview", "",
         "overview", "overview", portal_live.draw))
-    site.add_page("/inventory", page_doc(css_url, live_url, "/inventory", "Inventory",
+    site.add_page("/inventory", page_doc(css_url, nas_url, live_url, "/inventory", "Inventory",
         "Devices reported by the host. Check disk restrictions before making changes.",
         "inventory", "inventory", portal_live.draw_inventory))
-    site.add_page("/disks", page_doc(css_url, live_url, "/disks", "Disks",
+    site.add_page("/disks", page_doc(css_url, nas_url, live_url, "/disks", "Disks",
         "Manage data volumes and review devices reserved by the system.",
         "disks", "disks", portal_live.draw_disks))
-    site.add_page("/shares", page_doc(css_url, live_url, "/shares", "Shares",
+    site.add_page("/shares", page_doc(css_url, nas_url, live_url, "/shares", "Shares",
         "Create a directory on a mounted volume.",
         "shares", "shares", portal_live.draw_shares))
-    site.add_page("/users", page_doc(css_url, live_url, "/users", "Users",
+    site.add_page("/users", page_doc(css_url, nas_url, live_url, "/users", "Users",
         "Compare managed accounts with users on this host.",
         "users", "users", portal_live.draw_users))
-    site.add_page("/jobs", page_doc(css_url, live_url, "/jobs", "Jobs",
+    site.add_page("/jobs", page_doc(css_url, nas_url, live_url, "/jobs", "Jobs",
         "Run a diagnostic or review changes made during this session.",
         "jobs", "jobs", portal_live.draw_jobs))
     let rep = site.build()?

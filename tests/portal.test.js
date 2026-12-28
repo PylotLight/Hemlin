@@ -68,6 +68,95 @@ test("Blood NAS enrollment and share controls follow host policy", async () => {
   expect(failed).toContain("Change could not be confirmed");
 });
 
+// Exercise the shipped module with a small DOM and fixture host. No browser
+// permissions, desktop notifications or system commands are needed.
+async function nasPanel(screen, hash, admin = true) {
+  const page = readFileSync(new URL("../web/portal/manage/index.html", import.meta.url), "utf8");
+  const path = page.match(/src="(\/portal\/assets\/nas\.[a-f0-9]+\.js)"/)[1];
+  const script = readFileSync(new URL("../web" + path, import.meta.url), "utf8");
+  expect(script).toBe(readFileSync(new URL("../web/blood/nas.js", import.meta.url), "utf8"));
+  class Element {
+    children = [];
+    style = {};
+    dataset = {nas:screen};
+    textContent = "";
+    constructor(tag) {this.tag=tag;}
+    append(...items) {this.children.push(...items);}
+    replaceChildren(...items) {this.children=items;}
+    add(item) {if (!this.children.length) this.value=item.value; this.append(item);}
+    setAttribute(name,v) {this[name]=v;}
+    showModal() {}
+    close() {this.onclose?.();}
+    remove() {}
+    all() {return [this,...this.children.flatMap(c=>c instanceof Element?c.all():[])];}
+    text() {return this.all().map(c=>c.textContent).join(" ");}
+  }
+  const root=new Element("main"), body=new Element("body"), actions=[];
+  const reports={
+    "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
+      ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true},pool:"tank",connection:"lan"},
+    "nas/pools":{output:"tank\t100\t20\t80\tONLINE\n"},
+    "nas/datasets":{output:"tank/photos\t42\t58\t/photos\n"},
+    "nas/snapshots":{output:"tank/photos@before\t10\t1\n"},
+    "nas/scrubs":{output:"scrub in progress"},
+    "nas/storage":{output:JSON.stringify({blockdevices:[{name:"sda",size:1024,fstype:"ext4"}]})},
+    "nas/network":{output:'[{"ifname":"eth0","addr_info":[]}]'},
+    "nas/routes":{output:"[]"}, "nas/connections":{output:"lan:ethernet:eth0"},
+    "nas/services":{output:"Id=smbd.service\nLoadState=loaded\nActiveState=active"},
+    "nas/groups":{groups:[{name:"nas_team",members:"alice"}]},
+    users:{users:[{name:"alice",exists:true,uid:1001}]},
+    shares:{shares:[{name:"photos",ready:true,smb_group:"nas_team"}]},
+    inventory:{devices:[{name:"sda",type:"disk"}]},
+    "nas/smart/sda":{health:"passed",temperature:57},
+    system:{host:"nas",mem_total:100,mem_avail:24,cpu_percent:37},
+    disks:{disks:[{name:"data",mounted:true,used_percent:93}]},
+  };
+  async function fetch(url,opts) {
+    if (opts?.method==="POST") {
+      actions.push(opts);
+      return {ok:true,json:async()=>({state:"done"})};
+    }
+    const data=reports[url.slice(5)];
+    if (!data) throw Error(url);
+    return {ok:true,json:async()=>data};
+  }
+  const window={isSecureContext:true,addEventListener(){},fetch};
+  const document={body,querySelector:()=>root,createElement:tag=>new Element(tag)};
+  function Option(label,value) {this.label=label;this.value=value;}
+  runInNewContext(script,{document,window,location:{hash},Option,fetch,setTimeout(){}});
+  await Bun.sleep(0);
+  return {root,body,actions};
+}
+
+test("NAS panels render host data and suppress privileged controls without a token file",async()=>{
+  const health=await nasPanel("manage","#Storage");
+  expect(health.root.text()).toContain("57 °C");
+  const network=await nasPanel("manage","#Network");
+  expect(network.root.text()).toContain("Save static IPv4");
+  expect(network.root.text()).toContain("Apply service action");
+  const limited=await nasPanel("manage","#ZFS",false);
+  expect(limited.root.text()).toContain("tank/photos@before");
+  expect(limited.root.text()).not.toContain("Take snapshot");
+  const overview=await nasPanel("overview","");
+  expect(overview.root.text()).toContain("37%");
+  expect(overview.root.text()).toContain("93% full");
+  expect(overview.root.text()).toContain("57 °C");
+});
+
+test("SMB credentials require confirmation and stay out of labels and URLs",async()=>{
+  const {root,body,actions}=await nasPanel("manage","#Access");
+  const form=root.all().find(x=>x.tag==="form" && x.text().includes("Set SMB password"));
+  form.all().find(x=>x.type==="password").value="private-fixture";
+  form.onsubmit({preventDefault(){}});
+  expect(actions).toHaveLength(0);
+  expect(body.text()).not.toContain("private-fixture");
+  body.all().find(x=>x.type==="password").value="test-token";
+  await body.all().find(x=>x.tag==="form").onsubmit({preventDefault(){}});
+  expect(actions[0].headers.Authorization).toBe("Bearer test-token");
+  expect(JSON.parse(actions[0].body)).toEqual({action:"password",target:"alice",value:"private-fixture"});
+  expect(form.all().find(x=>x.type==="password").value).toBe("");
+});
+
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 

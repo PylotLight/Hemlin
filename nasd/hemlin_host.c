@@ -152,6 +152,12 @@ static void jb_add(JBuf *j, const char *fmt, ...) {
     va_start(ap, fmt);
     int n = vsnprintf(j->buf + j->len, j->cap - j->len, fmt, ap);
     va_end(ap);
+    if (n > 0 && (size_t)n >= j->cap - j->len) {
+        jb_ensure(j, (size_t)n);
+        va_start(ap, fmt);
+        n = vsnprintf(j->buf + j->len, j->cap - j->len, fmt, ap);
+        va_end(ap);
+    }
     if (n > 0) j->len += (size_t)n;
 }
 
@@ -266,6 +272,7 @@ static JV *jv_string(const char **sp) {
                     cp = cp * 16 + d;
                 }
                 s += 4;
+                if (!cp) { free(b.buf); return NULL; }
                 if (cp < 0x80) jb_add(&b, "%c", (char)cp);
                 else if (cp < 0x800)
                     jb_add(&b, "%c%c", (char)(0xC0 | cp >> 6), (char)(0x80 | (cp & 0x3F)));
@@ -2220,6 +2227,8 @@ static bool admin_token(const char *req) {
     close(fd);
     if (n > 0 && secret[n-1] == '\n') n--;
     if (n < 32 || n > 128) return false;
+    for (ssize_t i=0; i<n; i++)
+        if ((unsigned char)secret[i] < 33 || (unsigned char)secret[i] > 126) return false;
     if (!req) return true;
     const char *key = "Authorization: Bearer ";
     const char *p = strstr(req, "\r\n");
@@ -2425,6 +2434,26 @@ static void nas_action(Resp *r, const char *req, const char *body) {
         args[0]="udisksctl"; args[1]=!strcmp(op,"mount")?"mount":"unmount";
         args[2]="--no-user-interaction"; args[3]="-b"; args[4]=path;
         if (!strcmp(op,"mount")) { args[5]="-o"; args[6]="ro,nosuid,nodev,noexec"; }
+    } else if ((!strcmp(op,"ipv4") || !strcmp(op,"dhcp")) && safe_id(target) &&
+               !strcmp(target,hemlin_env("HEMLIN_CONNECTION_UUID",""))) {
+        bool manual=!strcmp(op,"ipv4");
+        char *gateway="";
+        if (manual) {
+            gateway=strchr(value,',');
+            if (!gateway) goto invalid;
+            *gateway++=0;
+            char *slash=strchr(value,'/');
+            if (!slash || !slash[1] || strlen(slash+1)>2 ||
+                strspn(slash+1,"0123456789")!=strlen(slash+1) ||
+                atoi(slash+1)<1 || atoi(slash+1)>32) goto invalid;
+            *slash=0;
+            struct in_addr ip;
+            if (inet_pton(AF_INET,value,&ip)!=1 || inet_pton(AF_INET,gateway,&ip)!=1) goto invalid;
+            *slash='/';
+        }
+        args[0]="nmcli"; args[1]="connection"; args[2]="modify"; args[3]="uuid";
+        args[4]=target; args[5]="ipv4.method"; args[6]=manual?"manual":"auto";
+        args[7]="ipv4.addresses"; args[8]=manual?value:""; args[9]="ipv4.gateway"; args[10]=gateway;
     } else if (!strcmp(op,"dns") && safe_id(target) &&
                !strcmp(target,hemlin_env("HEMLIN_CONNECTION_UUID",""))) {
         struct in_addr ip;
@@ -2488,6 +2517,8 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     if (portal_readonly() && strcmp(method, "GET")) {
         r.status = 403;
         jb_add(&r.body, "{\"error\":\"Read-only portal on this image\"}");
+    } else if (strcmp(method,"GET") && *hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") && !admin_token(req)) {
+        nas_error(&r,403,"NAS administrator authorization required");
     } else if (!strcmp(method,"GET") && !strncmp(path,"/api/nas/",9)) {
         nas_report(&r,path+9);
     } else if (!strcmp(method,"POST") && !strcmp(path,"/api/nas/action")) {
@@ -2668,6 +2699,7 @@ uint64_t hemlin_srv_start(int port) {
      * loop down with it. */
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return 0;
+    fcntl(fd,F_SETFD,FD_CLOEXEC);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     struct sockaddr_in sa;

@@ -335,6 +335,28 @@ select.field option { background: #141a21; color: var(--text); }
 }
 .rail a.on { background: linear-gradient(115deg, #28766f99, #27667d55); box-shadow: inset 0 1px #c0fff83d; }
 .service small, .proof { color: #c2d2df; }
+.rail { overflow: auto; }
+[data-nas]:not(:empty) { display: grid; gap: 18px; margin-top: 18px; grid-template-columns: minmax(0,1fr); }
+.nas-panel h3 { margin: 0 0 16px; }
+.nas-panel pre { max-height: 24rem; overflow: auto; background: #06162377; padding: 14px; border-radius: 12px; }
+.nas-nav, .nas-charts { display: flex; gap: 12px; flex-wrap: wrap; }
+.nas-nav a[aria-current] { background: var(--accent); color: var(--accent-ink); }
+.nas-table { overflow: auto; margin-bottom: 18px; }
+.nas-table table { width: 100%; text-align: left; border-collapse: collapse; font-size: 13px; }
+.nas-table :is(th,td) { padding: 11px 12px; white-space: nowrap; border-bottom: 1px solid var(--hairline); }
+.nas-table th { color: var(--accent); font-weight: 550; }
+.nas-table tr:hover { background: var(--hover-bg); }
+.nas-dialog { max-width: min(420px,92vw); border-radius: 20px; color: var(--text); background: #142938; border: 1px solid #83ffdb55; padding: 26px; }
+.nas-dialog::backdrop { background: #030d1bbf; backdrop-filter: blur(7px); }
+.nas-dialog label { width: 100%; }
+.nas-graph { flex: 1 1 240px; min-width: 0; }
+.nas-bars { display: flex; align-items: flex-end; height: 105px; margin: 12px 0; border-bottom: 1px solid #ffffff33;
+ background: repeating-linear-gradient(to top, #ffffff0e 0 1px, transparent 1px 25%); }
+.nas-bars i { flex: 1; max-width: 16px; border-radius: 3px 3px 0 0; background: linear-gradient(#7ee8da,#318ba5); }
+.nas-graph + .nas-graph i { background: linear-gradient(#c6baff,#777fd3); }
+.nas-warn p { color: var(--warn); }
+@media (max-width: 900px) { .rail a { flex-shrink: 0; } }
+@media (max-width: 540px) { .nas-nav { gap: 5px; } .nas-nav a { padding-inline: 10px; } }
 .processor { display: flex; align-items: center; gap: 20px; padding: 12px 0 24px; }
 .processor .hint { margin-top: 5px; white-space: normal; }
 .gauge { display: grid; place-items: center; flex: none; width: 88px; height: 88px;
