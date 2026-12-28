@@ -68,7 +68,53 @@ function field(label, values, type = "text") {
   wrap.append(input);
   return {wrap,input};
 }
-let caps;
+let caps, session;
+const sessionPost = (path,data={}) => api(path,{method:"POST",mode:"same-origin",redirect:"error",
+  headers:{"Content-Type":"application/json","X-Hemlin":"1"},body:JSON.stringify(data)});
+function signIn() {
+  const panel=el("main",null,"card nas-panel nas-login");
+  panel.append(el("h2","Sign in to Hemlin"));
+  document.body.replaceChildren(panel);
+  if (!window.isSecureContext) {panel.append(note("Open through HTTPS or localhost to sign in."));return;}
+  const form=el("form",null,"rowform");
+  const name=field("Account","Operator name"),secret=field("Access key","Private access key","password");
+  const code=field("Authenticator code","Six digits");
+  name.input.autocomplete="username";
+  secret.input.autocomplete="current-password";
+  code.input.autocomplete="one-time-code";
+  code.input.inputMode="numeric";
+  code.input.pattern="[0-9]{6}";
+  const submit=el("button","Sign in","pill primary"),status=note("");
+  status.setAttribute("role","status");
+  form.append(name.wrap,secret.wrap,code.wrap,submit);
+  panel.append(form,status);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    submit.disabled=true;
+    try {
+      await sessionPost("login",{name:name.input.value,secret:secret.input.value,code:code.input.value});
+      if (!(await api("session")).name) throw Error("Session cookie unavailable. Check HTTPS and browser settings.");
+      location.reload();
+    } catch (err) {status.textContent=err.message;}
+    finally {secret.input.value=code.input.value="";submit.disabled=false;}
+  };
+}
+function signedIn() {
+  const send=window.fetch.bind(window);
+  window.fetch=async (url,opts={})=>{
+    if (typeof url!=="string" || !url.startsWith("/api/")) return send(url,opts);
+    const headers=new Headers(opts.headers);
+    if (opts.method && opts.method!=="GET") headers.set("X-Hemlin","1");
+    const response=await send(url,{...opts,headers,mode:"same-origin",redirect:"error"});
+    if (response.status===401) location.reload();
+    return response;
+  };
+  const bar=document.querySelector(".topbar");
+  bar.append(el("span",session.name+" · "+session.role),button("Sign out",async()=>{
+    try {await sessionPost("logout");location.reload();}
+    catch {bar.append(note("Sign-out failed. Retry."));}
+  }));
+}
 // Blood's browser runtime sends relative API requests through window.fetch.
 // Prompt only for a write the host explicitly rejected before dispatch.
 function protectIslandWrites() {
@@ -121,14 +167,16 @@ function action(panel, label, op, target, value, explanation) {
     const details = op === "password" ? "" : read(value) ? " · "+read(value) :
       op === "permission" ? " · Any authenticated user" : "";
     dialog.append(el("h3",label),note(name + details),note(explanation));
-    review.append(token.wrap,button("Cancel",()=>dialog.close()),confirm);
+    if (!session.required) review.append(token.wrap);
+    review.append(button("Cancel",()=>dialog.close()),confirm);
     dialog.append(review);
     document.body.append(dialog);
     dialog.onclose = () => {token.input.value=""; dialog.remove();};
     dialog.showModal();
     review.onsubmit = async e => {
       e.preventDefault();
-      const headers = {"Content-Type":"application/json", Authorization:"Bearer "+token.input.value};
+      const headers = {"Content-Type":"application/json"};
+      if (!session.required) headers.Authorization="Bearer "+token.input.value;
       const body = JSON.stringify({action:op,target:name,value:read(value)});
       if (op === "password") value.input.value = "";
       dialog.close();
@@ -371,7 +419,20 @@ function monitor() {
   poll();
 }
 async function init() {
-  if (["users","shares","disks","jobs"].includes(screen)) protectIslandWrites();
+  session=await api("session");
+  if (session.required) {
+    if (!session.name) {signIn();return;}
+    signedIn();
+  } else if (["users","shares","disks","jobs"].includes(screen)) protectIslandWrites();
+  if (screen==="jobs" && session.role==="admin") {
+    const panel=card("Saved results"), output=el("pre");
+    for (const job of (await api("jobs")).jobs) panel.append(button("#"+job.id+" "+job.verb,async()=>{
+      try {const result=await api("jobs/"+job.id);output.textContent=result.output || result.state;}
+      catch (err) {output.textContent=err.message;}
+    }));
+    panel.append(output);
+    return;
+  }
   if (!["overview","manage","users","shares","disks","inventory"].includes(screen)) return;
   caps=await api("nas/capabilities");
   if (screen==="overview") {monitor();return;}
@@ -394,7 +455,7 @@ async function init() {
       nav.append(link);
     }
     if (!caps.admin || !window.isSecureContext) root.append(note(!caps.admin?
-      "Monitoring only. Host actions require the NAS profile and an administrator token file.":"Open through HTTPS or localhost to manage this host."));
+      "Monitoring only. Host actions require the NAS profile and administrator access.":"Open through HTTPS or localhost to manage this host."));
     Promise.resolve(sections[active]()).catch(e=>root.append(note(e.message)));
   }
   window.addEventListener("hashchange",show);

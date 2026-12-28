@@ -70,7 +70,7 @@ test("Blood NAS enrollment and share controls follow host policy", async () => {
 
 // Exercise the shipped module with a small DOM and fixture host. No browser
 // permissions, desktop notifications or system commands are needed.
-async function nasPanel(screen, hash, admin = true) {
+async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const page = readFileSync(new URL("../web/portal/manage/index.html", import.meta.url), "utf8");
   const path = page.match(/src="(\/portal\/assets\/nas\.[a-f0-9]+\.js)"/)[1];
   const script = readFileSync(new URL("../web" + path, import.meta.url), "utf8");
@@ -93,6 +93,7 @@ async function nasPanel(screen, hash, admin = true) {
   }
   const root=new Element("main"), body=new Element("body"), actions=[];
   const reports={
+    session,
     "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
       ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true},pool:"tank",connection:"lan"},
     "nas/pools":{output:"tank\t100\t20\t80\tONLINE\n"},
@@ -127,6 +128,18 @@ async function nasPanel(screen, hash, admin = true) {
   await Bun.sleep(0);
   return {root,body,actions};
 }
+
+test("signed-out clients get only the login form; keys and codes are cleared",async()=>{
+  const {body,actions,root}=await nasPanel("manage","#Storage",true,{required:true});
+  expect(body.text()).toContain("Sign in to Hemlin");
+  expect(root.text()).not.toContain("Physical disks");
+  const [name,key,code]=body.all().filter(x=>x.tag==="input");
+  name.value="alex"; key.value="private"; code.value="123456";
+  await body.all().find(x=>x.tag==="form").onsubmit({preventDefault(){}});
+  expect(actions[0].headers["X-Hemlin"]).toBe("1");
+  expect(key.value+code.value).toBe("");
+  expect(body.text()).not.toContain("private");
+});
 
 test("NAS panels render host data and suppress privileged controls without a token file",async()=>{
   const health=await nasPanel("manage","#Storage");

@@ -55,11 +55,43 @@ directories. Set these variables in the daemon's launch environment.
 | `HEMLIN_ZFS_POOL` | Name of an already imported pool |
 | `HEMLIN_CONNECTION_UUID` | NetworkManager profile UUID. Changes apply on next activation. Keep console access available |
 
-With a token file configured, all writes require a bearer token. An
+With only a token file configured, all writes require a bearer token. An
 unreadable or invalid file blocks writes. Without the variable the
 original portal routes retain their image policy and advanced actions
 are disabled. GET reports remain visible to clients with portal access.
 The dashboard and reports perform no credential enrollment.
+
+### Named sign-in
+
+On `nas-full`, set `HEMLIN_OPERATORS_FILE` to an absolute, private file
+outside both state and web roots. Use a root-controlled parent directory
+and a file readable by the dropped HTTP UID, mode 0600. This replaces
+bearer authorization. Provision 1–16 newline-terminated records, including
+at least one administrator:
+
+```text
+name:admin:random_access_key:BASE32SEED
+name2:viewer:another_random_access_key:OTHERBASE32SEED
+```
+
+Use a unique random access key per person (32–128 URL-safe characters,
+e.g. `openssl rand -hex 32`) and a unique 20-byte random TOTP seed encoded
+as 32 uppercase unpadded Base32 characters. Enroll the seed separately in
+an authenticator (SHA-1, six digits, 30 seconds). Keep clocks synchronized;
+only the current code is accepted, once, including across daemon restarts.
+Linux requires OpenSSL 3 `libcrypto.so.3`; macOS uses CommonCrypto. Invalid
+configuration or a missing crypto provider blocks startup. Rotate keys or
+revoke accounts by replacing the file and restarting the daemon.
+
+Use HTTPS and a dedicated origin. `GET /api/session` reports login state;
+`POST /api/login` accepts `name`, `secret` and `code` as JSON. Sessions
+are random, server-side, expire after an hour and end on logout or restart.
+The browser sends a Secure, HttpOnly, SameSite=Strict host cookie and the
+`X-Hemlin: 1` header on writes including login and logout. Keep cross-origin
+requests disabled at the proxy. Sign-in is limited to ten attempts per
+minute across the host between successful logins. Static pages and health
+remain public; viewers can read reports, while mutations and detailed job
+output require admin access.
 
 Commands run as the daemon user with its existing host permissions.
 An installed executable does not guarantee that the service, device,
@@ -97,7 +129,7 @@ and the unprivileged HTTP process.
 | `HEMLIN_MOUNT_UNIT` | Approved systemd mount unit for startup enable/disable |
 | `HEMLIN_REPLICA_POOL`, `HEMLIN_REPLICA_SOURCE`, `HEMLIN_REPLICA_DATASET` | Approved source and destination datasets for snapshot replication |
 
-Managed startup requires root, the NAS role, an administrator token file
+Managed startup requires root, the NAS role, an operator or administrator token file
 and the configured HTTP account. It forks the worker before dropping real
 and effective UID/GID and setting no-new-privileges. The worker keeps root
 but receives a fixed-size operation record over a private socket, never a

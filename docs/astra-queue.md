@@ -68,6 +68,8 @@ ranges).
 
 - A3.1: managed systemd unit, durable job intents/results, interrupted-job
   recovery and local config backup/restore landed. Guest reboot still open.
+- A3.2: named admin/viewer sign-in, sessions and mandatory TOTP; 11 portal
+  tests / 82 assertions. Linux/TLS integration pending.
 
 **A4. Reference + fleet under the new contract** — minimal base + pinned
 engine/k3s and nasd/portal. [Qualify and migrate](thin-base-plan.md#5-reference-migration-and-release-gates)
@@ -111,7 +113,7 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 - **A2 — RUNNING** (Thorn hardening; harness subagent
   `ses_d4295717dffeRQDi9wW0QdCC2A`).
-- **A3 remainder — RUNNING** (auth → ACLs → ZFS recovery → dashboard; harness subagent
+- **A3 remainder — RUNNING** (ACLs → ZFS recovery → dashboard; harness subagent
   `ses_d4292e554ffeNR3ic0UjNv5pmy`).
 - **A1 — in flight (qwen):** tooling migration final wave (vm-repo
   compile-pass fixes being applied).

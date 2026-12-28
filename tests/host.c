@@ -126,6 +126,48 @@ static void check_asset(const char *prefix, const char *mime) {
 #define ACTION(op,name,arg) "POST /api/nas/action HTTP/1.1\r\nAuthorization: Bearer " TEST_TOKEN \
     "\r\n\r\n{\"action\":\"" op "\",\"target\":\"" name "\",\"value\":\"" arg "\"}"
 
+static void session_fixture(const char *dir) {
+    char path[600],req[1024],cookie[128],code[7];
+    snprintf(path,sizeof path,"%s/operators",dir);
+    FILE *f=fopen(path,"w");
+    assert(f && !fchmod(fileno(f),0600));
+    fputs("alex:admin:" TEST_TOKEN ":GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\n"
+          "sam:viewer:" TEST_TOKEN "2:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567\n"
+          "lee:admin:" TEST_TOKEN "3:ABCDEFGHIJKLMNOPQRSTUVWXYZ234566\n",f);
+    fclose(f);
+    setenv("HEMLIN_OPERATORS_FILE",path,1);
+    assert(load_operators() && noperators==3);
+    assert(totp(operators[0].key,1,code) && !strcmp(code,"287082"));
+    check("GET /api/system HTTP/1.1\r\n\r\n","401","Sign in");
+    check("GET /api/health HTTP/1.1\r\n\r\n","200 OK","hemlin");
+    check(ACTION("scrub","tank",""),"403","same-origin");
+    for (int i=0;i<3;i++) {
+        Operator *op=&operators[i];
+        assert(totp(op->key,time(NULL)/30,code));
+        snprintf(req,sizeof req,"POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n"
+            "{\"name\":\"%s\",\"secret\":\"%s\",\"code\":\"%s\"}",op->name,op->secret,code);
+        check(req,"200 OK","Secure; HttpOnly; SameSite=Strict");
+        assert(current);
+        snprintf(cookie,sizeof cookie,"Cookie: other=1; __Host-hemlin=%s\r\n",current->token);
+        check(req,"401","Sign-in failed");
+        snprintf(req,sizeof req,"GET /api/system HTTP/1.1\r\n%s\r\n",cookie);
+        check(req,"200 OK",op->admin?"\"writes_allowed\":true":"\"writes_allowed\":false");
+        snprintf(req,sizeof req,"POST /api/jobs HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n{\"verb\":\"lsblk\"}",cookie);
+        check(req,op->admin?"200 OK":"403",op->admin?"done":"Read-only");
+        snprintf(req,sizeof req,"POST /api/logout HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n",cookie);
+        check(req,"200 OK","Max-Age=0");
+        snprintf(req,sizeof req,"GET /api/jobs HTTP/1.1\r\n%s\r\n",cookie);
+        check(req,"401","Sign in");
+    }
+    long long used=operators[0].used;
+    assert(load_operators() && operators[0].used==used && used>0);
+    assert(!chmod(path,0644) && !load_operators());
+    unsetenv("HEMLIN_OPERATORS_FILE");
+    assert(!unlink(path));
+    snprintf(path,sizeof path,"%s/mfa.json",dir);
+    assert(!unlink(path));
+}
+
 static pid_t broker_pid;
 static void broker_spawn(void) {
     int pair[2];
@@ -158,6 +200,7 @@ static void admin_fixture(const char *dir, const char *self) {
     fclose(f);
     setenv("HEMLIN_ADMIN_TOKEN_FILE",token,1);
     setenv("HEMLIN_ROLE","nas-full",1);
+    session_fixture(dir);
     setenv("HEMLIN_ZFS_POOL","tank",1);
     setenv("HEMLIN_VOLUME_UUID","abcd-1234",1);
     setenv("HEMLIN_CONNECTION_UUID","profile1",1);

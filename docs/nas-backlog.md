@@ -26,7 +26,9 @@ workflow is verified. Record partial support and deployment gaps separately.
 5. [ ] SMB — global configuration, workgroup, protocols, recycle bin, guest access and Time Machine.
 6. [ ] Shared folders — existing directories, ownership, recursion and POSIX ACL editing.
 7. [ ] Accounts — edit, disable, reset passwords, manage SSH keys and quotas.
-8. [ ] Portal authentication — sign-in, sessions, multiple administrators, roles and MFA.
+8. [~] Portal authentication — named login, expiring sessions, admin/viewer
+   roles and replay-protected TOTP tested in host and portal fixtures;
+   Linux provider and browser TLS qualification pending.
 9. [~] Configuration — local checkpoint, validated restore and startup
    reconciliation covered by fixtures. Guest recovery drill pending.
 

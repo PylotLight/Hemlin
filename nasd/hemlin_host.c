@@ -24,6 +24,9 @@
 #include <grp.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+#include <dlfcn.h>
+#elif defined(__APPLE__)
+#include <CommonCrypto/CommonHMAC.h>
 #endif
 #include <errno.h>
 #include <fcntl.h>
@@ -870,6 +873,7 @@ typedef struct {
     JBuf body;
     const char *ctype;
     int status;
+    char cookie[192];
 } Resp;
 
 static void resp_init(Resp *r, int fd) {
@@ -878,6 +882,7 @@ static void resp_init(Resp *r, int fd) {
     r->body.len = r->body.cap = 0;
     r->ctype = "application/json";
     r->status = 200;
+    r->cookie[0]=0;
 }
 
 static void resp_free(Resp *r) { free(r->body.buf); }
@@ -894,12 +899,12 @@ static bool send_bytes(int fd, const char *data, size_t size) {
 }
 
 static void resp_send(Resp *r) {
-    char head[256];
+    char head[512];
     int hn = snprintf(head, sizeof(head),
                       "HTTP/1.1 %d %s\r\nContent-Type: %s\r\n"
                       "Content-Length: %zu\r\nConnection: close\r\n"
-                      "Cache-Control: no-store\r\n\r\n",
-                      r->status, r->status == 200 ? "OK" : "Error", r->ctype, r->body.len);
+                      "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\n%s\r\n",
+                      r->status, r->status == 200 ? "OK" : "Error", r->ctype, r->body.len,r->cookie);
     if (send_bytes(r->fd, head, (size_t)hn))
         send_bytes(r->fd, r->body.buf, r->body.len);
 }
@@ -1224,6 +1229,7 @@ static const char *process_status(const char *file, const char *name) {
 }
 
 static bool portal_readonly(void);
+static bool viewer;
 
 /* Check absolute PATH entries without launching privileged programs. */
 static bool portal_tool(const char *name) {
@@ -1300,7 +1306,7 @@ static void route_system(Resp *r) {
            cpu_usage(), sysconf(_SC_NPROCESSORS_ONLN));
     jb_str(&r->body, un.machine);
     jb_add(&r->body, ",\"writes_allowed\":%s,\"tools\":{\"lsblk\":%s,\"zfs\":%s,\"smbd\":%s,\"hemvm\":%s}",
-           portal_readonly() ? "false" : "true", portal_tool("lsblk") ? "true" : "false",
+           portal_readonly() || viewer ? "false" : "true", portal_tool("lsblk") ? "true" : "false",
            portal_tool("zfs") && portal_tool("zpool") ? "true" : "false",
            portal_tool("smbd") ? "true" : "false", portal_tool("hemvm") ? "true" : "false");
     jb_add(&r->body, ",\"local_setup\":%s,\"services\":{\"docker\":\"%s\",\"k3s\":\"%s\"}}",
@@ -2396,6 +2402,204 @@ static void nas_error(Resp *r, int status, const char *error) {
     jb_add(&r->body, "}");
 }
 
+/* Named sessions replace bearer authorization when configured. nasd
+ * processes one request at a time. Only the HTTP process reads credentials. */
+typedef struct {
+    char name[33], secret[129];
+    unsigned char key[20];
+    bool admin;
+    long long used;
+} Operator;
+typedef struct {
+    char token[65];
+    int account;
+    long long expires;
+} Session;
+static Operator operators[16];
+static Session sessions[32], *current;
+static int noperators;
+static const char *operator_file(void) { return getenv("HEMLIN_OPERATORS_FILE"); }
+static bool administrator(const char *req) {
+    if (!operator_file()) return admin_token(req);
+    return current && operators[current->account].admin &&
+        !strcmp(hemlin_env("HEMLIN_ROLE",""),"nas-full");
+}
+
+static bool decode_key(const char *base32,unsigned char key[20]) {
+    const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    if (!base32 || strlen(base32)!=32) return false;
+    unsigned bits=0,n=0;
+    for (int i=0;i<32;i++) {
+        const char *p=strchr(alphabet,base32[i]);
+        if (!p) return false;
+        bits=(bits<<5)|(unsigned)(p-alphabet);
+        n+=5;
+        if (n>=8) { n-=8; *key++=(unsigned char)(bits>>n); }
+    }
+    return true;
+}
+
+/* RFC 6238 with the platform crypto provider. No seed in argv or env. */
+static bool totp(const unsigned char key[20],long long step,char code[7]) {
+    unsigned char counter[8],digest[20];
+    for (int i=7;i>=0;i--) { counter[i]=(unsigned char)step; step>>=8; }
+#ifdef __APPLE__
+    CCHmac(kCCHmacAlgSHA1,key,20,counter,8,digest);
+#elif defined(__linux__)
+    void *lib=dlopen("libcrypto.so.3",RTLD_NOW|RTLD_LOCAL);
+    if (!lib) return false;
+    const void *(*sha1)(void)=dlsym(lib,"EVP_sha1");
+    unsigned char *(*hmac)(const void *,const void *,int,const unsigned char *,
+                           size_t,unsigned char *,unsigned *)=dlsym(lib,"HMAC");
+    unsigned len=0;
+    bool ok=sha1 && hmac && hmac(sha1(),key,20,counter,8,digest,&len) && len==20;
+    dlclose(lib);
+    if (!ok) return false;
+#else
+    return false;
+#endif
+    unsigned char *p=digest+(digest[19]&15);
+    unsigned value=((unsigned)(p[0]&127)<<24)|(p[1]<<16)|(p[2]<<8)|p[3];
+    snprintf(code,7,"%06u",value%1000000);
+    return true;
+}
+
+static bool load_operators(void) {
+    const char *file=operator_file();
+    if (!file) return true;
+    if (*file!='/' || strcmp(hemlin_env("HEMLIN_ROLE",""),"nas-full")) return false;
+    int fd=open(file,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (fd<0) return false;
+    struct stat st;
+    FILE *f=!fstat(fd,&st) && S_ISREG(st.st_mode) && !(st.st_mode&0077) &&
+        (st.st_uid==0 || st.st_uid==geteuid()) ? fdopen(fd,"r") : NULL;
+    if (!f) { close(fd); return false; }
+    bool admin=false,ok=true;
+    char line[256];
+    noperators=0;
+    memset(sessions,0,sizeof sessions);
+    while (fgets(line,sizeof line,f)) {
+        if (!strchr(line,'\n') || noperators==16) { ok=false; break; }
+        line[strcspn(line,"\r\n")]=0;
+        char *rest=line,*name=strsep(&rest,":"),*role=strsep(&rest,":"),
+             *secret=strsep(&rest,":");
+        Operator *op=&operators[noperators];
+        *op=(Operator){0};
+        if (!valid_name(name,false) || !role || (strcmp(role,"admin") && strcmp(role,"viewer")) ||
+            !secret || strlen(secret)<32 || strlen(secret)>128 ||
+            strspn(secret,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(secret) ||
+            !decode_key(rest,op->key)) { ok=false; break; }
+        for (int i=0;i<noperators;i++)
+            if (!strcmp(name,operators[i].name) || !strcmp(secret,operators[i].secret) ||
+                !memcmp(op->key,operators[i].key,20)) ok=false;
+        strcpy(op->name,name);
+        strcpy(op->secret,secret);
+        op->admin=!strcmp(role,"admin");
+        admin|=op->admin;
+        noperators++;
+    }
+    ok=ok && admin && feof(f) && !ferror(f);
+    fclose(f);
+    char probe[7];
+    if (!ok || !totp(operators[0].key,1,probe)) return false;
+    bool missing;
+    JV *seen=checkpoint_read("mfa.json",&missing);
+    ok=missing || (seen && seen->type==JV_OBJ);
+    for (int i=0;ok && i<noperators;i++) {
+        const JV *v=jv_get(seen,operators[i].name);
+        if (!v) continue;
+        if (v->type!=JV_NUM || !(v->num>=0 && v->num<1e12)) ok=false;
+        else operators[i].used=(long long)v->num;
+    }
+    jv_free(seen);
+    return ok;
+}
+
+static bool same_secret(const char *a,const char *b,size_t n) {
+    volatile unsigned diff=0;
+    for (size_t i=0;i<n;i++) diff|=(unsigned char)(a[i]^b[i]);
+    return !diff;
+}
+
+static bool session_headers(const char *req) {
+    bool csrf=false;
+    const char *line=strstr(req,"\r\n");
+    while (line && line[2] && strncmp(line+2,"\r\n",2)) {
+        line+=2;
+        const char *end=strstr(line,"\r\n");
+        if (!end) break;
+        if (end-line==11 && !strncasecmp(line,"X-Hemlin: 1",11)) csrf=true;
+        if (!strncasecmp(line,"Cookie:",7)) {
+            const char *p=line+7;
+            while (p<end) {
+                while (p<end && (*p==' ' || *p==';')) p++;
+                const char *stop=memchr(p,';',(size_t)(end-p));
+                if (!stop) stop=end;
+                static const char key[]="__Host-hemlin=";
+                if (stop-p==sizeof key-1+64 && !strncmp(p,key,sizeof key-1)) {
+                    for (size_t i=0;i<32;i++)
+                        if (sessions[i].expires>now_ms() &&
+                            same_secret(sessions[i].token,p+sizeof key-1,64)) current=&sessions[i];
+                }
+                p=stop;
+            }
+        }
+        line=end;
+    }
+    viewer=current && !operators[current->account].admin;
+    return csrf;
+}
+
+static void session_status(Resp *r) {
+    jb_add(&r->body,"{\"required\":%s",operator_file()?"true":"false");
+    if (current) {
+        Operator *op=&operators[current->account];
+        jb_add(&r->body,",\"name\":\"%s\",\"role\":\"%s\"",op->name,op->admin?"admin":"viewer");
+    }
+    jb_add(&r->body,"}");
+}
+
+static void session_login(Resp *r,const char *body) {
+    static long long window;
+    static unsigned attempts;
+    long long now=now_ms(),step=(long long)time(NULL)/30;
+    if (now-window>=60000) { attempts=0; window=now; }
+    if (++attempts>10) { nas_error(r,429,"Too many attempts. Wait a minute."); return; }
+    JV *j=jv_parse(body);
+    const char *name=jv_str(j,"name"), *secret=jv_str(j,"secret"), *code=jv_str(j,"code");
+    int account=-1;
+    for (int i=0;name && secret && code && i<noperators;i++) {
+        Operator *op=&operators[i];
+        char expected[7];
+        if (!strcmp(op->name,name) && strlen(secret)==strlen(op->secret) &&
+            same_secret(secret,op->secret,strlen(secret)) && strlen(code)==6 &&
+            step>op->used && totp(op->key,step,expected) && same_secret(code,expected,6)) account=i;
+    }
+    jv_free(j);
+    if (account<0) { nas_error(r,401,"Sign-in failed. Check credentials and use a new code."); return; }
+    unsigned char random[32];
+    int fd=open("/dev/urandom",O_RDONLY|O_CLOEXEC);
+    bool ok=fd>=0 && read(fd,random,sizeof random)==sizeof random;
+    if (fd>=0) close(fd);
+    operators[account].used=step;
+    JBuf seen={0};
+    jb_add(&seen,"{");
+    for (int i=0;i<noperators;i++) jb_add(&seen,"%s\"%s\":%lld",i?",":"",operators[i].name,operators[i].used);
+    jb_add(&seen,"}");
+    ok=ok && checkpoint("mfa.json",&seen) && !journal_failed;
+    free(seen.buf);
+    if (!ok) { nas_error(r,503,"Session storage unavailable"); return; }
+    attempts=0;
+    if (current) *current=(Session){0};
+    current=&sessions[0];
+    for (size_t i=1;i<32;i++) if (sessions[i].expires<current->expires) current=&sessions[i];
+    current->account=account;
+    current->expires=now+3600000;
+    for (int i=0;i<32;i++) snprintf(current->token+i*2,3,"%02x",random[i]);
+    snprintf(r->cookie,sizeof r->cookie,"Set-Cookie: __Host-hemlin=%s; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict\r\n",current->token);
+    session_status(r);
+}
+
 static bool safe_id(const char *s) {
     return *s && strlen(s) <= 80 && isalnum((unsigned char)*s) &&
         strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") == strlen(s);
@@ -2420,7 +2624,7 @@ static void nas_capabilities(Resp *r) {
         "timedatectl","hostnamectl","journalctl","upsc","syncoid","certbot","systemd-inhibit",
         "wipefs","sfdisk","e2fsck","rsync","testparm","smbstatus","zfs-auto-snapshot"};
     jb_add(&r->body, "{\"admin\":%s,\"accounts\":%s,\"tools\":{",
-           admin_token(NULL) ? "true":"false", local_setup() ? "false":"true");
+           administrator(NULL) ? "true":"false", local_setup() ? "false":"true");
     for (size_t i=0; i<sizeof tools / sizeof tools[0]; i++)
         jb_add(&r->body, "%s\"%s\":%s", i ? "," : "", tools[i], portal_tool(tools[i]) ? "true":"false");
     jb_add(&r->body, "},\"worker\":\"%s\",\"actions\":",
@@ -2872,7 +3076,7 @@ static void broker_loop(int fd) {
 uint8_t hemlin_srv_manage(void) {
 #ifdef __linux__
     if (getuid()!=0 || geteuid()!=0 || strcmp(hemlin_env("HEMLIN_ROLE",""),"nas-full") ||
-        !*hemlin_env("HEMLIN_BROKER_ACTIONS","") || !*hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") ||
+        !*hemlin_env("HEMLIN_BROKER_ACTIONS","") || (!operator_file() && !*hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","")) ||
         hemlin_setting("HEMLIN_CONTAINER")) return 1;
     struct passwd *pw=getpwnam(hemlin_env("HEMLIN_WEB_USER","hemlin"));
     if (!pw || !pw->pw_uid || !pw->pw_gid) return 1;
@@ -2892,7 +3096,7 @@ uint8_t hemlin_srv_manage(void) {
     close(pair[1]);
     if (pid<0 || setgroups(0,NULL) || setgid(gid) || setuid(uid) ||
         getuid()!=uid || geteuid()!=uid || getgid()!=gid || getegid()!=gid ||
-        prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0) || !admin_token(NULL)) {
+        prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0) || (!operator_file() && !admin_token(NULL))) {
         close(pair[0]);
         return 1;
     }
@@ -2946,7 +3150,7 @@ static void config_job(Resp *r,const char *op) {
 }
 
 static void nas_action(Resp *r, const char *req, const char *body) {
-    if (!admin_token(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
+    if (!administrator(req)) { nas_error(r,403,"NAS administrator authorization required"); return; }
     JV *j=jv_parse(body);
     const char *op=jv_str(j,"action");
     char *target=(char *)jv_str(j,"target"), *value=(char *)jv_str(j,"value");
@@ -3003,15 +3207,32 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     body = body ? body + 4 : "";
 
     if (!strncmp(path, "/portal/", 8)) path[strcspn(path, "?")] = '\0';
-    if (portal_readonly() && strcmp(method, "GET")) {
+    current=NULL;
+    viewer=false;
+    bool named=operator_file()!=NULL, write=strcmp(method,"GET")!=0;
+    bool csrf=named && session_headers(req);
+    if (!write && !strcmp(path,"/api/session")) {
+        session_status(&r);
+    } else if (named && write && !csrf) {
+        nas_error(&r,403,"Missing same-origin request header");
+    } else if (named && !strcmp(method,"POST") && !strcmp(path,"/api/login")) {
+        session_login(&r,body);
+    } else if (named && !strcmp(method,"POST") && !strcmp(path,"/api/logout")) {
+        if (current) *current=(Session){0};
+        current=NULL;
+        strcpy(r.cookie,"Set-Cookie: __Host-hemlin=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict\r\n");
+        session_status(&r);
+    } else if (named && !current && !strncmp(path,"/api/",5) && strcmp(path,"/api/health")) {
+        nas_error(&r,401,"Sign in required");
+    } else if ((portal_readonly() || viewer) && write) {
         r.status = 403;
         jb_add(&r.body, "{\"error\":\"Read-only portal on this image\"}");
-    } else if (strcmp(method,"GET") && *hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") && !admin_token(req)) {
+    } else if (write && *hemlin_env("HEMLIN_ADMIN_TOKEN_FILE","") && !administrator(req)) {
         nas_error(&r,403,"NAS administrator authorization required");
     } else if (!strcmp(method,"GET") && !strncmp(path,"/api/jobs/",10)) {
         char *end;
         long id=strtol(path+10,&end,10);
-        if (!admin_token(req)) nas_error(&r,403,"NAS administrator authorization required");
+        if (!administrator(req)) nas_error(&r,403,"NAS administrator authorization required");
         else if (*end || id<=0 || id>=JOB_NEXT || JOB_NEXT-id>MAX_JOBS)
             nas_error(&r,404,"Unknown job");
         else job_reply(&r,&JOBS[(id-1)%MAX_JOBS]);
@@ -3190,7 +3411,7 @@ uint64_t hemlin_srv_start(int port) {
         state_lock=open(state_dir(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
         durable=true;
         if (state_lock<0 || flock(state_lock,LOCK_EX|LOCK_NB) ||
-            !state_load("state.json") || !jobs_load()) {
+            !state_load("state.json") || !jobs_load() || !load_operators()) {
             fprintf(stderr,"hemlin: locked state or unreadable configuration/job history\n");
             return 0;
         }
