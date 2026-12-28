@@ -2,6 +2,9 @@
 # Exercise x86-64 publication and manifest verification without Lima.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Internal toolchains verify the same source as two Buildroot packages.
+cmp <(grep '^sha256 ' os/x86_64/patches/linux/linux.hash) \
+    <(grep '^sha256 ' os/x86_64/patches/linux-headers/linux-headers.hash)
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root/checkout"/{scripts,vm,os/x86_64,os/identity}
