@@ -3,6 +3,30 @@
 Status: 2026-12-28. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-28 item-30 second pass (late).** The giant checklist was
+re-walked against the live fleet: [full-stack-inventory.md](full-stack-inventory.md)
+and [full-stack-architecture.html](full-stack-architecture.html) now
+carry per-item states for the two-repo fleet — hemvm **0.3.4** (the
+scripts→Blood port, item 33), Thorn **M2 shipped** (item 28; hardening
+= A39 T1–T6 open), parity landed (item 31), QEMU demoted to the x86_64
+profile + harness (item 34), the per-target matrix + boot-role
+reconcile (item 32), the blood-web portal migration in flight (item
+35), and colima a dormant empty Stopped shell.
+
+The native supervisor restart (§9's follow-up) was attempted and
+sharpened into a gap: the 14:10 supervisor ran from
+`hemlin-umbrella-local-20261228/bin/hemlin` — a mirror later deleted —
+so the record ran off a deleted cwd with the pre-0.3.4 CLI. Retired
+cleanly; the 0.3.4 replacement (`bin/hemvm native run --images
+bin/runtime`) rejects the pre-item-32 rootfs (it demands
+`target=nas-full` + `payload=` in the bundle MANIFEST, the embedded
+deploy manifest and the reconcile/restore files in the image), and no
+fresh `target=nas-full` bundle exists anywhere yet. The instance and
+bundle MANIFESTs were upgraded in place with the fields the current
+builder emits. **The native leg (28199/28081/26443) is down pending
+the first fresh bundle — item 32's remaining work #1; the legacy leg
+(18199/18081/16443) is green.**
+
 **2026-12-28 first setup.** [Build targets and native setup](targets.md)
 now default to a self-contained nas-full image. All four ARM64 build
 configurations resolve. QEMU verified portal readiness, role isolation,

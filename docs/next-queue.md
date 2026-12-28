@@ -949,6 +949,31 @@ per-item state plus follow-up queue rows. Assigned when capacity opens.
 > nothing about svclb, because the showcase is a deployment and not part
 > of the image.
 
+> **Second pass 2026-12-28 (late).** Re-synced the inventory and the
+> architecture map against the current fleet: the two-repo layout
+> (umbrella archived, `hemlin-os` → `hemlin`), hemvm **0.3.4**, Thorn
+> **M2 shipped** (item 28 — hardening = A39 T1–T6 open), parity landed
+> (item 31), scripts→Blood shipped (item 33), QEMU demoted to the
+> x86_64 profile + harness (item 34), the per-target matrix +
+> boot-role reconcile (item 32), the blood-web portal migration in
+> flight (item 35), and colima a dormant empty Stopped shell. The
+> inventory's §0/§2/§4/§5/§6/§7/§8/§9 now carry per-item states, and
+> the map's boxes match.
+>
+> §9's supervisor follow-up was attempted and sharpened into a gap:
+> the native supervisor's launcher home (`hemlin-umbrella-local-
+> 20261228`) had been deleted, so the record ran off a deleted cwd
+> with the pre-0.3.4 CLI. Retired cleanly; the 0.3.4 replacement
+> (`native run --images bin/runtime`) rejects the pre-item-32 rootfs —
+> it demands `target=nas-full` + `payload=` in the bundle MANIFEST, the
+> embedded deploy manifest and the reconcile/restore files in the
+> image, and **no fresh `target=nas-full` bundle exists anywhere yet**
+> (whole-scratch search). The instance and bundle MANIFESTs were
+> upgraded in place with the fields the current builder emits. **The
+> native leg (28199/28081/26443) is down pending the first fresh
+> bundle — item 32's remaining work #1; the legacy leg
+> (18199/18081/16443) is green.**
+
 ## 31. CLI verbs/flags/controls parity vs colima
 
 **DONE 2026-12-28** — parity mapped; the hemvm side landed
