@@ -106,14 +106,17 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
-- **Next astra: A2 — Thorn hardening** ([A0 guide](thin-base-plan.md),
-  [T1–T6](review-a39.md#package-follow-ups)). Coordinate with A1 on the
-  builder and CLI; A0 review is complete.
+- **A2 — RUNNING** (Thorn hardening; harness subagent
+  `ses_d4295717dffeRQDi9wW0QdCC2A`).
+- **A3 remainder — RUNNING** (boot integration + durable config/job
+  recovery → auth → ACLs → ZFS recovery → dashboard; harness subagent
+  `ses_d4292e554ffeNR3ic0UjNv5pmy`).
 - **A1 — in flight (qwen):** tooling migration final wave (vm-repo
   compile-pass fixes being applied).
+- **Take-over rule (owner, 2026-12-29):** any item astra is stuck on or
+  cannot run due to perms — the parent session runs it and hands the
+  results back. Keep usage used up through the 08:00 reset.
 - **A3 — front landed** (`b71300e`: privileged worker foundation,
   storage/ZFS recovery controls; 10 tests / 76 assertions green).
-  Remaining A3 items (boot integration, durable config/job recovery,
-  auth/ACLs, broader ZFS recovery, dashboard) stay queued for astra.
 - Known gap to watch: the portal child's "new Blood CLI entry point
   failed resolution" during verification — likely resolves with A1.
