@@ -47,7 +47,7 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
 <body>
 <div class="wrap">
 <h1>Hemlin full-stack architecture</h1>
-<p class="lede">Current state for 2026-12-28. The same image family is intended to serve bare-metal NAS, ARM64 SBCs and headless/GUI VMs; the Colima comparison is the host-management layer.</p>
+<p class="lede">Current state for 2026-12-28 (second pass): a two-repo fleet — <code>hemlin</code> (product/OS, renamed from hemlin-os) and <code>hemvm</code> 0.3.4 — with the same image family intended to serve bare-metal NAS, ARM64 SBCs and headless VMs; the Colima comparison is the dormant host-management reference.</p>
 <div class="legend">
   <span class="chip done"><span class="dot"></span>Done / proven</span>
   <span class="chip partial"><span class="dot"></span>Partial / narrower than target</span>
@@ -56,14 +56,13 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
 </div>
 
 <div class="layer">
-  <div class="layer-head"><h3>1 · Sources, build and qualification</h3><span>three repos + CI</span></div>
+  <div class="layer-head"><h3>1 · Sources, build and qualification</h3><span>two repos + CI</span></div>
   <div class="grid">
-    <div class="box done"><b>hemlin umbrella</b><p>Plans, compatibility pins, integration evidence and cross-repo gates.</p></div>
-    <div class="box done"><b>hemlin-os</b><p>Buildroot external tree, kernel 7.3.11, ARM64/x86-64 images, boot helpers and image gates.</p></div>
-    <div class="box done"><b>hemvm</b><p>Blood CLI, Lima/VZ/QEMU plumbing, native Mac console, lifecycle and image loading.</p></div>
-    <div class="box done"><b>Blood 0.0.25 + local matrices</b><p>Pinned toolchain, per-repo matrices, manifests and SHA-256 evidence; hosted runs still depend on runner environment and live-guest gates.</p></div>
-    <div class="box partial"><b>Public release</b><p>hemlin-os v0.2.0 and the Homebrew tap formula are published, and the N4 isolated-prefix gate is proven (clean-tap + by-name fixture loop). hemvm's Release object, the version boundary for the uncommitted 0.3.0, the strict release matrix and umbrella source shedding remain.</p></div>
-    <div class="box done"><b>Package strategy</b><p>Thorn is the leading candidate: Buildroot base + persistent Thorn store + OCI apps + signed A/B OS updates. <b>M1 is done</b> — all six verdicts measured, including Thorn's sources compiling under Blood 0.0.25 and the MIT notice. M2 (<code>hemvm pkg</code> over the library API) is in flight: vendored Thorn 0.3.12, offline SDK builds, embedded registry; the guest proof and portal surface remain.</p></div>
+    <div class="box done"><b>hemlin (product/OS)</b><p>Buildroot external tree, kernel 7.3.11, ARM64/x86-64 images, boot helpers, image gates, the nasd management plane and the docs of record — the renamed <code>hemlin-os</code>. The umbrella died with the 2026-12-28 restructure (archived as <code>hemlin-umbrella</code>, mirror deleted); the self-hosted runners re-registered and serve <code>hemlin-ci</code>.</p></div>
+    <div class="box done"><b>hemvm 0.3.4</b><p>Blood CLI, Lima/VZ plumbing, native Mac console, lifecycle and image loading — and since 0.3.4 every lifecycle script ported into Blood (<code>cli/ops.blood</code>, item 33): the full verb matrix works from any CWD, with embedded templates/units/scripts and checkout assets resolving CWD → exe-relative → <code>HEMVM_CHECKOUT</code>.</p></div>
+    <div class="box done"><b>Blood 0.0.25 + local matrices</b><p>Pinned toolchain, per-repo matrices (hemvm 0.3.4: 7/7 + <code>blood test</code> 26/26), manifests and SHA-256 evidence; CI green on the three self-hosted runners; hosted runs still skip guest stages by design.</p></div>
+    <div class="box partial"><b>Public release</b><p>The version boundary was cut 2026-12-28: hemvm <code>v0.3.0</code>…<code>v0.3.4</code> each shipped tag + Release + assets, the tap serves 0.3.4 (brew-verified), the N4 isolated-prefix gate re-ran at 0.3.0, and <code>VERSION</code> (OS pin) vs <code>CLI_VERSION</code> (CLI's single source of truth) settled. The strict release matrix remains.</p></div>
+    <div class="box done"><b>Package strategy</b><p>Buildroot base + persistent Thorn store + OCI apps + signed A/B OS updates. <b>M1 and M2 are done</b>: Thorn's sources compile under Blood 0.0.25 (MIT notice), <code>hemvm pkg</code> drives the vendored store over the library API with offline SDK builds and an embedded registry, and the guest install/rollback proof landed. Hardening open: A39 T1–T6, Linux ARM64 cross-compile-only, registry mirror hosting.</p></div>
   </div>
 </div>
 <div class="flow">↓</div>
@@ -76,7 +75,7 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
     <div class="box done"><b>x86-64 minimal base</b><p>16 MiB FAT16 EFI image; OVMF boot and storage persistence markers.</p></div>
     <div class="box done"><b>x86-64 live ISO</b><p>Hybrid ISO + appended FAT16 ESP; El Torito/USB boots, squashfs live root, tty1, Dropbear and key enrollment.</p></div>
     <div class="box partial"><b>x86-64 installed system</b><p>Installer profile resolves, but disk-writing plan/stage/trial/verify/rollback verbs are not shipped yet.</p></div>
-    <div class="box open"><b>SBC image profile</b><p>ARM64 virt image is deploy-ready; physical Radxa U-Boot/DTB/soak path remains open.</p></div>
+    <div class="box partial"><b>Per-target customization</b><p>The target matrix and boot-time reconcile landed (item 32): independent ARM64 virt builds for sbc-minimal / cloud-base / nas-full (the default), and a Blood reconciler that checks target, payload and requested role before init mounts state, syncs a locked Thorn profile and starts the selected services (<a href="targets.md">targets.md</a>). A disposable QEMU fixture passed two-boot persistence, role isolation, onboarding JSON and seeded restore. Fresh target bundles are the current gate; physical Radxa U-Boot/DTB/soak remains open.</p></div>
   </div>
 </div>
 <div class="flow">↓</div>
@@ -111,11 +110,11 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
   <div class="layer-head"><h3>5 · Management plane</h3><span>Blood controls the appliance</span></div>
   <div class="grid">
     <div class="box done"><b>nasd + hostd</b><p>State, inventory, jobs and system API; ARM64 guest qualification is proven.</p></div>
-    <div class="box done"><b>Portal</b><p>Static Blood UI for overview, inventory, disks, shares, users, jobs and onboarding.</p></div>
+    <div class="box partial"><b>Portal</b><p>Static Blood UI for overview, inventory, disks, shares, users, jobs and onboarding — proven live. Migration to blood-web in flight (item 35): build-time SSR chrome plus one zero-import WASM island proven at <code>/portal/</code>; the all-screen island rewrite is in the working tree.</p></div>
     <div class="box partial"><b>Onboarding</b><p>Derived user → disk → share flow works in the guest; installed-image and hardware onboarding remain open.</p></div>
     <div class="box partial"><b>Guest agent</b><p>VZ/QEMU qualification paths exist; cloud-init stays reference-only and the product agent path needs settling.</p></div>
     <div class="box open"><b>x86 management plane</b><p>nasd is glibc-dynamic while the x86 image is musl-static; shipping it needs a payload/ABI decision.</p></div>
-    <div class="box decision"><b>Thorn package layer</b><p>Immutable store, profiles/rollback, signed cache and Blood library API fit the appliance; license, ARM64 and M1 proofs remain.</p></div>
+    <div class="box partial"><b>Thorn package layer</b><p>Immutable store, profiles/rollback, signed cache and Blood library API fit the appliance — and are proven (M1 verdicts + M2's <code>hemvm pkg</code> and guest install/rollback). Open: Linux ARM64 delivery (cross-compile-only upstream), registry mirror hosting for the air-gapped NAS and the A39 hardening set.</p></div>
     <div class="box partial"><b>OS updates</b><p>Whole-image A/B slots and rollback are designed/drilled; signed releases, downgrade and restore mechanics are open.</p></div>
   </div>
 </div>
@@ -127,8 +126,8 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
     <div class="box done"><b>hemvm CLI</b><p>Managed VM lifecycle, profiles, clone/list, Docker context, k3s verbs, image loading, doctor, smoke, benchmark and logs.</p></div>
     <div class="box done"><b>Lima managed guest</b><p>Pinned Fedora 45 ARM64 cloud image for the current dev/build reference guest; drift refusal and dedicated homes.</p></div>
     <div class="box done"><b>Native VZ launcher</b><p>Apple Virtualization manager for the ARM64 Hemlin OS runtime, state disk, key-only SSH and two-boot qualification.</p></div>
-    <div class="box done"><b>QEMU x86 path</b><p>EDK II/OVMF, IDE-CD and USB-stick boots, native HemVM window and headless console.</p></div>
-    <div class="box partial"><b>Native console</b><p>HemVM owns the x86 ISO window over a private QEMU display connection; managed-VM GUI remains separate.</p></div>
+    <div class="box partial"><b>QEMU — demoted</b><p>Item 34: QEMU is demoted from "VM engine" to the x86_64 TCG profile + the headless verification harness (EDK II/OVMF, IDE-CD and USB-stick boots); the display/ISO GUI stack retired with the portal-first pivot. Decom path recorded: once bare-metal x86_64 is dropped or proven on NAS hardware and ARM64 verification moves onto VZ boots.</p></div>
+    <div class="box partial"><b>Native console</b><p>HemVM owns the x86 ISO window over a private QEMU display connection; managed-VM GUI remains separate. The display role is demoted with item 34's pivot — the portal-first appliance manages over the web, consoles arrive over SSH.</p></div>
     <div class="box open"><b>Colima-style knobs</b><p>Resource, network, mount, runtime, image, Rosetta and template-editing flags are not implemented yet.</p></div>
   </div>
 </div>
@@ -140,7 +139,7 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
     <div class="box partial"><b>x86 NAS</b><p>Boot/live/storage software proven; ASUS firmware, installed disk, services and parity walk remain H1–H3.</p></div>
     <div class="box partial"><b>ARM64 SBC</b><p>ARM image class and VZ path proven; board firmware, DTB and soak are open.</p></div>
     <div class="box done"><b>Headless VM</b><p>ARM64 VZ runtime and x86 QEMU live ISO both boot headless with SSH/console evidence.</p></div>
-    <div class="box done"><b>GUI VM — ISO</b><p>x86 live ISO has a native HemVM window; Fedora guest DE is proven separately. Re-proven against the rebuilt 0.3.0 CLI (Thorn-linked) on 2026-12-28: <code>HEMLIN_X86_64_LIVE_OK</code>, <code>hemlin login:</code>, and a root login typed on the window's own keyboard. Note the window's console is <code>tty1</code> and the serial console is <code>ttyS0</code> — they are not the same stream.</p></div>
+    <div class="box done"><b>GUI VM — ISO</b><p>x86 live ISO has a native HemVM window; Fedora guest DE is proven separately. Re-proven against the rebuilt 0.3.0 CLI (Thorn-linked) on 2026-12-28: <code>HEMLIN_X86_64_LIVE_OK</code>, <code>hemlin login:</code>, and a root login typed on the window's own keyboard. Note the window's console is <code>tty1</code> and the serial console is <code>ttyS0</code> — they are not the same stream. Item 34 demotes the window path with the pivot: it remains the x86_64 console proof and harness, not the product's display role.</p></div>
     <div class="box open"><b>Managed-VM GUI</b><p>The item-14 Phase B manager app for VMs, k3s, disks and memory remains queued.</p></div>
     <div class="box done"><b>Mac host</b><p>HemVM CLI/app, VZ, QEMU, private display, diagnostics and image loading are local.</p></div>
     <div class="box open"><b>Fully comprehensive distro</b><p>Thorn package proof, app/service catalog, desktop option and update policy are the Omarchy-shaped gap.</p></div>
@@ -152,7 +151,7 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
 <table>
 <thead><tr><th>Area</th><th>Colima 0.10.3</th><th>HemVM today</th><th>State</th></tr></thead>
 <tbody>
-<tr><td>Lifecycle</td><td><code>start stop restart delete status list ssh template daemon clone prune update</code></td><td><code>check start status shell ssh smoke benchmark stop delete</code>, plus <code>list</code>/<code>profiles</code>/<code>clone</code>; <code>restart</code> and a <code>version</code> verb are landing with the parity pass, <code>daemon</code> has no hemvm equivalent, and <code>prune</code>/<code>update</code>/<code>template</code> are recorded N/A with reasons rather than forced</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>Lifecycle</td><td><code>start stop restart delete status list ssh template daemon clone prune update</code></td><td><code>check start status shell ssh smoke benchmark stop delete</code>, plus <code>list</code>/<code>profiles</code>/<code>clone</code>; <code>restart</code> and a <code>version</code> verb shipped with the parity pass, and 0.3.4's scripts→Blood port makes the full verb matrix work from any CWD; <code>daemon</code> has no hemvm equivalent, and <code>prune</code>/<code>update</code>/<code>template</code> are recorded N/A with reasons rather than forced</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
 <tr><td>Profiles</td><td><code>-p</code>, per-profile config, <code>clone</code></td><td><code>-p/--profile/--instance</code>, <code>list</code>, <code>profiles</code>, <code>clone [--disk]</code>, dedicated homes, drift refusal</td><td><span class="chip done"><span class="dot"></span>Done, narrower by design</span></td></tr>
 <tr><td>Resources</td><td><code>--cpus --memory --disk --root-disk --disk-image --force-disk-image</code></td><td>Pinned template: ARM64, 2 CPUs, 2 GiB RAM, 32 GiB disk; <code>start -h</code> states the fixed shape</td><td><span class="chip open"><span class="dot"></span>Open</span></td></tr>
 <tr><td>Architecture / VMM</td><td><code>--arch --vm-type qemu|vz|krunkit --cpu-type --binfmt --vz-rosetta --nested-virtualization</code></td><td>VZ ARM64 managed guest; QEMU for x86 ISO; no user-selected VMM/CPU/Rosetta flags</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
@@ -160,7 +159,7 @@ code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; 
 <tr><td>Kubernetes</td><td><code>-k</code>, <code>--k3s-arg</code>, listen port/version, kubernetes verbs/reset</td><td><code>cluster-up</code>, <code>cluster-status</code>, <code>cluster-connect</code>; private kubeconfig; no reset/arg/port/version knobs</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
 <tr><td>Network</td><td>DNS, DNS host maps, gateway, shared/bridged modes, interface, reachable address, preferred route, forwarder choice</td><td>Fixed Lima user-mode NAT plus explicit Docker/portal/workload/k3s forwards</td><td><span class="chip open"><span class="dot"></span>Open</span></td></tr>
 <tr><td>Mounts</td><td><code>--mount</code>, <code>--mount-inotify</code>, <code>--mount-type</code></td><td><code>mounts: []</code> by default; opt-in workspace mount path</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
-<tr><td>SSH</td><td><code>ssh</code>, ssh-config generation, agent forwarding, custom port</td><td><code>shell</code>/<code>ssh</code> through Lima transport; key-only native VZ path; <code>ssh-config</code> is landing with the parity pass (it prints the guest's <code>ssh.config</code>); agent forwarding and a custom port remain</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
+<tr><td>SSH</td><td><code>ssh</code>, ssh-config generation, agent forwarding, custom port</td><td><code>shell</code>/<code>ssh</code> through Lima transport; key-only native VZ path; <code>ssh-config</code> is shipped (it prints the guest's <code>ssh.config</code>); agent forwarding and a custom port remain</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
 <tr><td>Template/editing</td><td><code>template</code>, <code>--edit</code>, <code>--save-config</code></td><td>One pinned <code>vm/lima.yaml</code>; per-instance drift refusal instead of editable profile sprawl</td><td><span class="chip decision"><span class="dot"></span>Different by design</span></td></tr>
 <tr><td>Contexts</td><td>Automatic Docker/Kubernetes/Incus context activation</td><td>Per-guest Docker context and private kubeconfig; active context is not mutated by default</td><td><span class="chip decision"><span class="dot"></span>Different by design</span></td></tr>
 <tr><td>GUI / display</td><td>Lima window when enabled</td><td>Native HemVM window for x86 ISO; headless managed guest; Fedora DE path separate; managed GUI queued</td><td><span class="chip partial"><span class="dot"></span>Partial</span></td></tr>
