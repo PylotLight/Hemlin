@@ -155,6 +155,19 @@ parity vs colima (verify nothing regressed under 0.3.5).
 
 ## NOW
 
+- **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
+  mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
+  sessions errored on the same limit; A4's continuation failed just
+  after "Buildroot resolves the bootstrap config, reconciler 4/4,
+  wiring startup to enrolled device/generation/preset." **Take-over
+  checkpoints landed (parent):** A1's vm commit pushed (`d421b5d` —
+  Blood workspace bootstrap + host-script retirement) and the mixed
+  hemlin tree verified green (portal **14/14 / 105 assertions**, host
+  suite, native offline suite) then committed path-limited:
+  `0af7ae5` (A1 tooling sweep), `caacc6b` (A4 bootstrap fragment +
+  device policy), `e53401a` (A3 dashboard panels — drag/nav/chart/
+  drive styles, regenerated WASM+CSS+JS assets). Trees clean. At
+  13:03 the children resume from clean checkpoints.
 - **08:03 window OPEN — all four fronts dispatched (~08:2x):** A4
   continuation (production bootstrap integration → device/service
   policy → seed attachment → capability forwards → isolated
