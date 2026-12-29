@@ -37,5 +37,6 @@ CONFIG_IP_NF_IPTABLES=y
 CONFIG_PRINTK_TIME=y
 # Enable Rosetta virtiofs share + binfmt_misc for native-speed x86_64
 # containers on Apple Silicon hosts.
+CONFIG_FUSE_FS=y
 CONFIG_VIRTIO_FS=y
 CONFIG_BINFMT_MISC=y
