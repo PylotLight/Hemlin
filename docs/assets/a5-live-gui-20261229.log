@@ -1,0 +1,67 @@
+# A5 item-3 evidence — GUI live ISO (item 29) — 2026-12-29 ~11:15 (take-over, parent)
+# x86_64 live-gui: build-live.sh + mkisolive.sh + liveboot.sh + liveproof.sh in the guest (weston GUI profile);
+# published bin/gui/hemlin-os-0.3.0-x86_64-live.{img,iso,MANIFEST}
+
+== MANIFEST ==
+product=hemlin-os
+arch=x86_64
+profile=live
+format=img,iso
+version=0.3.0
+kernel=7.3.11
+sha256 hemlin-os-0.3.0-x86_64-live.img e2744b26e8cac3ff1ab87f1872c0d820f4651611ba04fd1fb9192c6a43d0539c
+sha256 hemlin-os-0.3.0-x86_64-live.iso a4c9b2b4382dbf813c04b1c586560f955447f7de9953e585b81e9484c52fcd94
+== proof-iso-idecd (guest) ==
+
+== proof-iso-usbstick (guest) ==
+
+== proof-img-alone (guest) ==
+
+== liveboot (guest, key lines) ==
+== proof-iso-idecd (guest) ==
+HEMLIN_X86_64_LIVE_OK
+
+== proof-iso-usbstick (guest) ==
+HEMLIN_X86_64_LIVE_OK
+
+== proof-img-alone (guest) ==
+HEMLIN_X86_64_LIVE_OK
+
+== liveboot (guest, key lines) ==
+Hemlin OS live 7.3.11 x86_64 pid1=init
+S99live: rootfs.squashfs from /dev/vda (vfat)
+S99live: squashfs mounted at /newroot
+Hemlin OS live 7.3.11 x86_64 pid1=init
+HEMLIN_X86_64_LIVE_OK
+
+== host run tail (x86_64 live-gui) ==
+S99live: rootfs.squashfs from /dev/vda (vfat)
+[    2.997184] loop0: detected capacity change from 0 to 23304
+S99live: squashfs mounted at /newroot
+Saving 256 bits of creditable seed for next boot
+Running sysctl: OK
+Starting udevd: OK
+[    3.555982] udevd[114]: starting version 3.2.15
+[    3.593705] udevd[114]: starting eudev-3.2.15
+No persistent location to store SSH host keys. New keys will be
+generated at each boot. Are you sure this is what you want to do?
+Starting dropbear sshd: OK
+Hemlin OS live 7.3.11 x86_64 pid1=init
+disk vda sectors=262144 ro=1
+disk vdb sectors=451980 ro=1
+net lo
+net sit0
+HEMLIN_X86_64_LIVE_OK
+
+Hemlin OS live (x86_64)
+hemlin login: qemu-system-x86_64: terminating on signal 15 from pid 1841685 (timeout)
+iso-idecd: PASS — staged from /dev/sr0 iso9660
+iso-usbstick: PASS — staged from /dev/sda iso9660
+img-alone: PASS — staged from /dev/vda vfat
+liveproof: 3/3 passed
+               total        used        free      shared  buff/cache   available
+Mem:           1.9Gi       1.0Gi       310Mi        84Ki       765Mi       883Mi
+Swap:          1.9Gi       428Mi       1.5Gi
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda2        32G   22G  9.0G  71% /home
+Fetched /Users/lochy/repos/Personal/hemlin/bin/gui/hemlin-os-0.3.0-x86_64-live.{img,iso,MANIFEST}

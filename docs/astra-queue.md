@@ -167,6 +167,20 @@ engine across seedless reboot + rollback). Remaining nuance: the
 SBC target's setup path awaits hardware; the virt target is proven.
 Item 3's live-gui build is RUNNING (background, guest-side).
 
+**A5 DONE (11:1x) — item 3 landed, all four items closed.** The GUI
+live ISO (item 29) built end-to-end: `x86_64 live-gui` ran build-live
++ mkisolive + liveboot + liveproof in the guest —
+`HEMLIN_X86_64_LIVE_OK` on boot, **`liveproof: 3/3`** (iso-idecd,
+iso-usbstick, img-alone all staged) — and published
+`bin/gui/hemlin-os-0.3.0-x86_64-live.{img,iso,MANIFEST}` (img
+134 MB, iso 231 MB, sha256s in the MANIFEST). Evidence:
+`docs/assets/a5-live-gui-20261229.log`. The first attempt's guest-disk
+death and the cleanup are recorded below; the retry passed with the
+control tree and both dl caches intact. With items 1+2 (`e48c517`),
+item 4 (`fd885ca`) and item 3, **A5 is complete**: the minimal image
+has a producer stage, a consumer stage, a workflow production leg,
+verified setup-pull boundaries and its GUI live ISO.
+
 **A5 item 3 — first attempt failed on guest disk (10:0x), retried:**
 the first live-gui run died at "No space left on device" mid kernel
 extraction (guest /home at 91%, 3.1G free). Take-over cleanup: removed
@@ -237,6 +251,11 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+**A5 DONE — the GUI live ISO landed (11:1x):** `HEMLIN_X86_64_LIVE_OK`
++ `liveproof: 3/3` (idecd/usbstick/img-alone), artifacts in `bin/gui/`,
+evidence `docs/assets/a5-live-gui-20261229.log`. Items 1+2 `e48c517`,
+item 4 `fd885ca`. Next open items: A4's tail (at the owner's word /
+13:03), A6, A7, A8.
 - **A1 close-out RUNNING (parent, 11:2x, owner: one at a time, Qwen
   finishes each item).** Done: both `tools/` trees swept — no real
   `scripts/*.sh` calls remain (vm's are historical comments; both

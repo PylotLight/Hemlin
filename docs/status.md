@@ -3,6 +3,16 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 ~11:15 — A5 DONE: the GUI live ISO (item 29).**
+`x86_64 live-gui` built and proved end-to-end in the guest
+(`HEMLIN_X86_64_LIVE_OK`, `liveproof: 3/3` — idecd, usbstick,
+img-alone) and published `bin/gui/hemlin-os-0.3.0-x86_64-live.{img,iso,
+MANIFEST}`; evidence `docs/assets/a5-live-gui-20261229.log`. With the
+producer/consumer CI stages (`e48c517`) and the verified setup-pull
+boundary (`fd885ca`), the minimal-image item is complete. A1's
+close-out is mid-flight (sweep + doc drift + the onboarding port fix
+landed; the vm ci run pending).
+
 **2026-12-29 morning (08:2x–09:4x) — dispatch, usage cap, take-over.**
 The 08:03 window dispatched all four fronts (A4 continuation, A1
 close-out, A2, A3); the usage cap swept them within minutes (resume
