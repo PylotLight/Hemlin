@@ -1,12 +1,12 @@
-/// Hemlin NAS daemon package (Blood 0.0.25).
+/// Hemlin NAS daemon package (Blood 0.0.26).
 /// Mirrors wallfish/native/server/package.blood: one C host translation
 /// unit behind the hemlin_srv_* FFI boundary. No TLS in the PoC — the host
 /// layer terminates it later (OpenSSL), Blood stays plaintext on-LAN.
 Package {
     name: "hemlin.nasd"
-    // Pin the whole checkout to Blood 0.0.25 (docs/blood-0.0.25-upgrade.md).
-    // Dispatch needs `blood toolchain install 0.0.25` once per machine.
-    toolchain: "0.0.25"
+    // Pin the whole checkout to Blood 0.0.26 (docs/blood-0.0.26-upgrade.md).
+    // Dispatch needs `blood toolchain install 0.0.26` once per machine.
+    toolchain: "0.0.26"
     caps: [.Env, .Fs, .Stdio]
     entry: "hemlin.nasd.main"
     ffi: .Some { value: Ffi {

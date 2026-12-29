@@ -152,10 +152,10 @@ The recorded decision surface is
 | Downgrade story | Partial | Same-build rollback proven; distinct-version downgrade with persistent data remains a production gate. |
 
 Thorn risks — **A2 recheck:** the MIT notice covers only Blood runtime
-and PsychoScript; redistribution remains blocked. Pinned Blood release
-versus our 0.0.25 → Thorn's src compiles under 0.0.25 (the embed
-experiment, and `thorn/project.js` now pins `blood-bin@0.0.25` — the
-vendoring seds are settled); glibc ≤2.36 → libc@2.36 = Debian 12,
+and PsychoScript; redistribution remains blocked. After the 0.0.25
+embed experiment, `thorn/project.js`, `thorn.lock` and the staged SDK
+moved together to [Blood 0.0.26](blood-0.0.26-upgrade.md).
+glibc ≤2.36 → libc@2.36 = Debian 12,
 host-agnostic via the store loader. Still open: **Linux ARM64 is
 cross-compile only** (upstream issue drafted; host-build + cache is the
 interim) and **registry mirror hosting for the air-gapped NAS**.
@@ -211,7 +211,7 @@ interim) and **registry mirror hosting for the air-gapped NAS**.
 | Homebrew tap + formula | Done (published) | `PylotLight/homebrew-tap` with `Formula/hemvm.rb`, now serving **0.3.4** (tap bump `4104cfb`), OS pin 0.2.0; `brew upgrade` verified from a clean prefix. The umbrella's mirror formula died with the archive. |
 | N4 isolated-prefix gate | **Done** (2026-12-28, re-run at 0.3.0) | The clean-tap + by-name fixture loop closed c31's open items — see [formula-plan.md](formula-plan.md): `brew install pylotlight/tap/hemvm` from the tap, `--version`/`--help` match, `codesign --verify` on the installed `libexec/hemvm-vm`, and the scratch-HOME fresh/legacy `status` pair plus `brew upgrade` + re-smoke + uninstall byte-identity. The boundary act re-ran it at 0.3.0 (isolated scratch prefix, clean tap, `brew trust`, 🍺 8 files / 13.7 MB): `hemvm 0.3.0`, `--help` byte-exact against the published asset, valid adhoc signature, fresh scratch-HOME `status` rc 0. |
 | Umbrella source shedding | Superseded by the restructure | The shedding punch list closed with the archive: the umbrella died as `hemlin-umbrella` (local mirror deleted), `hemlin-os` → `hemlin`, and CI checks child SHAs on the self-hosted runners. This repo is the product/OS state of record; the hemvm clone the VM/CLI state of record. |
-| Blood toolchain discipline | Done | 0.0.25 pinned everywhere; upgrade notes, API diff and byte-identical builds recorded. |
+| Blood toolchain discipline | Done | [0.0.26](blood-0.0.26-upgrade.md) pinned in both workspaces, standalone packages, Thorn SDK and Linux builds; release checksums, migration and gates recorded. |
 
 ## 9. Discrepancies and follow-up checklist
 

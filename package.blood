@@ -1,0 +1,6 @@
+// boot is both a tools dependency and a standalone host program.
+// Blood 0.0.26 requires the workspace root to select that entry.
+Package {
+    name: "hemlin"
+    entry: "hemlin.boot.main"
+}

@@ -42,8 +42,9 @@ replay both green on img `05f6db65…`, iso `51d73940…`.
 
 - **nasd ABI + shipping (H1.2, cutover A3).** The de-facto decision
   has landed: nasd ships **in the image**, built by the blood
-  toolchain (`BLOOD_CPU=generic blood build --release`, blood 0.0.25;
-  both the daemon and runtime manifests carry it), with privileged
+  toolchain (`BLOOD_CPU=generic blood build --release`, now
+  [Blood 0.0.26](blood-0.0.26-upgrade.md); check the specific image's
+  `blood=` manifest line for its build version), with privileged
   NAS ops through the **scoped guest helper** (`16def86`:
   `hemlin-helper.socket`, `/opt/hemlin/bin/helper`, the `/nfs` +
   useradd paths) instead of a root HTTP process. The cutover A3 gate

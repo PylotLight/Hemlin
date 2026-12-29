@@ -1,7 +1,7 @@
 /// The hemlin-os child's workspace manifest: the boot-qualification
 /// package alone — the lifecycle CLI stays in hemlin-vm (docs/repo-split.md).
 /// Extracted as workspace.blood in the child checkout. The toolchain pin
-/// is root-only for members (docs/blood-0.0.25-upgrade.md).
+/// is root-only for members (docs/blood-0.0.26-upgrade.md).
 Workspace {
     members: [
         "boot",
@@ -11,5 +11,5 @@ Workspace {
         "web/blood",
         "web/blood/live",
     ]
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
 }

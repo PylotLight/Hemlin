@@ -72,6 +72,7 @@ priv fn slots(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails
 }
 
 @tag("slots")
+@timeout(ms: 600000) // Multiple QEMU boots, including deliberate failed trials.
 test "A/B promotion, rollback and corruption fallback" {
     provide { std.sys.Host } {
         let dir = scratch()?

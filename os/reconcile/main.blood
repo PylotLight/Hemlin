@@ -157,7 +157,7 @@ test "runtime cannot select NAS or portal roles" {
 }
 
 test "bootstrap requires canonical embedded metadata and accepts no role overrides" {
-    let header = "schema=2\nproduct=hemlin-os\narch=aarch64\nplatform=virt\nformat=ext2\ntarget=bootstrap\nprofile=bootstrap\npayload=kernel+rootfs+ssh+thorn-import\nbase_abi=1\nversion=1\nsource=0123456789012345678901234567890123456789\nblood=0.0.25\nkernel=7.3.11\n"
+    let header = "schema=2\nproduct=hemlin-os\narch=aarch64\nplatform=virt\nformat=ext2\ntarget=bootstrap\nprofile=bootstrap\npayload=kernel+rootfs+ssh+thorn-import\nbase_abi=1\nversion=1\nsource=0123456789012345678901234567890123456789\nblood=0.0.26\nkernel=7.3.11\n"
     assert plan(header, "hemlin_host") == "bootstrap"
     assert plan(header, "quiet") == "off"
     assert plan(header, "hemlin_host hemlin_role=nas-full") == "invalid"

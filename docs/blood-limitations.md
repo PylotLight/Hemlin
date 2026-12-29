@@ -1,5 +1,8 @@
 # Blood limitations that affect Hemlin
 
+Current pin: [Blood 0.0.26](blood-0.0.26-upgrade.md), store vintage
+`#33f2e756`, cache format 43. The observations below are historical.
+
 Checked 2026-12-27 with Blood 0.0.24 and re-checked on the 0.0.25 pin
 bump — no row changed (same store vintage `#e480e909`, cache format 37
 on disk, `share/skill/pkg.sig` byte-identical). The
@@ -11,7 +14,7 @@ observations.
 
 | Constraint | Evidence on 0.0.24 | Action |
 | --- | --- | --- |
-| Homebrew launcher lags | Outside the checkout `blood --version` reports 0.0.19. In both packages it reports the pinned version (0.0.25). | Install with `blood toolchain install 0.0.25` and keep both manifest pins in sync. |
+| Homebrew launcher lags | The launcher's version outside a checkout can differ from the package compiler. | Install with `blood toolchain install 0.0.26` and keep manifest pins in sync. |
 | Minimum checkout pin advanced | The 0.0.24 binary refused `lint --offline` in scratch packages pinned to 0.0.22 and 0.0.23. The diagnostic names 0.0.24 as the floor. | Use `BLOOD_TOOLCHAIN=local` with the new compiler during a trusted migration only. |
 | Linux compiler required for offline builds | Both Linux archives passed SHA-256 verification. `file` and both platform preflights checked ELF architecture. | Mount the appropriate vendor tree at `/blood`. The guest uses Linux ARM64. Include the lockfile in both build inputs. |
 
