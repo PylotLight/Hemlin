@@ -305,6 +305,14 @@ should record which engine the reference actually runs.
   tests/instances.sh drove the stale `vm`-prefixed CLI shape
   (`clone`/`list`/`profiles`/`status`/`delete` are top-level now).
   native-qemu's image contract is A4's (settlement 3 above).
+  **The sixth fell too (11:5x):** instances' real bug was `citest-$` —
+  `9e86a7c` dropped the PID suffix's second `$`, and the literal `$`
+  fails the CLI's alphanumeric instance-name rule (`vm clone` shape was
+  right all along; hemvm-tools is the tools binary). `citest-$$` →
+  **PASS (1s)**. All five A1 fixes committed + pushed (`35781eb`);
+  the final full matrix runs in background — expected 29 pass / 2 fail
+  (native-qemu + cutover, both A4's) / 3 skip. When it lands: **A1
+  DONE on the tooling scope.**
 - **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
   mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
   sessions errored on the same limit; A4's continuation failed just
