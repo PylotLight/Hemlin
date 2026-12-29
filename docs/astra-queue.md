@@ -47,12 +47,12 @@ here.
 
 ## Phase 1 — refinement / implementation of what we have
 
-**A1. Finish the Blood tooling migration** *(qwen child in flight: hemlin
-`tools/` at 70/71; vm-repo `build.blood` complete ~3400 lines with
-main/ci/tests being written)*. Green `blood test` + `blood lint` in both
-repos; commit `tools/`; replace superseded sh entry points; wire
-`ci.blood` into `.github/workflows/ci.yml`; docs updated. **Blocks A5** —
-the ISO builder uses the new tooling.
+**A1. DONE · 2026-12-29 — Blood tooling migration + scripts close-out.**
+Both repos' `tools/` packages and CI matrices landed (`hemlin` `20b9c03`,
+`hemvm` `529cc4b`): all CI-driven `tests/*.sh` converted to tagged Blood
+batches, `tools/ci.blood` rewired to `blood test --tag`, `blood lint`
+clean across all packages, full HemVM CI matrix `GP4HuP` **26 passed, 1
+failed (`cutover`), 4 skipped**. Fixture/guest/vendored sh stay by design.
 
 **A2. DONE · 2026-12-29 — [Thorn hardening (item 28)](thorn-delivery.md).**
 HemVM `bcf0030` and Hemlin `fd6c82d`: locked profiles and GC, registry
@@ -256,6 +256,19 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+- **A1 SCRIPTS CLOSE-OUT + KUBECONFIG REGISTRATION — LANDED (16:15,
+  pushed).** `hemvm` `529cc4b` closes out the VM scripts sweep (13
+  CI-driven `tests/*.sh` → tagged Blood batches across `boot/` and
+  `tools/`, `blood-lint.json` allows `sleep_in_test`,
+  `tests/integration.blood` drops the redundant deleted
+  `tests/vm-transport.sh` call covered by `cli-lifecycle`'s
+  `vm-transport` tag step), pairing with `hemlin` `20b9c03` — **A1 is
+  DONE.** Separately, `hemvm` `f69737b` lands colima-style kubeconfig
+  registration (staged-first merge into `~/.kube/config`, `.hemvm`
+  backups, `current-context` preserved, delete cleanup; compiled clean
+  and live-verified against `hemlin`). Full CI matrix (`GP4HuP`):
+  **26 passed, 1 failed (`cutover`, known A4 gate), 4 skipped** — all
+  4 previously red lint/lifecycle stages and all 13 sweep stages GREEN.
 - **A4 NATIVE GATE — DONE (13:1x, parent take-over).** Stage 5 qualified
   both presets natively across seedless restart: the reference generation
   `b72af0d` verified portal + admin + local share, Docker volume and
