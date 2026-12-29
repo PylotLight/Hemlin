@@ -66,6 +66,14 @@ fn expect_elf(path: str, machine: str) -> bool needs { std.sys.Process, std.sys.
     false
 }
 
+// The outer `blood run` sets a recursion guard. A new launcher invocation
+// must resolve the child package's pin instead of running the brew version.
+fn blood_command(dir: str, argv: Vec<str>) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = hemlin.boot.command_at(dir, argv)
+    cmd.env = .Some(env_minus(["BLOOD_TOOLCHAIN_ACTIVE"]))
+    cmd
+}
+
 // --- build boot / build cli ---------------------------------------------------
 
 // The boot-qualification CLI (boot/) — the OS repo's entry point for the
@@ -83,7 +91,7 @@ pub fn build_boot(root: str) -> u8 needs {
     let stale = try { needs_rebuild(out, inputs)? } catch { std.sys.IoError { .. } => return 1u8 }
     if !stale { return 0u8 }
     std.sys.Fs.make_dir_all("$root/bin")?
-    let cmd = hemlin.boot.command_at(pkg, ["blood", "build", "--release"])
+    let cmd = blood_command(pkg, ["blood", "build", "--release"])
     for flag in split_words(flags) { std.sys.arg(mut cmd, flag) }
     std.sys.arg(mut cmd, "-o")
     std.sys.arg(mut cmd, out.clone())
@@ -104,7 +112,7 @@ pub fn build_cli(root: str) -> u8 needs {
     let stale = try { needs_rebuild(out, package_inputs("$root/cli")?)? } catch { std.sys.IoError { .. } => return 1u8 }
     if !stale { return 0u8 }
     std.sys.Fs.make_dir_all("$root/bin")?
-    let cmd = hemlin.boot.command_at("$root/cli", ["blood", "build", "--release"])
+    let cmd = blood_command("$root/cli", ["blood", "build", "--release"])
     for flag in split_words(flags) { std.sys.arg(mut cmd, flag) }
     std.sys.arg(mut cmd, "-o")
     std.sys.arg(mut cmd, out.clone())
@@ -125,14 +133,14 @@ pub fn build_portal(root: str) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.make_dir_all("$root/target")?
-    let live = hemlin.boot.command_at(root, ["blood", "build", "portal_live.root", "-o", "target/live.wasm",
+    let live = blood_command(root, ["blood", "build", "portal_live.root", "-o", "target/live.wasm",
         "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z"])
     live.stdout = .Inherit
     live.stderr = .Inherit
     live.timeout_ns = 1800000000000u64
     let lstatus = std.sys.Process.run_status(live)?
     if !exit_ok(lstatus) { return 1u8 }
-    let site = hemlin.boot.command_at(root, ["blood", "build", "portal.main", "-o", "target/portal-build"])
+    let site = blood_command(root, ["blood", "build", "portal.main", "-o", "target/portal-build"])
     site.stdout = .Inherit
     site.stderr = .Inherit
     site.timeout_ns = 1800000000000u64
@@ -372,14 +380,14 @@ fn smoke_capture(url: str, extra: Vec<str>) -> str needs { std.sys.Process } fai
 // The ARM64 image builder (build-runtime.sh) — one definition, run as
 // the standalone guestbuilder script on the host or the guest.
 pub fn build_runtime(root: str, target: str, check: bool) -> u8 needs {
-    std.sys.Process, std.sys.Stdio
+    std.sys.Process, std.sys.Stdio, std.sys.Env
 } fails { std.sys.IoError } {
     let script = "$root/tools/guestbuilder.blood"
     let argv: Vec<str> = ["blood", "run", script, "--"]
     if check { argv.push("--check") }
     argv.push("--target")
     argv.push(target.clone())
-    let cmd = hemlin.boot.command_at(root, argv)
+    let cmd = blood_command(root, argv)
     cmd.stdout = .Inherit
     cmd.stderr = .Inherit
     cmd.timeout_ns = 0u64
@@ -1295,7 +1303,7 @@ pub fn native_daemon_test(root: str, offline: bool) -> u8 needs {
 } fails { std.sys.IoError, std.Malformed } {
     let flags = blood_flags()
     std.sys.Fs.make_dir_all("$root/bin")?
-    let build = hemlin.boot.command_at("$root/nasd", ["blood", "build", "--release"])
+    let build = blood_command("$root/nasd", ["blood", "build", "--release"])
     for flag in split_words(flags) { std.sys.arg(mut build, flag) }
     std.sys.arg(mut build, "-o")
     std.sys.arg(mut build, "$root/bin/hemlin-nasd-native")

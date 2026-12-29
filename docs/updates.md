@@ -12,9 +12,10 @@ Use a private directory on a local filesystem and trusted build inputs.
 Run from the repository root with Blood 0.0.26 installed.
 
 ```sh
-bash scripts/vm.sh slots bin/slots stage --images bin/os-daemon
-bash scripts/vm.sh slots bin/slots boot
-bash scripts/vm.sh slots bin/slots status
+blood run tools -- build boot
+bin/hemlin-boot slots bin/slots stage --images bin/nas-full
+bin/hemlin-boot slots bin/slots boot
+bin/hemlin-boot slots bin/slots status
 ```
 
 Repeat stage and boot with the next build. To return to the previous
@@ -26,7 +27,8 @@ First installation has no fallback and requires restaging after exhaustion.
 SHA-256 readback detects corruption. Source authentication remains the
 responsibility of the build pipeline.
 
-`bash scripts/ci.sh --strict slots` uses the same build in both slots.
+`(cd boot && BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots)`
+uses the same build in both slots.
 Production gates still include firmware boot counting, watchdog reset,
 signed release verification and a downgrade across distinct versions
 with persistent data. Block irreversible schema migrations while the

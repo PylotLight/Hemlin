@@ -62,9 +62,8 @@ pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pr
     let source = if args.len() == 5 { args[4].clone() } else { "bin/nas-full" }
     require(!root.is_empty() && !root.starts_with("-"), "Invalid slot root")?
     std.sys.Fs.make_dir_all(root)?
-    let lock = std.sys.Fs.open("$root/.lock", .ReadWriteCreateNoFollow)?
-    defer std.sys.Fs.close_quiet(move lock)
-    std.sys.Fs.lock(lock, .Exclusive)?
+    let lock = std.sys.Fs.lock_path("$root/.lock")?
+    defer std.sys.Fs.Lock.release(move lock)
     let path = "$root/slots.json"
     let state = read_slots(path)?
     let other = if state.active == .Some("A") { "B" } else { "A" }

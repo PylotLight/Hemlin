@@ -56,7 +56,8 @@ bytes; a source upgrade does not change old manifests.
 | Change | Resolution |
 | --- | --- |
 | A dependency's `entry` no longer makes it a host program | The root `package.blood` in each checkout selects `hemlin.boot.main`. Boot can still be linked as a library by tools and the lifecycle CLI. The boot build also tracks the workspace pin for rebuilds. |
-| `Fs.lock_path` rejected in the slots build | Open the lock file without following symlinks, take a blocking exclusive lock and defer descriptor close. Allow ten minutes for the entire multi-boot QEMU test; 30 seconds expired mid-trial. |
+| Nested builds used the launcher | `blood run` sets `BLOOD_TOOLCHAIN_ACTIVE=1`. Inheriting it made the Homebrew launcher run 0.0.19, which rejected `Fs.lock_path` and lost the Mac console's callbacks. Clear it before invoking another launcher so the package pin takes effect. The original slots lock works on 0.0.26. |
+| Multi-boot timeout | Allow ten minutes for the complete slots test; the 30-second default expired mid-trial. |
 | Restricted calls to `@export` | WASM exports and `bw_root` exercise the same private island helpers. Rebuilt the hashed portal bundle and all six live pages. |
 | Verifier borrow rejection | Match upstream 0.0.26's `std.Storable` bounds for actions, observations and snapshots in `verify.refine_in` and its four `Spec` wrappers. The SDK stages the vendored sources. |
 | Thorn SDK | `project.js` and `thorn.lock` select `blood-bin@0.0.26` with the verified macOS and Linux x86-64 digests. The library-only workspace omits the absent upstream CLI. See [HemVM's bootstrap instructions](https://github.com/PylotLight/hemvm/blob/main/docs/blood-0.0.26-upgrade.md). |
@@ -74,11 +75,12 @@ migration. The package checks required no new capability grants.
 | Hemlin workspace | `blood check` passed. From `boot/`, `blood test --skip-tag slots` passed **71/71**, including 12 tools tests. |
 | Hemlin strict matrix | **8/8**: host-c, portal, blood-boot, blood-reconcile, blood-nasd, native-daemon, onboard and lima-offline. Portal: 14 tests, 105 assertions. Boot: 1 test plus the separate slots run. Reconcile: 4/4. nasd: 1/1. |
 | Slots | **1/1** from `boot/` with `BLOOD_NO_VERDICT_CACHE=1 blood test hemlin.boot --tag slots` against `bin/nas-full`. Includes promotion, rollback, failed readiness and corruption fallback. |
-| Portal | `blood run tools -- build portal` succeeded. The generated `live.8e881b589fd6.wasm` has no imports, exports all eight `bw_*` entry points and returned `0x42574f50` from `bw_root(0)` in Bun. |
+| Portal | `blood run tools -- build portal` succeeded. The generated `live.d04e8cba82e5.wasm` has no imports, exports all eight `bw_*` entry points and returned `0x42574f50` from `bw_root(0)` in Bun. |
 | Production | **2/2**: `minimal-base` (20 s) and `minimal-vm` (10 s). Guest UEFI and filesystem markers passed, manifest verified; 16,777,216-byte IMG SHA-256 `ffc776d6fdb344af8b0e2775212e3e7b364e4fb56e62849718f86541d4ed1fe8`. |
-| Linux inputs | Both `build nasd --check` preflights passed (linux/arm64 and linux/amd64). |
+| Linux inputs | Both `build nasd --check` preflights passed (linux/arm64 and linux/amd64). `build os --check` resolved all five Buildroot profiles. |
 | Fedora ARM64 | Fresh copies of the checkout sources built with `BLOOD_CPU=generic`, `--release --opt z --lto full`. AArch64 ELF SHA-256 prefixes: Hemlin nasd `329fc74dc598`, reconcile `7c883eb0f4c9`, HemVM nasd `bdf41b4396c8`. |
 | Thorn | Fresh staging from the vendored tree with the native dependency cache produced `BLOOD_VERSION=0.0.26`. `blood check hemvm.cli` passed, as did `blood check` in `thorn/`. |
+| Thorn inventory | Offline profile selection, uninstall, rollback and GC passed. The reviewed inventory covers 250 vendor and 630 registry files; artifact tests passed **4/4** (62 assertions). Distribution remains blocked at M1.6. |
 
 ## Cache and protocol
 
