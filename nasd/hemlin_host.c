@@ -58,7 +58,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HEMLIN_VERSION "0.4.0"
+#define HEMLIN_VERSION "0.4.1"
 #define HEMLIN_PORT 8199
 #define MAX_JOBS 16
 #define MAX_DISK_MB (16ULL * 1024 * 1024) /* 16 TiB cap on size_mb */

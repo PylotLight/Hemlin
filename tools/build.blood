@@ -401,10 +401,12 @@ pub fn build_runtime(root: str, target: str, check: bool) -> u8 needs {
 const BUILDROOT_INPUTS: [str; 17] = ["Config.in", "Config.in.legacy", "Makefile", "Makefile.legacy",
     "COPYING", "arch", "board", "boot", "configs", "docs", "fs", "linux", "package", "support",
     "system", "toolchain", "utils"]
-const DL_PACKAGES: [str; 22] = ["busybox", "linux", "toolchain-external-arm-aarch64", "e2fsprogs",
+const DL_PACKAGES: [str; 35] = ["busybox", "linux", "toolchain-external-arm-aarch64", "e2fsprogs",
     "util-linux", "fakeroot", "libzlib", "libarchive", "acl", "attr", "pkgconf", "patchelf", "m4",
     "autoconf", "automake", "libtool", "gettext-tiny", "bison", "flex", "libopenssl", "dropbear",
-    "libxcrypt"]
+    "libxcrypt", "ca-certificates", "kmod", "iptables", "iproute2", "ipset", "ethtool",
+    "conntrack-tools", "libcurl", "libnftnl", "libmnl", "libnfnetlink", "libnetfilter_conntrack",
+    "libnetfilter_cttimeout"]
 
 fn input_paths(br: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let paths: Vec<str> = Vec.new()
@@ -420,49 +422,45 @@ fn valid_target(target: str) -> bool {
     target == "sbc-minimal" || target == "cloud-base" || target == "nas-full" || target == "runtime" || target == "bootstrap"
 }
 
-// Build on a fresh Linux filesystem. Bind inputs read-only and copy them
-// before invoking Buildroot (host shares can be case-insensitive).
+// Copy only selected inputs through the Docker API. The daemon may be
+// inside a VM without any access to the Mac filesystem.
+fn docker_send(id: str, dest: str, root: str, paths: Vec<str>)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    // Docker cannot restore macOS provenance xattrs on a Linux filesystem.
+    // COPYFILE_DISABLE alone suppresses AppleDouble files but leaves PAX attrs.
+    let tar: Vec<str> = ["tar", "--no-xattrs", "--no-acls", "-cf", "-"]
+    for path in paths { tar.push(path.clone()) }
+    let sent = pump(tar, root, env_with(["COPYFILE_DISABLE=1"]), ["docker", "cp", "-", "$id:$dest"],
+        "", env_with(Vec.new()), "")?
+    hemlin.boot.require(sent, "Failed to send Docker build inputs to $dest")?
+}
+
+fn remove_builder(id: str) needs { std.sys.Process, std.sys.Stdio } {
+    if !try_quiet(hemlin.boot.command_at("", ["docker", "rm", "-f", id.clone()])) {
+        std.sys.Stdio.eprintln("Could not remove temporary builder $id")
+    }
+}
+
 fn docker_os(root: str, target: str, br: str, vendor: str, der: str, check: bool) -> u8 needs {
     std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
     let image = "hemlin-build:fedora45-arm64"
     let repo = std.path.resolve(root)?
     let source = hemlin.boot.checked(hemlin.boot.command_at(root, ["git", "rev-parse", "HEAD"]))?.trim().clone()
-    let argv: Vec<str> = ["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64",
-        "-e", "HEMLIN_SOURCE=$source", "-e", "BLOOD_CPU=generic",
-        "-e", std.text.concat("JOBS=", std.sys.Env.var("JOBS").unwrap_or("2")),
-        "-v", std.text.concat(std.path.resolve(br)?, ":/br:ro"),
-        "-v", std.text.concat(std.path.resolve(vendor)?, ":/compiler:ro"),
-        "-v", "$repo/tools/guestbuilder.blood:/inputs/guestbuilder.blood:ro"]
-    let tree: Vec<str> = ["os", "VERSION"]
+    let tree: Vec<str> = ["os", "VERSION", "tools/guestbuilder.blood"]
     if target != "runtime" && target != "bootstrap" { tree.push("nasd"); tree.push("web/portal"); tree.push("web/index.html") }
-    for path in tree {
-        hemlin.boot.require(std.sys.Fs.exists("$repo/$path")?, "Missing input $path")?
-        argv.push("-v"); argv.push("$repo/$path:/inputs/$path:ro")
-    }
+    for path in tree { hemlin.boot.require(std.sys.Fs.exists("$repo/$path")?, "Missing input $path")? }
     for path in BUILDROOT_INPUTS { hemlin.boot.require(std.sys.Fs.exists("$br/$path")?, "Missing Buildroot input $path")? }
     hemlin.boot.require(std.sys.Fs.exists("$vendor/std-store/sysroot.k2")? && std.sys.Fs.exists("$vendor/share")?, "Incomplete compiler")?
     hemlin.boot.require(env_value("GUESTAGENT", "").is_empty(), "Docker OS builds do not embed a Lima guest agent")?
-    if target == "bootstrap" {
-        argv.push("-v"); argv.push(std.text.concat(std.path.resolve(der)?, ":/inputs/release.der:ro"))
-        argv.push("-v"); argv.push("$repo/bin/thorn-import:/inputs/thorn-import:ro")
-    } else {
-        let thorn = env_value("THORN", "")
-        if !thorn.is_empty() { argv.push("-v"); argv.push(std.text.concat(std.path.resolve(thorn)?, ":/inputs/thorn:ro")) }
-    }
     let script = r#"set -euo pipefail
 test "$(uname -sm)" = "Linux aarch64"
 dnf -y --setopt=install_weak_deps=False install make cmake gcc-c++ rsync unzip wget which patch diffutils \
   perl perl-Data-Dumper perl-FindBin perl-File-Compare perl-File-Copy perl-Thread-Queue \
   bc bison flex xz bzip2 gzip cpio file git openssl-devel ncurses-devel findutils gawk sed tar python3
 profile=$1
-shift
-mkdir -p /work/buildroot/dl
 cd /work
-for part in "$@"; do cp -a "/br/$part" buildroot/; done
-if test -d /br/dl; then cp -a /br/dl/. buildroot/dl/; fi
-cp -a /inputs/. .
-cp -a /compiler compiler
+mv tools/guestbuilder.blood .
 export BUILDROOT=/work/buildroot BR2_DL_DIR=/work/buildroot/dl BLOOD_DIR=/work/compiler
 if test "$profile" = bootstrap; then
   export HEMLIN_IMPORT=/work/thorn-import HEMLIN_RELEASE_DER=/work/release.der
@@ -471,27 +469,51 @@ if test -f thorn; then export HEMLIN_THORN=/work/thorn; fi
 if ! "$BLOOD_DIR/blood" run guestbuilder.blood -- --target "$profile" 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then
   tail -80 build.log >&2
   exit 1
-fi
-cd "bin/$profile"
-cp Image rootfs.ext2 MANIFEST /out/
-chmod 644 /out/{Image,rootfs.ext2,MANIFEST}"#
+fi"#
     if check {
         let _ = hemlin.boot.capture(["bash", "-n", "-c", script.clone()])?
         print_line("Docker inputs ready for $image ($target). No daemon or network used.")?
         return build_runtime(repo, target, true)?
     }
-    let dest = "$repo/bin/$target"
+    let output = env_value("OS_OUTPUT", "$repo/bin")
+    hemlin.boot.require(output.starts_with("/"), "HEMLIN_OS_OUTPUT must be an absolute directory")?
+    let dest = "$output/$target"
     std.sys.Fs.make_dir_all(dest)?
     let temp = hemlin.boot.capture(["mktemp", "-d", "$dest/.docker.XXXXXXXX"])?.trim().clone()
     defer clean_tree_local(temp.clone())
-    argv.push("-v"); argv.push("$temp:/out")
-    argv.push(image); argv.push("bash"); argv.push("-c"); argv.push(script); argv.push("bash"); argv.push(target.clone())
-    for path in BUILDROOT_INPUTS { argv.push(path.clone()) }
-    let run = hemlin.boot.command_at("", argv)
+    // Stage the directory structure and the profile-specific inputs before
+    // creating the container. Keep the existing host importer untouched.
+    let work = "$temp/work"
+    std.sys.Fs.make_dir_all("$work/buildroot/dl")?
+    std.sys.Fs.make_dir_all("$work/compiler")?
+    if target == "bootstrap" {
+        std.sys.Fs.copy_file(der, "$work/release.der")?
+        let go = hemlin.boot.command_at("$repo/os/thorn", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", "$work/thorn-import", "./cmd/import"])
+        go.env = .Some(env_with(["CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64"]))
+        let _ = hemlin.boot.checked(go)?
+    } else {
+        let thorn = env_value("THORN", "")
+        if !thorn.is_empty() { std.sys.Fs.copy_file(thorn, "$work/thorn")? }
+    }
+    let id = hemlin.boot.capture(["docker", "create", "--pull=never", "--platform", "linux/arm64",
+        "-e", "HEMLIN_SOURCE=$source", "-e", "BLOOD_CPU=generic",
+        "-e", std.text.concat("JOBS=", std.sys.Env.var("JOBS").unwrap_or("2")),
+        image, "bash", "-c", script, "bash", target.clone()])?.trim().clone()
+    hemlin.boot.require(id.len() == 64 && !id.starts_with("-"), "Invalid Docker container ID")?
+    defer remove_builder(id)
+    let _ = hemlin.boot.capture(["docker", "cp", work, "$id:/"])?
+    docker_send(id, "/work/buildroot", br, input_paths(br)?)?
+    docker_send(id, "/work/compiler", vendor, ["blood", "std-store", "share"])?
+    docker_send(id, "/work", repo, tree)?
+    let run = hemlin.boot.command_at("", ["docker", "start", "--attach", id.clone()])
     run.stdout = .Inherit
     run.stderr = .Inherit
     run.timeout_ns = 0u64
     if !exit_ok(std.sys.Process.run_status(run)?) { return 1u8 }
+    for name in ["Image", "rootfs.ext2", "MANIFEST"] {
+        let _ = hemlin.boot.capture(["docker", "cp", "$id:/work/bin/$target/$name", "$temp/$name"])?
+        hemlin.boot.require(std.sys.Fs.stat("$temp/$name")?.kind == .File, "Expected regular artifact $name")?
+    }
     let manifest = hemlin.boot.load("$temp/MANIFEST")?.lines()
     hemlin.boot.require(manifest.contains("target=$target"), "Unexpected image target")?
     for name in ["Image", "rootfs.ext2"] {
@@ -557,7 +579,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
             std.sys.Stdio.eprintln("Bootstrap requires a public Ed25519 HEMLIN_RELEASE_DER and no guest agent or Thorn SDK")
             return 1u8
         }
-        if !check {
+        if !check && builder != "docker" {
             let repo = std.path.resolve(root)?
             std.sys.Fs.make_dir_all("$repo/bin")?
             let go = hemlin.boot.command_at("$repo/os/thorn", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", "$repo/bin/thorn-import", "./cmd/import"])

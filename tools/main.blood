@@ -15,7 +15,9 @@ Usage:
   blood run tools -- <verb>   (from the checkout root)
 
   build os [--check] [--target sbc-minimal|cloud-base|nas-full|runtime|bootstrap] [--builder lima|docker]
-      Build Hemlin from source in the Fedora guest; publish bin/<target>.
+      Build Hemlin from source. Docker uses the selected daemon and
+      copies build inputs over its API. Set HEMLIN_OS_OUTPUT to an
+      absolute directory to stage <target> separately from bin/.
   build runtime [--check | --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]
       The ARM64 image builder itself (Buildroot + the image contract).
   build boot

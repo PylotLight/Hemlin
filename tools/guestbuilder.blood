@@ -92,6 +92,7 @@ const K3S_VERSION: str = "v1.37.4%2Bk3s1"
 const K3S_DIGEST: str = "01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0"
 const RUNTIME_FILES: [str; 4] = ["usr/bin/hemlin-nasd", "usr/libexec/hemlin-restore-nas",
                                  "usr/libexec/hemlin-nas", "usr/share/hemlin/web"]
+const ROSETTA_KERNEL_OPTS: [str; 3] = ["FUSE_FS", "VIRTIO_FS", "BINFMT_MISC"]
 const RUNTIME_KERNEL_OPTS: [str; 7] = ["VETH", "BRIDGE_NETFILTER", "VXLAN", "CGROUP_BPF",
                                        "OVERLAY_FS", "NET_NS", "NF_NAT"]
 const RUNTIME_PKGS: [str; 6] = ["DOCKER_ENGINE", "DOCKER_CLI", "CONTAINERD", "RUNC",
@@ -233,6 +234,12 @@ fn check_mode(br: str, profile: str, target: str, compiler: str) -> u8 needs {
     require_config(load("$tmp/.config")?, profile, target)?
     let fragment = "os/board/virt/$target.fragment"
     require(std.sys.Fs.exists(fragment)? && std.sys.Fs.stat(fragment)?.len > 0u64, "Empty $fragment")?
+    if profile == "bootstrap" {
+        let requested = load("os/board/virt/linux.fragment")?.lines()
+        for opt in ROSETTA_KERNEL_OPTS {
+            require(requested.contains("CONFIG_$opt=y"), "Missing bootstrap request CONFIG_$opt=y")?
+        }
+    }
     let desc = capture(["file", "-L", compiler.clone()])?
     require(desc.contains("ELF") && desc.contains("aarch64"), "Expected an aarch64 compiler: $desc")?
     say("Inputs checked for $profile")?
@@ -348,6 +355,9 @@ fn build_locked(br: str, profile: str, target: str, compiler: str, out: str, des
             require(!std.sys.Fs.exists("$out_abs/target/$path")?, "Unexpected bootstrap file: $path")?
         }
         let config = load("$out_abs/build/linux-$kernel/.config")?.lines()
+        for opt in ROSETTA_KERNEL_OPTS {
+            require(config.contains("CONFIG_$opt=y"), "Bootstrap kernel lacks CONFIG_$opt=y")?
+        }
         for item in ["CGROUPS", "NAMESPACES", "NF_CONNTRACK", "IP_NF_NAT", "IP6_NF_NAT", "NF_TABLES", "IP_NF_IPTABLES_LEGACY", "IP6_NF_IPTABLES_LEGACY"] {
             require(config.contains("CONFIG_$item=y"), "Missing CONFIG_$item")?
         }
