@@ -1,5 +1,7 @@
 # End-to-end: docker pull → cluster automatically
 
+> Historical record. Shell commands and earlier project names are preserved here. Use the [user guide](user-guide.md) for current commands and the [status report](status.md) for qualification results.
+
 Status: 2026-12-27 overnight, item 6 of `docs/next-queue.md`.
 
 "Full e2e like it works for Colima": `docker pull` an image and have it

@@ -1,5 +1,7 @@
 # Build queue (6–23)
 
+> Historical record. Shell commands and earlier project names are preserved here. Use the [user guide](user-guide.md) for current commands and the [status report](status.md) for qualification results.
+
 **Two-repo layout (2026-12-28):** the umbrella repo was deleted and
 `hemlin-os` renamed to `hemlin` (this repo); only `hemlin` (OS/product,
 with the fleet docs) and `hemvm` (VM/CLI) remain. Queue references below
@@ -166,7 +168,7 @@ require selected offline stages. The umbrella allows skips.
 [C1 and R2](review-a39.md#ci-cleanup-and-distribution) cover runner
 isolation, required checks and the outstanding strict release matrix.
 
-Implemented in [the CI runner](../scripts/ci.sh). Original requirements follow.
+The [Blood CI runner](../tools/ci.blood) replaced the original shell script. Original requirements follow.
 
 - `scripts/ci.sh`: run the full offline suite with a summary matrix —
   `scripts/test-host.sh`, cli+nasd `blood test && blood lint`,

@@ -6,23 +6,20 @@ Complete usage reference for running **HemVM** (macOS VM & container manager) an
 
 ## 1. How the Stack Fits Together
 
-Hemlin splits the operating system cleanly into three layers:
+`hemvm start` manages Fedora through Lima. `hemvm load iso` boots x86_64 media under QEMU. The diagram below describes the separate ARM64 `native enroll-bootstrap` workflow.
 
 ```text
 ┌───────────────────────────────────────────────────────────────────┐
 │  3. Persistent State Disk (/dev/vdb → /run/state → /var/lib)      │
 │     • System generations (/var/lib/thorn/system/generations/<id>) │
-│     • User Thorn profiles (~/.local/share/thorn)                  │
 │     • Docker volumes, k3s cluster state, NAS users/disks/shares   │
 ├───────────────────────────────────────────────────────────────────┤
 │  2. Thorn Packages & Presets (locked, SHA-256 verified)           │
 │     • Runtime preset:  Docker Engine + k3s + workloads adapter    │
 │     • Reference preset: Runtime + hemlin-nasd + web portal        │
-│     • User packages:   jq, make, caddy, ripgrep, custom recipes   │
 ├───────────────────────────────────────────────────────────────────┤
 │  1. Minimal Immutable Base Image (read-only rootfs + kernel)      │
 │     • ARM64 virt bootstrap (schema=2, ~15 MB kernel + 128 MB ext2)│
-│     • x86_64 minimal-base (16 MiB img / 7 MiB iso) & live ISO     │
 │     • BusyBox init, SSH (key-only), reconciler, thorn-import      │
 └───────────────────────────────────────────────────────────────────┘
 ```
@@ -37,7 +34,7 @@ Hemlin splits the operating system cleanly into three layers:
 
 ### Prerequisites
 - macOS on Apple silicon
-- Docker CLI (`brew install docker`)
+- Lima and the Docker CLI for managed guests (`brew install lima docker`)
 - Kubernetes CLI (`brew install kubectl`) — optional, for k3s
 - Blood `0.0.26` toolchain (build-time prerequisite for source/formula builds):
   ```bash
@@ -51,12 +48,15 @@ brew tap pylotlight/tap
 brew install hemvm
 ```
 
+Check `hemvm start --help` before using `-k` or `--no-activate`. The 0.3.5 release predates automatic context switching. For the workflow below, build from source and put the resulting binary first on your PATH.
+
 ### Build from Source (latest `main`)
 From a `hemvm` checkout:
 ```bash
 blood run bootstrap.blood
 blood run tools -- build cli
-bin/hemvm native build        # builds & signs bin/hemvm-vm (Apple Virtualization helper)
+export PATH="$PWD/bin:$PATH"
+bin/hemvm native build        # optional Apple Virtualization helper for native images
 ```
 
 > Uninstalling HemVM (`brew uninstall hemvm`) never deletes guest disks, state directories, or user data.
@@ -79,6 +79,20 @@ kubectl get nodes
 ```
 
 Images you `docker pull` or `docker build` on your Mac share the same image store as the guest’s k3s cluster—**no local registry or `docker push` is needed** to deploy local images into Kubernetes.
+
+### Interactive management
+
+Run `hemvm interactive` from a current source build, or use `hemvm -p dev interactive --no-activate` to keep your existing context selections. Opening the menu leaves the VM unchanged. The prompt identifies the selected instance throughout the session.
+
+| Task | Enter |
+|---|---|
+| Check the VM or list instances | `1` or `2` |
+| Start Docker, start with k3s, or stop the VM | `3`, `4` or `5` |
+| Inspect k3s, bring it up, connect or disconnect tunnels | `6`, `7`, `8` or `9` |
+| Reset or remove k3s | `10` or `11`, then confirm the action and instance |
+| Run diagnostics, redisplay the menu or quit | `doctor`, `?` or `q` |
+
+You can also type the displayed commands, such as `cluster status`. Reset and removal erase cluster state. To cancel, press Enter at the confirmation prompt. Quitting leaves the current VM and context selections as they are. To switch profiles, quit and reopen with another `-p NAME`.
 
 ### Context Switching Behaviour
 - **`hemvm start`** creates/verifies the instance’s Docker context and activates it (saving your previous active Docker context). If a k3s kubeconfig is already staged for that instance, it merges it into `~/.kube/config` (backing up to `~/.kube/.hemvm/`) and activates it too.
@@ -161,7 +175,7 @@ There are **two distinct layers** to where packages come from:
 2. **Upstream Sources & Pre-Built Binary Caches (the actual bytes)**
    - When building a package for the first time, Thorn fetches the **real upstream tarball/binary** declared in the recipe (e.g. `github.com/jqlang/jq/releases/...`, `download.docker.com/linux/static/...`, `github.com/k3s-io/k3s/releases/...`), verifies its SHA-256 checksum, and builds/unpacks it in an isolated sandbox into an immutable store (`~/.local/share/thorn` by default).
    - Once built, `hemvm pkg pack PROJECT CACHE` exports the complete closure as content-addressed `.tar.zst` blobs plus a `<digest>.json` index.
-   - Any other machine (or an air-gapped box) restores those exact bytes from a local directory or HTTPS cache mirror via `hemvm pkg --offline restore CACHE <sha256>` with **zero compilation** (`built=0`).
+   - For a local cache, run `hemvm pkg --offline restore ./cache "$INDEX_SHA256"`. For an HTTPS mirror, omit `--offline`. Get the index digest from a trusted source.
 
 ### User-Space Package Management (`hemvm pkg`)
 Use `hemvm pkg` on your Mac or Linux host for user tools and profiles:
@@ -186,7 +200,7 @@ hemvm pkg build ./my-env               # Build locked outputs (outputs JSON path
 # Cross-target & offline cache workflows
 hemvm pkg build ./my-env --platform linux-arm64
 hemvm pkg pack ./my-env ./cache --platform linux-arm64
-hemvm pkg --offline restore ./cache <INDEX_SHA256>
+hemvm pkg --offline restore ./cache "$INDEX_SHA256"
 
 # Garbage collection (keeps current & previous profiles safe)
 hemvm pkg gc                           # Preview reclaimable store records
@@ -205,23 +219,23 @@ Key options & environment variables:
 
 ## 5. Dynamic OS Customization (Minimal Base + Thorn Presets)
 
-In the **thin-base (`schema=2`)** architecture, you build or download the minimal base OS **once**, then customize each machine by enrolling a signed Thorn generation (Docker, k3s, NAS portal, or custom packages) onto its persistent state disk.
+The ARM64 bootstrap can be reused with either supported preset. Enrollment requires a matching signed base and seed. The steps below assume you have these local artifacts or can build and sign them. See the [qualification procedure](thorn-delivery.md) for the development workflow.
 
 ### How System Generations Work
 1. **Minimal bootstrap base (`bin/bootstrap`):**
    Contains only the Linux 7.3.11 kernel, minimal rootfs, BusyBox init, Dropbear SSH, `hemlin-reconcile`, `thorn-import`, embedded `MANIFEST`, and trusted Ed25519 public key (`/usr/share/hemlin/release.der`). **No Docker, no k3s, no NAS daemon baked in.**
 2. **Build & sign a generation seed (host-side):**
-   - Write or select a `project.js` combining your desired packages (e.g. `docker@29.10.1`, `k3s@1.37.4+k3s1`, `runtime` workloads adapter, `nas` daemon + portal assets, or extra static tools).
+   - Select the `runtime` or `reference` package set. The importer enforces a file and mode policy. Adding an arbitrary recipe to a project does not authorize it as a system service.
    - Build & pack for `linux-arm64` via `hemvm pkg --platform linux-arm64 build` / `pack`.
    - Export a self-contained seed directory (`deployment.lock` + content-addressed blobs) with `os/thorn/cmd/seed` and sign `deployment.lock` → `deployment.sig` with the matching Ed25519 release key.
-3. **Enroll a persistent VM instance (`hemvm native enroll-bootstrap`):**
+3. **Enroll a persistent VM instance (`hemvm native enroll-bootstrap`)**. Set `MANIFEST_SHA256` and `GENERATION_SHA256` to the trusted image and generation pins, then substitute the paths below.
    ```bash
    hemvm native enroll-bootstrap runtime \
      /path/to/bootstrap-images \
      /path/to/seed-dir \
      /path/to/release.der \
-     <MANIFEST_SHA256> \
-     <GENERATION_SHA256> \
+     "$MANIFEST_SHA256" \
+     "$GENERATION_SHA256" \
      --instance ~/.hemlin-vm/my-runtime
    ```
    Supported presets today:
@@ -257,7 +271,7 @@ hemvm native qualify --images /path/to/hemlin/bin/runtime
 ### Adding Extra Packages to a Guest
 There are two distinct boundaries by design:
 - **System services (root-owned, e.g. Docker, k3s, `nasd`, storage utilities):** always added via a signed **system generation** (`deployment.lock` → `thorn-import`) so root services never run from user-writable paths and system `/lib` stays clean.
-- **User CLI tools (unprivileged, e.g. `jq`, `make`, `ripgrep`):** installed into a separate user Thorn store on the persistent volume (`hemvm pkg install ...` or locked `project.js` + `thorn.lock` synced offline into `/var/lib/thorn/<role>/`), completely isolated from system generations and rolled back independently with `hemvm pkg rollback`.
+- **User tools** such as `jq` install on the machine running `hemvm pkg`. Running it on your Mac changes your Mac profile. `rollback` affects that profile. The ARM64 bootstrap includes the system importer only. There is no guest user-package install command in this workflow.
 
 ---
 
@@ -287,7 +301,9 @@ All build and CI tooling in the `hemlin` repo is written in Blood (`cd tools && 
 ```bash
 # Build ARM64 images inside the builder guest (publishes bin/<target>/)
 cd tools
-blood run -- build os --target bootstrap     # schema=2 minimal ARM64 virt bootstrap
+# Bootstrap needs Go on the host and a 44-byte Ed25519 public key in DER format.
+# Leave GUESTAGENT and HEMLIN_THORN unset. Keep the private signing key offline.
+HEMLIN_RELEASE_DER=/absolute/path/to/release.der blood run -- build os --target bootstrap
 blood run -- build os --target runtime       # v1 baked Docker + k3s runtime
 blood run -- build os --target nas-full      # v1 baked NAS portal image
 blood run -- build os --target cloud-base    # minimal SSH + portal image
@@ -360,4 +376,4 @@ When running a portal-enabled instance (managed VM on `http://127.0.0.1:18199`, 
 - **Managed VM & k3s (`hemvm start -k`):** Working end-to-end on Apple silicon with automatic Docker & kubectl context switching, shared image store, ServiceLB, and multi-instance profiles.
 - **Thin-base v2 (`bootstrap` + Thorn):** Working locally on Apple VZ (`enroll-bootstrap` → `run-bootstrap` seeded → seedless restart for both `runtime` and `reference` presets). Currently uses host-staged signed seeds (`thorn-import`); direct HTTPS fetch inside `thorn-import` for standalone bare-metal boxes and multi-kernel slot switching are planned next.
 - **ARM64 Thorn builds:** User-space Thorn builds natively on macOS (`darwin-arm64`) and `linux-x86_64`; Linux ARM64 system packages are cross-packaged/fetched on the host (`--platform linux-arm64`) and imported into the guest via `thorn-import`.
-- **Release gates:** Public tagging of a new `hemvm` release is currently held on the M1.6 Thorn vendor license review ([docs/thorn-delivery.md](thorn-delivery.md)), and public OS `bootstrap` / `minimal-base` releases await an offline release signing key. See [docs/status.md](status.md) and [docs/blockers.md](blockers.md) for live status.
+- **Release gates** include [Thorn redistribution rights](thorn-delivery.md), production signing and corresponding source for distributed binaries. See [status](status.md) and [blockers](blockers.md).

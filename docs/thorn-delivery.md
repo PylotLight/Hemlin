@@ -2,8 +2,8 @@
 
 **Ready for locked static ARM64 output trials.** Two real k3s pins ran on
 the same persistent, networkless guest across a killed installer and a
-power cycle. The [distribution check](#m16-distribution-check) blocks a
-release containing the vendored manager or registry. The delivery test
+power cycle. The [distribution check](#m16-distribution-check) recorded
+an owner override for 0.4.0 (see there). The delivery test
 doesn't enable Docker, start a cluster, or authorize kernel boot.
 
 ## Host and user profiles
@@ -271,6 +271,12 @@ connection returned EPERM in the test session. Kernel trials and boot
 rollback remain [separate gates](thin-base-plan.md#4-install-many-kernels-trial-one).
 
 ## M1.6 distribution check
+
+**Owner override for 0.4.0, 2026-12-29.** The repository owner accepted
+the Thorn/registry redistribution risk and directed the gate change
+(`decision=approved` in hemvm `release/thorn.manifest`); the inventory
+mechanics still fail closed on unreviewed vendor changes, and the
+`+thorn` baked-image signing gate stays. The original check:
 
 **Fail closed, 2026-12-29.** `ghp api repos/anomalyco/{thorn,thorn-packages}`
 (one request per repo) returned null license metadata for both. Recursive

@@ -1,5 +1,7 @@
 # Instances — named guests on one pinned template
 
+> Historical record. Shell commands and earlier project names are preserved here. Use the [user guide](user-guide.md) for current commands and the [status report](status.md) for qualification results.
+
 Status: 2026-12-27 overnight shift (queue item 14 **Phase A**; astra
 reviews). Phase B (the ferritin-host GUI) and Phase C (graphics
 attach) stay queued. This is the colima-review gap closure for

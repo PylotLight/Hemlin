@@ -4,17 +4,17 @@ The Fedora 45 VZ guest runs a single-node k3s cluster with Docker via
 cri-dockerd. The ARM64 node runs native ARM64 containers and can run
 AMD64 Linux binaries through Fedora's static QEMU binfmt handler. Docker
 and k3s see the same local images. The custom Buildroot boot target is
-qualified separately and does not yet host this cluster.
+qualified separately. See the [native workflow](user-guide.md#5-dynamic-os-customization-minimal-base--thorn-presets) for k3s on Hemlin OS.
 
 ## Start and inspect
 
-Install the prerequisites in the [Mac VM guide](../README.md#mac-vm-experiment)
-and kubectl compatible with Kubernetes 1.37. Run from the checkout.
+Use the [HemVM source build](user-guide.md#build-from-source-latest-main)
+and kubectl compatible with Kubernetes 1.37.
 
 ```sh
-bash scripts/vm.sh start
-bash scripts/vm.sh cluster-up
-bash scripts/vm.sh cluster-status
+hemvm start -k
+hemvm cluster status
+kubectl config current-context
 kubectl --kubeconfig "$HOME/.hemlin-lima-hemlin/hemlin/kubeconfig" get nodes
 ```
 
@@ -25,9 +25,9 @@ The 2 GiB template is for small development workloads. Size RAM, disk and
 CPU separately before moving a full cluster.
 
 Keep the private kubeconfig under the Lima instance directory. It grants
-cluster admin. No context is merged into the default kubeconfig. The
-Docker context named hemlin must point to that instance's forwarded
-Unix socket. Explicitly use `docker --context hemlin` for every build.
+cluster admin access. HemVM also merges the instance into `~/.kube/config` and activates it.
+Use `hemvm start -k --no-activate` to preserve both current contexts. In that case,
+use `docker --context hemlin` and the explicit kubeconfig above. `hemvm stop` restores prior contexts.
 
 | Mac loopback | Destination |
 | --- | --- |
@@ -45,10 +45,10 @@ tunnel. No global SSH or Lima processes are terminated.
 The first three ports use a dedicated OpenSSH connection with Lima's
 identity and host-key verification. ServiceLB publishes via netfilter,
 which can be invisible to Lima's automatic socket discovery. For another
-ServiceLB port, run `bash scripts/k3s.sh forward 9000 19000` and leave
+ServiceLB port, run `hemvm cluster forward 9000 19000` and leave
 it in the foreground. Stop it with Ctrl-C. Ports are TCP on 127.0.0.1.
-Use `bash scripts/k3s.sh disconnect` to close the three standard tunnels.
-After VM restart, run `bash scripts/vm.sh cluster-connect` to reopen them
+Use `hemvm cluster disconnect` to close the three standard tunnels.
+After VM restart, run `hemvm cluster connect` to reopen them
 and refresh the kubeconfig. Disconnecting leaves the workloads running.
 
 ## Select a platform
@@ -58,14 +58,13 @@ does not advertise AMD64 to the scheduler. For an x86-only dependency,
 or to force the x86 variant of an index, select its manifest explicitly.
 
 ```sh
-bash scripts/image.sh amd64 valkey/valkey:8.0 hemlin-valkey:8-amd64
+docker --context hemlin pull --platform linux/amd64 valkey/valkey:8.0
 docker --context hemlin run --rm --platform linux/amd64 \
-  -e QEMU_GUEST_BASE=0x800000000000 hemlin-valkey:8-amd64 valkey-server --version
+  -e QEMU_GUEST_BASE=0x800000000000 valkey/valkey:8.0 valkey-server --version
 ```
 
-The helper pulls the selected platform and tags its individual manifest.
-It refuses to overwrite a different local alias. Use a new tag when
-upgrading. A plain retag of an index can silently return to ARM64.
+Keep the platform explicit on both pull and run.
+A plain retag of an index can silently return to ARM64.
 For locally built images, specify `--platform linux/amd64 --provenance=false`
 or `--platform linux/arm64 --provenance=false` on Docker build and give
 the two outputs different tags.

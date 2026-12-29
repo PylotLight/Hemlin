@@ -1,5 +1,8 @@
 # Colima review — the reference for what HemVM must support/replace
 
+> Historical comparison. The context rows predate automatic activation and restore.
+> See the [current context behavior](user-guide.md#context-switching-behaviour).
+
 Status: 2026-12-27 overnight shift (research agent, astra reviews).
 Method: shallow clone of `github.com/abiosoft/colima` at the installed
 version — tag `v0.10.3` = commit `00f6c29` (matches `colima version`

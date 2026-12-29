@@ -25,22 +25,22 @@
 
 <br>
 
-Hemlin OS is a lightweight Linux appliance built on [Buildroot](https://buildroot.org): one small image that boots the same way on an ARM64 virtual machine, an x86_64 PC or NAS box, and as the default guest of [HemVM](https://github.com/PylotLight/hemvm) on a Mac. The system itself is read-only — your users, disks and shares live on a separate persistent data disk, so the OS can be replaced without touching your data.
+Hemlin OS is a Buildroot Linux system for ARM64 virtual machines and x86_64 targets. Choose the image for the job. The live ISO boots to a console. The ARM64 bootstrap accepts signed service packages on a separate state disk.
 
-It comes up to a console and a local web portal. The portal walks you through first-boot setup — create your admin user, add a data disk, publish a share — and stays around as the day-to-day control panel for users, disks and shares. No cloud account, no phone-home, no subscription: the machine is yours.
+The `nas-full` image and the `reference` deployment include a local portal for managing users, disks and shares.
 
 ## Quick start
 
-**On a Mac (easiest):** install [HemVM](https://github.com/PylotLight/hemvm) and start a guest — HemVM boots a pinned Hemlin OS image for you, checksum-verified:
+**On a Mac** download the x86_64 live ISO and matching MANIFEST from the [release](https://github.com/PylotLight/hemlin/releases/latest). Keep them together and run this from the download directory with HemVM and QEMU installed.
 
 ```bash
-brew tap pylotlight/tap && brew install hemvm
-hemvm start
+hemvm load iso --iso hemlin-os-0.3.0-x86_64-live.iso --check
+hemvm load iso --iso hemlin-os-0.3.0-x86_64-live.iso
 ```
 
-**Try the live ISO anywhere:** download the x86_64 live ISO from the [latest release](https://github.com/PylotLight/hemlin/releases/latest), boot it in a VM or from USB, and log in at the console. [HemVM](https://github.com/PylotLight/hemvm) can boot it too: `hemvm load iso --iso <file.iso>`.
+For Docker and k3s on a Mac, see the [managed VM workflow](docs/user-guide.md#3-hemvm-daily-workflow-containers--kubernetes). `hemvm start` uses a Fedora guest through Lima.
 
-**On your own hardware:** write the release image to your target (USB stick or disk), boot it, and follow the first-boot setup in the portal. The [hardware install runbook](docs/nas-hardware-install.md) has the step-by-step.
+**On hardware** review the [hardware trial prerequisites](docs/nas-hardware-install.md) first. Installation and recovery on physical NAS hardware still need qualification.
 
 ## What it does
 
@@ -66,7 +66,7 @@ hemvm start
 ## How it works
 
 ```
-Hemlin OS image (Buildroot)
+Hemlin OS with the NAS portal enabled
 ├── read-only system root        ← reproducible, replaced wholesale on update
 ├── init + readiness checks      ← boots, self-checks, then serves
 ├── portal daemon (hemlin-nasd)  ← web UI + local API for users/disks/shares
@@ -75,13 +75,13 @@ Hemlin OS image (Buildroot)
 
 - **Built, not assembled at runtime.** Each release is a complete Buildroot image — kernel, toolchain, filesystem and startup checks — published with a MANIFEST of checksums on [GitHub Releases](https://github.com/PylotLight/hemlin/releases).
 - **The portal daemon is the control plane.** A small native daemon serves the portal and runs an allow-listed set of jobs (users, disks, shares). Desired state is one atomic state file; jobs are the only writers, and every job reports its captured output.
-- **Runs under HemVM by default on macOS.** [HemVM](https://github.com/PylotLight/hemvm) consumes pinned Hemlin OS artifacts, verifies them, and boots them as native arm64 VMs — Hemlin never builds itself inside the VM, and HemVM never builds Hemlin.
+- **Native ARM64** deployments use [HemVM](https://github.com/PylotLight/hemvm) with a verified image bundle. See the [build targets](docs/targets.md).
 
 ## Get it
 
 Downloads are on [GitHub Releases](https://github.com/PylotLight/hemlin/releases/latest) — a versioned image set per architecture/profile with a MANIFEST, for example `hemlin-os-<version>-x86_64-live.{iso,img,MANIFEST}`.
 
-- **Mac:** install [HemVM](https://github.com/PylotLight/hemvm) (`brew tap pylotlight/tap && brew install hemvm`) and run `hemvm start` — it fetches and verifies the pinned image for you.
+- **Mac** — use `hemvm load iso` for x86_64 or [enroll a signed ARM64 bootstrap](docs/user-guide.md#5-dynamic-os-customization-minimal-base--thorn-presets).
 - **PC / NAS / USB:** download the x86_64 live ISO, verify it against the release MANIFEST (`sha256sum` against the `.MANIFEST` file), write it to USB or boot it in your hypervisor of choice, and follow the [hardware install runbook](docs/nas-hardware-install.md).
 
 > Release status is tracked honestly in [docs/status.md](docs/status.md) and [docs/blockers.md](docs/blockers.md): the live ISO is proven under QEMU and as the HemVM guest; bare-metal installation and the physical NAS trial are tracked open gates, not claimed by a green build.
@@ -140,10 +140,10 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 - [Build targets and first setup](docs/targets.md) · [Native VM qualification](docs/native-vm.md)
 - [Thin-base roadmap: per-device packages and kernel switching](docs/thin-base-plan.md)
 
-- [Status & qualification](docs/status.md) · [Blockers](docs/blockers.md) · [Next queue](docs/next-queue.md)
+- [Status & qualification](docs/status.md) · [Blockers](docs/blockers.md) · [Hardware milestones](docs/punch-list.md)
 - [x86_64 build & storage](docs/x86_64.md) · [OS core map](docs/os-core.md) · [NAS hardware install runbook](docs/nas-hardware-install.md)
 - [Portal decision](docs/compositor-review.md#7-owner-decision) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
-- [HemVM](https://github.com/PylotLight/hemvm) — the macOS VM manager that runs Hemlin by default
+- [HemVM](https://github.com/PylotLight/hemvm) — macOS VM manager and image launcher
 
 <sub>Development requires [Blood 0.0.26](docs/blood-0.0.26-upgrade.md) (`blood toolchain install 0.0.26`) and Bun. Run `cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
 

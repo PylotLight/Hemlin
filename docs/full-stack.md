@@ -1,5 +1,7 @@
 # Full-stack request path — nginx showcase
 
+> Historical record. Shell commands and earlier project names are preserved here. Use the [user guide](user-guide.md) for current commands and the [status report](status.md) for qualification results.
+
 The point of this doc: one `curl` from the Mac, proven end to end through
 every layer of the fleet, so any layer breakage shows up as a visible
 failure instead of a guess.

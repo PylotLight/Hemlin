@@ -1,10 +1,39 @@
-# Critical blockers — the single ledger
+# Release blockers and qualification history
 
-**The target:** "full rebrand + hemvm CLI + hemlin ISO loading and connecting
-via cli/ssh or gui" → then the NAS stick trial. Updated whenever a milestone
-changes (docs ride); each tick only replaces the schedule BOARD line.
+## What remains for the VM and base image
 
-## On the critical path
+The [managed VM](user-guide.md) runs Docker and k3s through Lima. The
+[native bootstrap](thin-base-plan.md) has a separate enrollment workflow.
+See [status](status.md) for test results and the [hardware checklist](punch-list.md)
+for the physical NAS trial.
+
+1. ~~Resolve [Thorn redistribution](thorn-delivery.md#m16-distribution-check)
+   for the manager and recipe registry.~~ **Owner override 2026-12-29:**
+   the repository owner accepted the distribution risk for 0.4.0 (the
+   same files were already published in git history and v0.3.5) and the
+   hemvm gate now records `decision=approved`. Payload license review
+   and corresponding-source hosting remain owed hygiene, not release
+   gates.
+2. ~~Build the ARM64 bootstrap with the production public key. Sign and
+   verify the release artifacts and deployment locks. Publish the base
+   images, signed package metadata and matching cache blobs, then test
+   acquisition from a clean machine.~~ **Done for 0.4.0:** production
+   Ed25519 key generated (private half at `~/.hemlin-vm/release-key.pem`
+   and in CI secret `HEMLIN_RELEASE_KEY_PEM`; public half committed as
+   [release.der](../release.der)). Bootstrap + minimal-base built,
+   signed, qualified and published; runtime/reference Thorn seeds and
+   the shared cache published with the release.
+3. ~~Release the updated HemVM CLI and refresh the Homebrew formula.~~
+   **Done: hemvm v0.4.0** published with the tap bumped to match;
+   installed build verified (`brew upgrade`, context activation and
+   restore exercised by the CLI itself).
+4. Rehearse the native reference migration on a backup, verify recovery
+   and seedless restart, then qualify the live cutover. **Still open.**
+
+## Earlier release and hardware records
+
+The records below retain old repository names, release candidates and
+shell commands. Use the [current guide](user-guide.md) for commands.
 
 ### 0.3.0 qualification record (2026-12-28)
 

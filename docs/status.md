@@ -3,6 +3,28 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 ~18:20 — 0.4.0 RELEASED (hemvm + hemlin + tap).**
+- **M1.6 owner override:** the owner accepted the Thorn/registry
+  redistribution risk for 0.4.0; hemvm `release/thorn.manifest` now
+  records `decision=approved` and `artifact check-release` passes
+  (inventory still fails closed on vendor drift). See
+  [thorn-delivery](thorn-delivery.md#m16-distribution-check).
+- **Production signing key:** new Ed25519 release key generated;
+  private half at `~/.hemlin-vm/release-key.pem` (0600) and in CI
+  secret `HEMLIN_RELEASE_KEY_PEM` (hemlin + hemvm repos); public half
+  committed as [release.der](../release.der) (SHA-256 of the DER file
+  `c1d4c00db98b4a47924806a8cb2719d0140e36fd134c96c2e7500b88e71512bf`).
+- **hemvm v0.4.0** (`2cfc951`): context activation, `cluster
+  reset|delete`, interactive mode, native v2 bootstrap enroll/run,
+  schema=2 artifacts. Tarball + SHA256SUMS published; tap formula
+  bumped (OS pin 0.4.0, Blood 0.0.26 build via `blood run tools`).
+- **hemlin v0.4.0:** ARM64 `bootstrap` built with the production key
+  and signed (`artifact publish`), x86_64 `minimal-base` rebuilt,
+  runtime/reference Thorn seeds + cache published. Details and
+  digests in the GitHub release notes.
+- **Still open:** live native reference cutover (blocker 4 in
+  [blockers](blockers.md)); GPL corresponding-source hosting hygiene.
+
 **2026-12-29 ~17:08 — COLIMA-STYLE CONTEXT ACTIVATION & `start -k` LANDED (`hemvm` `31458cd`).**
 - **Auto-activation & restore (`cli/ops.blood`, `cli/main.blood`):** `hemvm start` activates the instance's Docker context (and kubectl context when k3s is staged), `hemvm start -k` / `--kubernetes` brings up k3s and swaps both contexts in one shot, `hemvm cluster up|connect` activates the kubectl context, and `stop`/`delete` restore the saved prior contexts (`prev-docker-context` / `prev-kube-context`, with `delete` also removing the Docker context and kubeconfig entries). `--no-activate` opts out (wired into `k3s_tests.blood` and `e2e_tests.blood`).
 - **Verification:** `bun test tests/context.test.ts tests/bootstrap.test.ts tests/artifact.test.ts` **7/7 (134 assertions)**, `bin/hemlin-tests cli` PASS, strict `hemvm` CI **5/5** (`blood-tools`, `blood-cli`, `blood-boot`, `cli-lifecycle`, `k3s`), `blood lint` clean, and live `bin/hemvm start -k` verified switching `docker=colima kube=colima` → `docker=hemlin kube=hemlin` with `prev-docker=colima prev-kube=colima` saved.
