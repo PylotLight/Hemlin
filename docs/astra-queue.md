@@ -251,11 +251,12 @@ should record which engine the reference actually runs.
 
 ## NOW
 
-**A5 DONE — the GUI live ISO landed (11:1x):** `HEMLIN_X86_64_LIVE_OK`
-+ `liveproof: 3/3` (idecd/usbstick/img-alone), artifacts in `bin/gui/`,
-evidence `docs/assets/a5-live-gui-20261229.log`. Items 1+2 `e48c517`,
-item 4 `fd885ca`. Next open items: A4's tail (at the owner's word /
-13:03), A6, A7, A8.
+- **ASTRA BACK + A4 TAIL DISHED (~11:3x, owner: astra reset, one at a
+  time).** A4's thread re-launched with the full resume brief: finish
+  the startup wiring (enrolled device/generation/preset rejection),
+  device/service policy, seed attachment, capability forwards, isolated
+  qualification (§5); release held for the owner's M1.6 decision. The
+  brief carries A1's three vm fixes (`2ad62a9`) and A5's DONE state.
 - **A1 close-out RUNNING (parent, 11:2x, owner: one at a time, Qwen
   finishes each item).** Done: both `tools/` trees swept — no real
   `scripts/*.sh` calls remain (vm's are historical comments; both
@@ -267,8 +268,15 @@ item 4 `fd885ca`. Next open items: A4's tail (at the owner's word /
   stage hardcoded :8199 and died against the fleet's portal serve —
   `HEMLIN_PORT` now overrides the daemon's listen port in C and the
   test takes :18299 (`955b733`); the strict subset is **8/8 green**
-  with the serve up. Waiting: the vm repo's `ci` run (background) —
-  when it lands, A1 marks DONE.
+  with the serve up. The vm repo's full `ci` then exposed **7
+  failures — three real, all fixed (`2ad62a9`):** the x86_64 stage's
+  `fs=ext2` expectations predate S98storage's journalled-ext4 switch
+  (`b267119`); `build_sdk` passed the stale brew launcher (0.0.19)
+  where the SDK's build-app demands the pinned 0.0.25 toolchain; and
+  cutover ssh'd a stale supervisor-log IP while the live forward
+  served `.74`. The 4-stage re-run (blood-cli blood-boot x86_64
+  cutover) is the gate; a full-matrix pass follows for the remaining
+  failures before A1 marks DONE.
 - **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
   mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
   sessions errored on the same limit; A4's continuation failed just
