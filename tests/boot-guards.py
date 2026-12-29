@@ -147,19 +147,27 @@ class BootGuards(unittest.TestCase):
         block = src[src.index("register_rosetta()"):src.index('if [ "$role" = nas-full ]', src.index("register_rosetta()"))]
         script = """
             mount() {
+                if [ "$2" = virtiofs ]; then
+                    [ "$*" = "-t virtiofs -o ro rosetta run/rosetta" ] || return 1
+                    [ -d run/rosetta ] && [ ! -e run/rosetta/rosetta ] || return 1
+                    touch run/rosetta/rosetta && chmod 755 run/rosetta/rosetta
+                    return
+                fi
                 [ "$2" = binfmt_misc ] || return 1
                 echo enabled > "$binfmt/status"
             }
-        """ + block.replace("/mnt/", "mnt/").replace("/proc/", "proc/")
+        """ + block.replace("/run/", "run/").replace("/proc/", "proc/")
         binfmt = self.root / "proc/sys/fs/binfmt_misc"
         binfmt.mkdir(parents=True)
-        share = self.root / "mnt/rosetta"
+        # Only /run is writable for the mount point in a real VZ boot.
+        self.assertNotIn("/mnt/", block)
+        share = self.root / "run/rosetta"
         share.mkdir(parents=True)
         (share / "rosetta").touch(mode=0o755)
         mounts = self.root / "proc/mounts"
-        mounts.write_text("rosetta mnt/rosetta virtiofs ro,nodev 0 0\n")
+        mounts.write_text("rosetta run/rosetta virtiofs ro,nodev 0 0\n")
         handler = binfmt / "rosetta"
-        good = "enabled\ninterpreter mnt/rosetta/rosetta\nflags: OCF\n"
+        good = "enabled\ninterpreter run/rosetta/rosetta\nflags: OCF\n"
 
         def expect(ready):
             result = self.shell(script)
@@ -168,10 +176,10 @@ class BootGuards(unittest.TestCase):
             self.assertEqual(result.stderr, "" if ready else "HEMLIN_ROSETTA_UNAVAILABLE\n")
 
         expect(False)  # Successful register write alone is insufficient.
-        self.assertIn(":OCF", (binfmt / "register").read_text())
+        self.assertIn(":run/rosetta/rosetta:OCF", (binfmt / "register").read_text())
         handler.write_text(good)
         expect(True)
-        for old, new in [("enabled", "disabled"), ("OCF", "OC"), ("mnt/", "wrong/")]:
+        for old, new in [("enabled", "disabled"), ("OCF", "OC"), ("run/", "wrong/")]:
             handler.write_text(good.replace(old, new))
             expect(False)
         handler.write_text(good)
@@ -180,6 +188,10 @@ class BootGuards(unittest.TestCase):
         (binfmt / "status").write_text("enabled\n")
         mounts.write_text("")
         expect(False)
+        # A fresh boot has no mount point on the immutable system disk.
+        (share / "rosetta").unlink()
+        share.rmdir()
+        expect(True)
 
     def test_firmware(self):
         # Execute only the post-layout code, with fixture paths and shell

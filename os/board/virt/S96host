@@ -137,26 +137,27 @@ fi
 if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
 # Register Apple Rosetta for x86_64 ELF containers when the host attaches
 # the `rosetta` virtiofs share and the kernel carries binfmt_misc.
+# The system disk is read-only. Create the mount point on /run (tmpfs).
 register_rosetta() {
     binfmt=/proc/sys/fs/binfmt_misc
     handler=$binfmt/rosetta
-    [ -d "$binfmt" ] && mkdir -p /mnt/rosetta || return 1
-    if grep -q ' /mnt/rosetta ' /proc/mounts; then
-        grep -q '^rosetta /mnt/rosetta virtiofs ro[, ]' /proc/mounts || return 1
+    [ -d "$binfmt" ] && mkdir -p /run/rosetta || return 1
+    if grep -q ' /run/rosetta ' /proc/mounts; then
+        grep -q '^rosetta /run/rosetta virtiofs ro[, ]' /proc/mounts || return 1
     else
-        mount -t virtiofs -o ro rosetta /mnt/rosetta || return 1
+        mount -t virtiofs -o ro rosetta /run/rosetta || return 1
     fi
-    [ -f /mnt/rosetta/rosetta ] && [ -x /mnt/rosetta/rosetta ] || return 1
+    [ -f /run/rosetta/rosetta ] && [ -x /run/rosetta/rosetta ] || return 1
     [ -e "$binfmt/status" ] || mount -t binfmt_misc binfmt_misc "$binfmt" || return 1
     grep -qx enabled "$binfmt/status" || return 1
     if [ ! -e "$handler" ]; then
-        printf '%s\n' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/mnt/rosetta/rosetta:OCF' >"$binfmt/register" || return 1
+        printf '%s\n' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/rosetta/rosetta:OCF' >"$binfmt/register" || return 1
     fi
-    grep -qx enabled "$handler" &&
-        grep -qx 'interpreter /mnt/rosetta/rosetta' "$handler" &&
+    [ -f "$handler" ] && grep -qx enabled "$handler" &&
+        grep -qx 'interpreter /run/rosetta/rosetta' "$handler" &&
         grep -q '^flags: .*F' "$handler"
 }
-if register_rosetta 2>/dev/null; then
+if register_rosetta; then
     echo HEMLIN_ROSETTA_READY
 else
     echo HEMLIN_ROSETTA_UNAVAILABLE >&2
