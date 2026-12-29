@@ -36,10 +36,12 @@ seedless reboot and rollback on a disposable guest. The k3s check was
 version-only. The v2 HemVM release and reference migration are pending.
 Keep 0.3.5 and the reference recovery CLI available.
 
-**A4.2 partial — HemVM `d4ab18c`.** The read-only
-`native verify-bootstrap` command checks the signed v2 base and A2
-package set against independent pins. A disposable ext2 integration
-test passed 21 assertions. It cannot launch v2 or migrate state.
+**A4.2 partial — HemVM `f3f9226`, Hemlin `c19c492`.**
+[Six ARM64 QEMU boots](thorn-delivery.md#a4-enrolled-service-trials)
+covered enrollment, both signed selections and portal state persistence.
+Strict blood-cli and native-qemu passed with 27 integration assertions,
+29 CLI tests and two boots of the matching v1 nas-full image.
+Full v2 VZ qualification still needs a builder and an available VZ host.
 The [distribution check](thorn-delivery.md#m16-distribution-check)
 still applies. No Homebrew release or reference cutover.
 

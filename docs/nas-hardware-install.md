@@ -7,6 +7,9 @@
 [A2 delivery](thorn-delivery.md) and the
 [A4 Docker trial](thorn-delivery.md#a4-engine-delivery) use explicitly
 selected disposable virt disks.
+The [reference trial](thorn-delivery.md#a4-enrolled-service-trials)
+binds a private state directory for its share. It does not provision
+physical NAS storage.
 Hardware needs its own enrolled volume identity and signed platform
 selection before import. The virt `/dev/vdb` convention is not a NAS selector.
 

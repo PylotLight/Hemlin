@@ -13,6 +13,8 @@ guest verifier and disposable ARM64 boot proof, including the
 For the [thin-base rollout](thin-base-plan.md), Hemlin owns the bootstrap,
 guest importer, boot contract and qualification fixtures. HemVM owns the
 host-side Thorn integration, instance selection and native launcher.
+The [A4 runner](thorn-delivery.md#run-the-native-gate) builds both seeds
+in Hemlin and invokes HemVM from its own checkout for the workload tests.
 
 The OS repo now owns [serial and portal replay](../tests/live-media.py)
 (restored from the umbrella in `f699e56`). HemVM owns the console and SSH

@@ -5,8 +5,12 @@ ARM64 QEMU root with the qualified kernel. [A4.1](thorn-delivery.md#a4-engine-de
 verified Docker daemon pings there through seedless reboot and rollback.
 HemVM `d4ab18c` checks a signed v2 base and the A2 package subset
 with `native verify-bootstrap IMAGES SEED TRUSTED_DER MANIFEST_SHA256 GENERATION_SHA256`.
-It does not start VZ. The reference still needs policy and service
-compatibility checks, enrollment, forwarding and full runtime health gates.
+HemVM `f3f9226` adds disposable `native qualify-bootstrap` for the
+[two signed presets](thorn-delivery.md#a4-enrolled-service-trials).
+Runtime uses API/LB ports 36443/38081. Reference uses 46443/48081
+and portal 48199. Its private SSH socket carries onboarding writes.
+The two-boot v1 native-qemu test passed against matching nas-full
+artifacts. Full v2 VZ qualification and migration remain open.
 
 This is a side-by-side migration target. The Mac launcher uses Apple
 Virtualization.framework directly. It boots an ARM64 Linux kernel with

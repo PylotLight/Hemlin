@@ -268,8 +268,11 @@ should record which engine the reference actually runs.
   A4's six WIP files in the vm tree.
 - **A4.2 qualification update.** Both QEMU presets rejected a foreign
   device, then passed signed enrollment and seedless reboot. The matching
-  nas-full v1 image separately passed native test-qemu twice through
-  boot. The signed VZ helper reports `Virtualization.framework unavailable`
+  nas-full v1 image separately passed both native test-qemu boots.
+  HemVM `f3f9226` passed strict blood-cli and native-qemu, including
+  the rebuilt CLI's preset rejection tests. The WASM check uses the
+  SHA-256 from the verified deployment lock. [Native gate](thorn-delivery.md#run-the-native-gate)
+  still open. The signed VZ helper reports `Virtualization.framework unavailable`
   in the child session. Builder SSH also returned EPERM. No cutover.
 
 - **ASTRA BACK + A4 TAIL DISHED (~11:3x, owner: astra reset, one at a

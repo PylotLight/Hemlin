@@ -1,7 +1,8 @@
-"""Real SDK -> signed static seed -> two networkless ARM64 boots.
+"""Real SDK -> signed static seed -> disposable ARM64 boots.
 
 Run on Apple silicon with a built HemVM and a qualified virt Image.
-No host disk or guest state is attached. All files live under a new tempdir.
+QEMU is networkless. Optional native qualification needs VZ NAT for
+workload pulls. Neither path attaches existing instance state.
 """
 import argparse
 import hashlib
@@ -133,6 +134,8 @@ def power_cut(qemu):
 
 
 def proof(tmp, args):
+    if args.native_test_key and (not args.services or args.image.name != "Image"):
+        raise ValueError("--native-test-key requires --services and a bootstrap Image")
     if args.services:
         args.engine = True
     root = tmp / "root"
@@ -142,16 +145,18 @@ def proof(tmp, args):
         (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
         (root / "etc/group").write_text("root:x:0:\n")
         (root / "etc/resolv.conf").touch()
-    key = tmp / "test.pem"
-    run("openssl", "genpkey", "-algorithm", "Ed25519", "-out", key)
+    key = args.native_test_key or tmp / "test.pem"
+    if not args.native_test_key:
+        run("openssl", "genpkey", "-algorithm", "Ed25519", "-out", key)
     run("openssl", "pkey", "-in", key, "-pubout", "-outform", "DER", "-out", root / "usr/share/hemlin/release.der")
     header = root / "usr/share/hemlin/MANIFEST"
     header.write_text("schema=2\nplatform=virt\narch=aarch64\ntarget=delivery-test\nkernel=" +
                       hashlib.sha256(args.image.read_bytes()).hexdigest() + "\n")
     run("go", "build", "-o", tmp / "seed", "./cmd/seed", cwd=SOURCE)
-    for target, src in (("init", "./testdata"), ("thorn-import", "./cmd/import")):
-        run("go", "build", "-trimpath", "-ldflags=-s -w", "-o", root / target, src, cwd=SOURCE,
-            env=dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64"))
+    if not args.native_test_key:
+        for target, src in (("init", "./testdata"), ("thorn-import", "./cmd/import")):
+            run("go", "build", "-trimpath", "-ldflags=-s -w", "-o", root / target, src, cwd=SOURCE,
+                env=dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64"))
 
     def disk(name, size, contents=None, *, writable=False):
         path = tmp / (name + ".img")
@@ -173,6 +178,8 @@ def proof(tmp, args):
             if digest not in {DOCKER, *PINS.values()}:
                 raise ValueError(f"unrecognized source: {src}")
             shutil.copyfile(src, sources / digest)
+    if args.native_test_key:
+        return native_services(tmp, args, header, key)
     if args.services:
         return services(tmp, args, root, header, key, disk)
     for i, version in enumerate(("docker", "docker+k3s") if args.engine else PINS):
@@ -205,6 +212,33 @@ def proof(tmp, args):
             assert "HEMLIN_THORN_RECOVERED" in output
         if args.engine:
             assert output.count("GET /_ping 200 OK") == 2
+
+
+def native_services(tmp, args, header, key):
+    """Use only a locally built bootstrap and its disposable test key."""
+    images = tmp / "bootstrap"
+    images.mkdir()
+    for name in ("Image", "rootfs.ext2", "MANIFEST"):
+        shutil.copyfile(args.image.parent / name, images / name)
+    manifest = images / "MANIFEST"
+    data = manifest.read_bytes()
+    base, sep, _ = data.partition(b"sha256 Image ")
+    if not sep or not data.startswith(b"schema=2\n") or b"\ntarget=bootstrap\n" not in base:
+        raise ValueError("expected a clean schema 2 bootstrap")
+    header.write_bytes(base)
+    public = header.parent / "release.der"
+    embedded = subprocess.check_output([args.debugfs, "-R", "cat /usr/share/hemlin/release.der",
+                                        images / "rootfs.ext2"])
+    if embedded != public.read_bytes():
+        raise ValueError("disposable key differs from the bootstrap key")
+    run("openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", manifest, "-out", images / "MANIFEST.sig")
+    with (tmp / "hemlin-nasd").open("xb") as f:
+        subprocess.run([args.debugfs, "-R", "cat /usr/bin/hemlin-nasd", args.services], stdout=f, check=True)
+    cli = args.cli.resolve()
+    for preset, name in (("runtime", "docker+k3s+runtime"), ("reference", "docker+k3s+runtime+nas")):
+        generation, seed = fixture(tmp, args, name, header, key)
+        subprocess.run([cli, "native", "qualify-bootstrap", preset, images, seed, public,
+                        hashlib.sha256(data).hexdigest(), generation], cwd=cli.parent.parent, check=True)
 
 
 def services(tmp, args, root, header, key, disk):
@@ -267,6 +301,8 @@ if __name__ == "__main__":
     p.add_argument("image", type=Path)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--services", type=Path, metavar="NAS_ROOTFS", help="exercise enrolled runtime and reference selections")
+    p.add_argument("--native-test-key", type=Path, metavar="TEST_PEM",
+                   help="use fresh VZ guests with a local bootstrap and disposable key only")
     p.add_argument("--debugfs", default=shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs")
     mode.add_argument("--engine", action="store_true", help="Docker → Docker plus k3s → Docker")
     mode.add_argument("--power-cut", action="store_true", help="kill disposable QEMU during private staging and recover")

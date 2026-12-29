@@ -1,0 +1,171 @@
+restore  k3s
+restored f9b3b7bd95757be44ea7413781dd715b62a71c5ea42dafb1fea8760a76135c03-k3s
+debugfs 1.47.4 (6-Mar-2025)
+debugfs 1.47.4 (6-Mar-2025)
+debugfs 1.47.4 (6-Mar-2025)
+debugfs 1.47.4 (6-Mar-2025)
+debugfs 1.47.4 (6-Mar-2025)
+resolve  project.js
+check    docker@29.10.1  1/3
+unpack   docker@29.10.1
+check    k3s@1.37.4+k3s1  2/3
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/3
+unpack   runtime@1.0.0
+resolve  project.js
+check    docker@29.10.1  1/3
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/3
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/3
+reuse    runtime@1.0.0
+pack     docker
+pack     k3s
+pack     runtime
+restore  docker
+restored 64a42eb01b50011a2028fb43e2f5d48a1981337a7f11e5c2dac0bfc14324e661-docker
+restore  k3s
+restored f9b3b7bd95757be44ea7413781dd715b62a71c5ea42dafb1fea8760a76135c03-k3s
+restore  runtime
+restored c5352b07745b37f3719636e67d86f6e578732e4e5b8a9f6a1b1c9bb07ee60c53-runtime
+resolve  project.js
+check    docker@29.10.1  1/3
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/3
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/3
+reuse    runtime@1.0.0
+docker+k3s+runtime index 1ebe8eeaef0f3fa5c5051cb3a3f68cbf39f3ab4fba240f56075346b7679d160e generation 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d
+runtime foreign state enrollment does not match supervisor
+HEMLIN_THORN_ARM64_OK
+[    2.800910] reboot: Power down
+runtime seed /bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; select_generation]: /thorn-import [verify 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d]: {"Active":"","Previous":"","Candidate":"5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d"}
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t=2.449ms
+GET /_ping 200 OK 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/docker [--host=unix:///tmp/probe-3336838135/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; finish_generation]: {"Active":"5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d","Previous":"","Candidate":""}
+HEMLIN_GENERATION 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d runtime
+HEMLIN_THORN_ARM64_OK
+[   30.541909] reboot: Power down
+runtime verify /bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; select_generation]: /thorn-import [verify 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d]: {"Active":"5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d","Previous":"","Candidate":""}
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t=1.531ms
+GET /_ping 200 OK 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d
+/run/state/lib/thorn/system/generations/5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d/docker/docker [--host=unix:///tmp/probe-840723693/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; finish_generation]: {"Active":"5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d","Previous":"","Candidate":""}
+HEMLIN_GENERATION 5d29a429de5ad138948d59e57331b9ebb874f10bc9539342b542d26e5045f39d runtime
+HEMLIN_THORN_ARM64_OK
+[   12.736666] reboot: Power down
+resolve  project.js
+check    docker@29.10.1  1/4
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/4
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/4
+reuse    runtime@1.0.0
+check    nas@1.0.0  4/4
+unpack   nas@1.0.0
+resolve  project.js
+check    docker@29.10.1  1/4
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/4
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/4
+reuse    runtime@1.0.0
+check    nas@1.0.0  4/4
+reuse    nas@1.0.0
+pack     docker
+pack     k3s
+pack     runtime
+pack     nas
+restore  docker
+restored 64a42eb01b50011a2028fb43e2f5d48a1981337a7f11e5c2dac0bfc14324e661-docker
+restore  k3s
+restored f9b3b7bd95757be44ea7413781dd715b62a71c5ea42dafb1fea8760a76135c03-k3s
+restore  runtime
+restored c5352b07745b37f3719636e67d86f6e578732e4e5b8a9f6a1b1c9bb07ee60c53-runtime
+restore  nas
+restored 1da9d134ae08e80dba55fcad07c20a0d1fc3bcf4da87609246b43b5fe16c3902-nas
+resolve  project.js
+check    docker@29.10.1  1/4
+reuse    docker@29.10.1
+check    k3s@1.37.4+k3s1  2/4
+reuse    k3s@1.37.4+k3s1
+check    runtime@1.0.0  3/4
+reuse    runtime@1.0.0
+check    nas@1.0.0  4/4
+reuse    nas@1.0.0
+docker+k3s+runtime+nas index a1955a8e1e47900492b1bc469f3543fde404a66bff27a09803d3fe94cdcf0642 generation 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6
+reference foreign state enrollment does not match supervisor
+HEMLIN_THORN_ARM64_OK
+[    1.362539] reboot: Power down
+reference seed /bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; select_generation]: /thorn-import [verify 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6]: {"Active":"","Previous":"","Candidate":"095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6"}
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t=24.392ms
+GET /_ping 200 OK 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/docker [--host=unix:///tmp/probe-485964494/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/bin/busybox [ip link set lo up]: /bin/sh [/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/nas/restore-nas]: HEMLIN_LOCAL_STORAGE
+GET /api/health 200 45
+GET /portal/ 200 10980
+GET /portal/assets/live.d6728bd925e8.wasm 200 452247
+POST /api/users 200 52
+POST /api/disks 200 52
+POST /api/shares 200 51
+GET /api/users 200 95
+HEMLIN_ADMIN_OK
+GET /api/onboarding 200 255
+GET /api/disks 200 259
+GET /api/shares 200 167
+HEMLIN_LOCAL_SHARE_OK
+/bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; finish_generation]: {"Active":"095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6","Previous":"","Candidate":""}
+HEMLIN_GENERATION 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6 reference
+HEMLIN_THORN_ARM64_OK
+[   41.541447] reboot: Power down
+reference verify /bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; select_generation]: /thorn-import [verify 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6]: {"Active":"095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6","Previous":"","Candidate":""}
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/k3s/bin/k3s [--version]: k3s version v1.37.4+k3s1 (75430119)
+go version go1.26.12
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/runc [--version]: runc version 1.5.3
+commit: v1.5.3-0-g46365c6
+spec: 1.3.0
+go: go1.27.4
+libseccomp: 2.6.0
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/containerd [--version]: containerd github.com/containerd/containerd/v2 v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+WARN[0000] Configuration migrated from version 2, use `containerd config migrate` to avoid migration  t=3.209ms
+GET /_ping 200 OK 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6
+/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/docker/docker [--host=unix:///tmp/probe-1849542495/docker.sock version --format {{.Client.Version}} {{.Server.Version}}]: 29.10.1 29.10.1
+/bin/busybox [ip link set lo up]: /bin/sh [/run/state/lib/thorn/system/generations/095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6/nas/restore-nas]: HEMLIN_LOCAL_STORAGE
+GET /api/health 200 45
+GET /portal/ 200 10980
+GET /portal/assets/live.d6728bd925e8.wasm 200 452247
+GET /api/users 200 95
+HEMLIN_ADMIN_OK
+GET /api/onboarding 200 255
+GET /api/disks 200 259
+GET /api/shares 200 167
+HEMLIN_LOCAL_SHARE_OK
+/bin/sh [-c set -eu; . /usr/libexec/hemlin-bootstrap; finish_generation]: {"Active":"095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6","Previous":"","Candidate":""}
+HEMLIN_GENERATION 095a728cb8280e37a7c4a4f3ef9aca95069dedeab0bbad93bac99984e60163a6 reference
+HEMLIN_THORN_ARM64_OK
+[   27.490810] reboot: Power down

@@ -135,7 +135,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 
 ## Documentation
 
-- [Thorn package delivery and offline rollback](docs/thorn-delivery.md) · [ARM64 Docker trials](docs/thorn-delivery.md#a4-engine-delivery)
+- [Thorn package delivery and offline rollback](docs/thorn-delivery.md) · [ARM64 runtime and reference trials](docs/thorn-delivery.md#a4-enrolled-service-trials)
 - [Build targets and first setup](docs/targets.md) · [Native VM qualification](docs/native-vm.md)
 - [Thin-base roadmap: per-device packages and kernel switching](docs/thin-base-plan.md)
 

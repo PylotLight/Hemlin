@@ -8,6 +8,8 @@ The [A2 importer](thorn-delivery.md) is `thorn-import` on the guest;
 the operator-facing command family remains `hemvm pkg`. The
 [A4 engine](thorn-delivery.md#a4-engine-delivery) uses the upstream
 `docker` package name and preserves its executable names.
+In [A4](thorn-delivery.md#a4-enrolled-service-trials), `runtime` and
+`reference` identify service presets on one `bootstrap` image.
 
 The parked [GUI experiment](live-gui.md) keeps the live filenames under
 `bin/gui/` and uses an explicit ISO path. The release pin is unchanged.

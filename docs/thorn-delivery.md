@@ -97,7 +97,7 @@ superblock and actual directory exchange. It never formats a device.
 
 1. `thorn-import stage ID` verifies the ID, signature, base, target and
    closure. A bounded private copy rejects links, escapes, bad bytes,
-   dynamic executables and wrong ELF architecture. The installer syncs
+   unapproved dynamic executables and wrong ELF architecture. The installer syncs
    and rereads outputs before publishing a candidate.
 2. `thorn-import verify ID` checks a candidate or active generation.
    Start only the checked paths under `/var/lib/thorn/system/generations/ID/`
@@ -204,11 +204,71 @@ VFS, disables bridge and firewall setup, and checks only k3s's version.
 Real container networking, node Ready, ServiceLB, NAS and portal checks
 remain release gates. No release artifacts or fleet disks were used.
 
-Next: wire the importer and release key into the v2 bootstrap and validate
-the same signed selection in HemVM. Qualify static engine/helpers with
-k3s and the kernel features, then nasd/API and portal together. Additional
-kernel files can be staged as data; module compatibility, firmware trials
-and boot rollback are [separate gates](thin-base-plan.md#4-install-many-kernels-trial-one).
+## A4 enrolled service trials
+
+**29 December 2026 · [six ARM64 boots](assets/thorn/a4-services-20261229.log).**
+Hemlin `c19c492` uses the same networkless test root and kernel for
+both presets. Each receives a separate client, state disk and signed
+generation. The production selection script and importer rejected a
+foreign client digest before service startup. Both then staged a
+read-only seed, confirmed after probes and reopened the same selection
+without the seed. Both answered Docker `/_ping` on each successful boot.
+Runtime had no NAS package.
+
+Reference added the NAS restore script, daemon and portal files. The
+importer admits the ARM64 dynamic daemon only at its package path with
+the expected interpreter and libc dependency. The restore script used
+BusyBox `adduser` to recreate the locked admin under a temporary /etc
+overlay. The daemon ran as 65534. The first boot enrolled admin,
+the state volume and the data share through the API. Both boots checked
+UID 2000, shell `/bin/false`, completed onboarding, mounted storage,
+share mapping, health, HTML and the WASM magic. No setup POST ran on
+the second boot.
+
+~~~sh
+uv run --no-project python tests/thorn-arm64.py "$hemvm" "$image" \
+  --services bin/nas-full/rootfs.ext2 --sources "$docker_archive" --a2-cache "$a2_cache"
+~~~
+
+This is a delivery fixture. Its PID 1 supplies the readiness file after
+the probes. It checks k3s version only and uses Docker VFS without a
+bridge. Full init, Docker networking, node Ready, volume and ConfigMap
+tokens, ServiceLB and SSH continuity still require the
+[native qualification](thin-base-plan.md#5-reference-migration-and-release-gates).
+
+### Run the native gate
+
+Use a disposable Ed25519 key for a clean development build. Keep its
+private PEM on the Mac. Supply only its DER public key to the Linux
+ARM64 builder. From a clean Hemlin checkout with Buildroot configured,
+build the importer and matching bootstrap.
+
+~~~sh
+export HEMLIN_IMPORT="$PWD/bin/thorn-import" HEMLIN_SOURCE="$(git rev-parse HEAD)"
+export HEMLIN_RELEASE_DER="$test_public_der"
+(cd os/thorn && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$HEMLIN_IMPORT" ./cmd/import)
+blood run tools/guestbuilder.blood -- --target bootstrap
+~~~
+
+Bring back `bin/bootstrap/{Image,rootfs.ext2,MANIFEST}` together.
+Use a source build of HemVM `f3f9226` or newer with its matching signed
+helper, and a nas-full build from the matching source. The harness
+checks the embedded key, signs a private snapshot and both locks,
+and runs `native qualify-bootstrap` once per preset. The host checks
+the external digests, signatures, exact embedded header and key, and
+every blob. It removes the seed before the second boot. Workload
+image pulls need NAT. Use a test key only.
+
+~~~sh
+uv run --no-project python tests/thorn-arm64.py "$hemvm" bin/bootstrap/Image \
+  --services bin/nas-full/rootfs.ext2 --native-test-key "$test_pem" \
+  --sources "$docker_archive" --a2-cache "$a2_cache"
+~~~
+
+The native gate remains open. The helper reported
+`Virtualization.framework unavailable` and the ARM64 builder SSH
+connection returned EPERM in the test session. Kernel trials and boot
+rollback remain [separate gates](thin-base-plan.md#4-install-many-kernels-trial-one).
 
 ## M1.6 distribution check
 
