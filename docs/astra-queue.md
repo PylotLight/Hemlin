@@ -83,9 +83,9 @@ reconstructed CLI after cutover.
 - A4.1 DONE · 2026-12-29 — [ARM64 engine proof](thorn-delivery.md#a4-engine-delivery).
   Docker 29.10.1 → Docker + k3s 1.37.4 → seedless reboot → Docker.
   Four real daemon pings passed. A4.2 release and A4.3 migration remain open.
-- A4.2 IN PROGRESS · The v2 startup path now checks device enrollment
-  and the signed preset before starting services. Disposable runtime and
-  reference trials are underway. The pre-onboarding v1 reference stays
+- A4.2 IN PROGRESS · The v2 startup path checks device enrollment
+  and the signed preset before starting services. [Six disposable boots](assets/thorn/a4-services-20261229.log)
+  passed on ARM64 QEMU. The pre-onboarding v1 reference stays
   untouched. A3 still requires the locked admin and mounted data0 after
   migration. Qualify new instances separately using the state volume.
   HemVM `d4ab18c` adds offline `native verify-bootstrap`.
@@ -100,9 +100,9 @@ reconstructed CLI after cutover.
   Blockers for A4's tail: M1.6 SDK redistribution (release-owner
   decision) gates the v2 release itself; fleet loopback EPERM stays a
   child-session limit (the parent's :8199 serve covers live checks).
-  Next slice: production bootstrap integration, device/service policy,
-  seed attachment, capability forwards, isolated runtime/reference
-  qualification — release + migration + CLI retirement follow §5.
+  Next slice requires a clean ARM64 bootstrap and an available VZ host
+  for both native workload runs. Release, migration and CLI retirement
+  follow §5.
 
 ## Phase 2 — the minimal image all systems use
 
@@ -255,6 +255,22 @@ should record which engine the reference actually runs.
   usage, fold results, update the NOW pointer.
 
 ## NOW
+
+- **BLOOD 0.0.26 UPGRADE DISHED (~11:5x, owner: "get an astra to
+  complete this .26 upgrade now").** Subagent `ses_d40b650f9ffe…`
+  (astra): toolchain install + rewrite both checkouts (`--to 0.0.26
+  --from 0.0.25`), bump the pin surface (both repos' tools gates +
+  the v0.0.25 pinned paths + thorn locks/BLOOD_VERSION + manifests +
+  docs/blood-0.0.26-upgrade.md), fix the breaking-change fallout
+  (pattern CONST bindings, bytes.Writer, Advice renames,
+  Compression.None→Identity, RawWalk.next_raw, daemon drop), green
+  gates = hemlin strict subset + vm full matrix, coordinate around
+  A4's six WIP files in the vm tree.
+- **A4.2 qualification update.** Both QEMU presets rejected a foreign
+  device, then passed signed enrollment and seedless reboot. The matching
+  nas-full v1 image separately passed native test-qemu twice through
+  boot. The signed VZ helper reports `Virtualization.framework unavailable`
+  in the child session. Builder SSH also returned EPERM. No cutover.
 
 - **ASTRA BACK + A4 TAIL DISHED (~11:3x, owner: astra reset, one at a
   time).** A4's thread re-launched with the full resume brief: finish
