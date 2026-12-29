@@ -256,6 +256,20 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+- **PERSISTENT V2 BOOTSTRAP + SCHEMA=2 ARTIFACT + CLUSTER RESET/DELETE — LANDED (16:55, `hemvm` `13d0b92`, pushed).**
+  Added `hemvm native enroll-bootstrap` + `native run-bootstrap` (persistent
+  schema=2 bootstrap instances: seeded first boot → automatic `seed.ext4`
+  removal after `HEMLIN_GENERATION` → seedless restarts), `schema=2`
+  `bootstrap` support in `hemvm-tools artifact sign|publish|acquire` (M1.6
+  gates intact), and `hemvm cluster reset|delete`. Verified: bun tests 6/6
+  (108 assertions), `hemlin-tests cli` PASS, `hemvm` strict CI 5/5,
+  `hemlin` strict CI 8/8, and live Apple VZ two-boot proof (seeded →
+  seedless, Docker 29.10.1 + k3s Ready in 18.47 s). Host default Docker
+  and kubectl contexts switched to `hemlin` (Colima kept as fallback).
+  **Blocked on owner decisions:** M1.6 Thorn distribution rights (gates
+  new `hemvm` release + Homebrew tap bump) and offline release signing key
+  + GPL source review (gates publishing `hemlin` `bootstrap` /
+  `minimal-base` GitHub Release assets + live reference migration).
 - **A1 SCRIPTS CLOSE-OUT + KUBECONFIG REGISTRATION — LANDED (16:15,
   pushed).** `hemvm` `529cc4b` closes out the VM scripts sweep (13
   CI-driven `tests/*.sh` → tagged Blood batches across `boot/` and
