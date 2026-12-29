@@ -256,6 +256,16 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+- **A4 NATIVE GATE — DONE (13:1x, parent take-over).** Stage 5 qualified
+  both presets natively across seedless restart: the reference generation
+  `b72af0d` verified portal + admin + local share, Docker volume and
+  Kubernetes state survived the restart, and nginx rolled out through
+  ServiceLB ("Native Docker, k3s and ServiceLB passed"). Two root causes
+  found and fixed on the parent host: the k3s arm64 artifact was never
+  staged (downloaded; digest `01b366…` matches the recipe pin) and
+  `bin/hemvm-vm` was stale (Dec 28, pre-bootstrap-mode — rebuilt via
+  `hemvm native build`). **A4's qualification is closed**; the vm
+  `cutover` stage re-runs against it.
 - **A4.2 LANDED (12:0x, pushes by parent):** HemVM `f3f9226` + Hemlin
   `7376985`. The three settlements are done — strict blood-cli and
   native-qemu PASS (27 integration assertions + 29 CLI tests), the WASM

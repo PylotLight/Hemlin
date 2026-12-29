@@ -3,6 +3,14 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 ~13:1x — A4 NATIVE GATE DONE.** Both native presets
+qualified across seedless restart on the parent host (reference
+generation `b72af0d`: portal + admin + local share verified; Docker
+volume and Kubernetes state survived; nginx through ServiceLB).
+Root causes: the k3s arm64 artifact was unstaged (digest-verified
+download) and `bin/hemvm-vm` was stale (pre-bootstrap-mode; rebuilt).
+A4 qualification closed; the vm `cutover` stage re-runs against it.
+
 **2026-12-29 ~12:3x — BLOOD 0.0.26 DONE.** The toolchain upgrade
 landed across both repos (astra child `d325874`/`a404668`/`a3c769b` +
 the parent's tails `446164d`/`00f496a`): blood-0.0.26 vendored and
