@@ -11,7 +11,7 @@ Package {
     deps: [Dep { name: "hemlin.boot", source: .Path { path: "../boot" },
                  caps: [.Env, .Fs, .Process, .Stdio, .Clock] }]
     batches: [
-        Batch { name: "hemlin.tools", marks: [.Leaf], include: ["tools/main.blood", "tools/host.blood", "tools/build.blood", "tools/ci.blood"] },
+        Batch { name: "hemlin.tools", marks: [.Leaf], include: ["tools/main.blood", "tools/host.blood", "tools/build.blood", "tools/ci.blood", "tools/h14.blood"] },
         // The image builder is one definition run three ways (host, host
         // Linux, streamed into the Fedora guest) — same package, own
         // namespace, own self-contained contract twin.

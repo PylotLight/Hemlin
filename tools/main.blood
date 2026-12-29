@@ -44,6 +44,8 @@ Usage:
       The C request handler suite with synthetic stand-ins.
   test native [--offline]
       The real daemon entry point + HTTP stack with synthetic disks.
+  h14-smoke LIVE_IMG OVMF_CODE
+      Disposable Mac QEMU smoke test for the H14 installer policy.
 
 Environment:
   HEMLIN_BLOOD_BUILD_FLAGS  buildroot/blood codegen flags (perf default)
@@ -205,6 +207,10 @@ pub fn main() -> u8 {
                 mac_boot_proof(root, rest[0].clone())?
             }
             else if verb == "test" { test_cmd(root, rest)? }
+            else if verb == "h14-smoke" {
+                if rest.len() != 2u64 { std.sys.Stdio.eprintln("usage: h14-smoke <live-image> <ovmf-code>"); return 2u8 }
+                h14_smoke(root, rest[0].clone(), rest[1].clone())?
+            }
             else { std.sys.Stdio.eprintln(USAGE); 2u8 }
         } catch {
             std.sys.IoError { path, kind, .. } => { std.sys.Stdio.eprintln("$kind at $path"); 1u8 },

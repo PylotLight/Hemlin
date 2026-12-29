@@ -1,0 +1,82 @@
+namespace hemlin.tools
+
+// Replaces tests/h14-smoke.sh: disposable Mac QEMU smoke test with cached
+// live media. The guest payload (tests/h14-smoke-guest) stays guest-side.
+pub fn h14_smoke(root: str, image: str, code: str) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock
+} fails { std.sys.IoError } {
+    let t = hemlin.boot.scratch()?
+    defer hemlin.boot.clean(t)
+    let target = "$t/target"
+    let fat = "$t/fat"
+    let test_tar = "$t/test"
+    hemlin.boot.checked(hemlin.boot.command_at("", ["truncate", "-s", "1G", target.clone()]))?
+    hemlin.boot.checked(hemlin.boot.command_at("", ["truncate", "-s", "512M", fat.clone()]))?
+    hemlin.boot.checked(hemlin.boot.command_at("", ["newfs_msdos", "-F", "32", "-S", "512", "-c", "8", "-h", "64", "-u", "32", "-s", "1048576", fat.clone()]))?
+    let tar_cmd = hemlin.boot.command_at(root, ["tar", "--format=ustar", "-cf", test_tar.clone(), "-C", "os/x86_64", "hemlin-install", "-C", "../../tests", "h14-smoke-guest"])
+    tar_cmd.env = .Some(["COPYFILE_DISABLE=1"])
+    hemlin.boot.checked(tar_cmd)?
+
+    let cmd = hemlin.boot.command_at(root, ["qemu-system-x86_64",
+        "-machine", "q35,accel=tcg", "-cpu", "max", "-m", "1024", "-smp", "2",
+        "-smbios", "type=1,product=Hemlin-H14-QEMU", "-nodefaults", "-no-reboot",
+        "-monitor", "none", "-display", "none", "-nic", "none", "-serial", "stdio",
+        "-device", "VGA",
+        "-drive", "if=pflash,format=raw,readonly=on,file=$code",
+        "-drive", "if=none,id=live,file=$image,format=raw,readonly=on",
+        "-device", "virtio-blk-pci,drive=live,serial=hemlin-live,bootindex=1",
+        "-drive", "if=none,id=target,file=$target,format=raw",
+        "-device", "virtio-blk-pci,drive=target,serial=hemlin-h14",
+        "-drive", "if=virtio,format=raw,readonly=on,file=$test_tar",
+        "-drive", "if=virtio,format=raw,readonly=on,file=$fat"])
+    cmd.timeout_ns = 180000000000u64
+    let err_path = "$t/stderr"
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdin = .Pipe
+    opts.stderr = .File { path: err_path.clone(), append: false }
+    let child = std.sys.spawn_io(cmd, opts)?
+    defer std.sys.IoChild.abort(move child)
+
+    std.sys.Clock.sleep(std.time.millis(16000))
+    child.write_all(std.bytes.of_str("root\n").view_of())?
+    std.sys.Clock.sleep(std.time.millis(1000))
+    child.write_all(std.bytes.of_str("cd /tmp && tar xf /dev/vdc && sh -ex h14-smoke-guest\npoweroff -f\n").view_of())?
+    child.close_stdin()
+
+    let log = ""
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = try { child.read_stdout_within(mut chunk, 300000000u64)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => continue,
+            _ => ?,
+        }
+        if n == 0 { break }
+        log = std.text.concat(log, std.bytes.Bytes.into_str_lossy(move chunk))
+    }
+    let status = std.sys.Exit.Code { code: 1 }
+    loop {
+        match child.wait_within(300000000u64)? {
+            .Some(exit) => { status = exit; break },
+            .None => {},
+        }
+    }
+    let err = if std.sys.Fs.exists(err_path)? { hemlin.boot.load(err_path)? } else { "" }
+    let clean_log = std.text.concat(log, err).replace("\r", "")
+    let ok = status == .Code { code: 0 }
+    let matched = false
+    for line in clean_log.lines() {
+        if line == "HEMLIN_H14_SMOKE_OK" { matched = true }
+    }
+    if !ok || !matched {
+        let lines = clean_log.lines()
+        let start = if lines.len() > 60u64 { lines.len() - 60u64 } else { 0u64 }
+        for i in start..lines.len() { std.sys.Stdio.eprintln(lines[i]) }
+        return 1u8
+    }
+    for line in clean_log.lines() {
+        if line.starts_with("HEMLIN_") || line.starts_with("serial=") {
+            hemlin.boot.say(line)?
+        }
+    }
+    0u8
+}
