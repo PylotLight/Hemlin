@@ -237,6 +237,19 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+- **A1 close-out RUNNING (parent, 11:2x, owner: one at a time, Qwen
+  finishes each item).** Done: both `tools/` trees swept — no real
+  `scripts/*.sh` calls remain (vm's are historical comments; both
+  `scripts/` hold only the intentional `Dockerfile.build`); the doc
+  drift fixed (`agent-rules.md` k3s-connect → `hemvm cluster connect`,
+  the ci.sh lock claim → the `.hemlin-vm.lock` shlock; `ci.md` guest
+  start → `limactl start hemlin`, cutover → the hemvm tools verb —
+  `b8d9b18`); **a real regression found and fixed:** the onboarding
+  stage hardcoded :8199 and died against the fleet's portal serve —
+  `HEMLIN_PORT` now overrides the daemon's listen port in C and the
+  test takes :18299 (`955b733`); the strict subset is **8/8 green**
+  with the serve up. Waiting: the vm repo's `ci` run (background) —
+  when it lands, A1 marks DONE.
 - **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
   mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
   sessions errored on the same limit; A4's continuation failed just
