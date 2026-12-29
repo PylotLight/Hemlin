@@ -420,12 +420,96 @@ fn valid_target(target: str) -> bool {
     target == "sbc-minimal" || target == "cloud-base" || target == "nas-full" || target == "runtime" || target == "bootstrap"
 }
 
-// Build Hemlin from source in the Fedora VM. No mounted host directories:
-// the guest transport, build-host guard and make progress reporting are
-// the shared ones in host.blood (docs/os-core.md).
-pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
+// Build on a fresh Linux filesystem. Bind inputs read-only and copy them
+// before invoking Buildroot (host shares can be case-insensitive).
+fn docker_os(root: str, target: str, br: str, vendor: str, der: str, check: bool) -> u8 needs {
     std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
+    let image = "hemlin-build:fedora45-arm64"
+    let repo = std.path.resolve(root)?
+    let source = hemlin.boot.checked(hemlin.boot.command_at(root, ["git", "rev-parse", "HEAD"]))?.trim().clone()
+    let argv: Vec<str> = ["docker", "run", "--rm", "--pull=never", "--platform", "linux/arm64",
+        "-e", "HEMLIN_SOURCE=$source", "-e", "BLOOD_CPU=generic",
+        "-e", std.text.concat("JOBS=", std.sys.Env.var("JOBS").unwrap_or("2")),
+        "-v", std.text.concat(std.path.resolve(br)?, ":/br:ro"),
+        "-v", std.text.concat(std.path.resolve(vendor)?, ":/compiler:ro"),
+        "-v", "$repo/tools/guestbuilder.blood:/inputs/guestbuilder.blood:ro"]
+    let tree: Vec<str> = ["os", "VERSION"]
+    if target != "runtime" && target != "bootstrap" { tree.push("nasd"); tree.push("web/portal"); tree.push("web/index.html") }
+    for path in tree {
+        hemlin.boot.require(std.sys.Fs.exists("$repo/$path")?, "Missing input $path")?
+        argv.push("-v"); argv.push("$repo/$path:/inputs/$path:ro")
+    }
+    for path in BUILDROOT_INPUTS { hemlin.boot.require(std.sys.Fs.exists("$br/$path")?, "Missing Buildroot input $path")? }
+    hemlin.boot.require(std.sys.Fs.exists("$vendor/std-store/sysroot.k2")? && std.sys.Fs.exists("$vendor/share")?, "Incomplete compiler")?
+    hemlin.boot.require(env_value("GUESTAGENT", "").is_empty(), "Docker OS builds do not embed a Lima guest agent")?
+    if target == "bootstrap" {
+        argv.push("-v"); argv.push(std.text.concat(std.path.resolve(der)?, ":/inputs/release.der:ro"))
+        argv.push("-v"); argv.push("$repo/bin/thorn-import:/inputs/thorn-import:ro")
+    } else {
+        let thorn = env_value("THORN", "")
+        if !thorn.is_empty() { argv.push("-v"); argv.push(std.text.concat(std.path.resolve(thorn)?, ":/inputs/thorn:ro")) }
+    }
+    let script = r#"set -euo pipefail
+test "$(uname -sm)" = "Linux aarch64"
+dnf -y --setopt=install_weak_deps=False install make cmake gcc-c++ rsync unzip wget which patch diffutils \
+  perl perl-Data-Dumper perl-FindBin perl-File-Compare perl-File-Copy perl-Thread-Queue \
+  bc bison flex xz bzip2 gzip cpio file git openssl-devel ncurses-devel findutils gawk sed tar python3
+profile=$1
+shift
+mkdir -p /work/buildroot/dl
+cd /work
+for part in "$@"; do cp -a "/br/$part" buildroot/; done
+if test -d /br/dl; then cp -a /br/dl/. buildroot/dl/; fi
+cp -a /inputs/. .
+cp -a /compiler compiler
+export BUILDROOT=/work/buildroot BR2_DL_DIR=/work/buildroot/dl BLOOD_DIR=/work/compiler
+if test "$profile" = bootstrap; then
+  export HEMLIN_IMPORT=/work/thorn-import HEMLIN_RELEASE_DER=/work/release.der
+fi
+if test -f thorn; then export HEMLIN_THORN=/work/thorn; fi
+if ! "$BLOOD_DIR/blood" run guestbuilder.blood -- --target "$profile" 2>&1 | tee build.log | awk '/^>>> / {print; fflush()}'; then
+  tail -80 build.log >&2
+  exit 1
+fi
+cd "bin/$profile"
+cp Image rootfs.ext2 MANIFEST /out/
+chmod 644 /out/{Image,rootfs.ext2,MANIFEST}"#
+    if check {
+        let _ = hemlin.boot.capture(["bash", "-n", "-c", script.clone()])?
+        print_line("Docker inputs ready for $image ($target). No daemon or network used.")?
+        return build_runtime(repo, target, true)?
+    }
+    let dest = "$repo/bin/$target"
+    std.sys.Fs.make_dir_all(dest)?
+    let temp = hemlin.boot.capture(["mktemp", "-d", "$dest/.docker.XXXXXXXX"])?.trim().clone()
+    defer clean_tree_local(temp.clone())
+    argv.push("-v"); argv.push("$temp:/out")
+    argv.push(image); argv.push("bash"); argv.push("-c"); argv.push(script); argv.push("bash"); argv.push(target.clone())
+    for path in BUILDROOT_INPUTS { argv.push(path.clone()) }
+    let run = hemlin.boot.command_at("", argv)
+    run.stdout = .Inherit
+    run.stderr = .Inherit
+    run.timeout_ns = 0u64
+    if !exit_ok(std.sys.Process.run_status(run)?) { return 1u8 }
+    let manifest = hemlin.boot.load("$temp/MANIFEST")?.lines()
+    hemlin.boot.require(manifest.contains("target=$target"), "Unexpected image target")?
+    for name in ["Image", "rootfs.ext2"] {
+        let hash = hemlin.boot.file_hash("$temp/$name")?
+        hemlin.boot.require(manifest.contains("sha256 $name $hash"), "Docker artifact failed readback: $name")?
+    }
+    for name in ["Image", "rootfs.ext2", "MANIFEST"] { std.sys.Fs.rename("$temp/$name", "$dest/$name")? }
+    print_line("Built $dest/Image and $dest/rootfs.ext2")?
+    0u8
+}
+
+pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.Malformed } {
+    if builder != "lima" && builder != "docker" {
+        std.sys.Stdio.eprintln("Use --builder lima|docker")
+        return 2u8
+    }
     if !valid_target(target) {
         std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap")
         return 2u8
@@ -443,7 +527,7 @@ pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
     if !expect_elf(compiler, "aarch64")? { return 1u8 }
 
     let inputs = input_paths(br)?
-    if check {
+    if check && builder == "lima" {
         // The same input walk, listed instead of streamed.
         let tmp = hemlin.boot.capture(["mktemp", "-d"])?.trim().clone()
         defer clean_tree_local(tmp.clone())
@@ -467,16 +551,23 @@ pub fn build_os(root: str, target: str, check: bool) -> u8 needs {
         return 0u8
     }
 
-    let der = std.sys.Env.var("HEMLIN_RELEASE_DER").unwrap_or("")
+    let der = env_value("RELEASE_DER", if builder == "docker" { "$root/release.der" } else { "" })
     if target == "bootstrap" {
-        if der.is_empty() || std.sys.Fs.stat(der)?.len != 44 || !env_value("GUESTAGENT", "").is_empty() || !env_value("HEMLIN_THORN", "").is_empty() {
+        if der.is_empty() || std.sys.Fs.stat(der)?.len != 44 || !env_value("GUESTAGENT", "").is_empty() || !env_value("THORN", "").is_empty() {
             std.sys.Stdio.eprintln("Bootstrap requires a public Ed25519 HEMLIN_RELEASE_DER and no guest agent or Thorn SDK")
             return 1u8
         }
-        let go = hemlin.boot.command_at("$root/os/thorn", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", "$root/bin/thorn-import", "./cmd/import"])
-        go.env = .Some(env_with(["CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64"]))
-        let _ = hemlin.boot.checked(go)?
+        if !check {
+            let repo = std.path.resolve(root)?
+            std.sys.Fs.make_dir_all("$repo/bin")?
+            let go = hemlin.boot.command_at("$repo/os/thorn", ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", "$repo/bin/thorn-import", "./cmd/import"])
+            go.env = .Some(env_with(["CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64"]))
+            let _ = hemlin.boot.checked(go)?
+        }
     }
+    let vendor = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
+    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Personal/bloodos/vendor/blood-$version" }
+    if builder == "docker" { return docker_os(root, target, br, vendor, der, check)? }
     if !guest_pin(root)? { return 1u8 }
     let setup = std.text.concat(GUEST_GUARD, "\n")
     let setup = std.text.concat(setup, r#"sudo -n dnf -y install clang lld make cmake gcc-c++ rsync unzip wget which patch diffutils \
@@ -509,8 +600,6 @@ echo "30f2bce92655d0b1115bde2f4ff1a7b052d75459762c13b65ae4692162a8bc3c  lima-gue
         }
         agent = true
     }
-    let vendor = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
-    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Personal/bloodos/vendor/blood-$version" }
     if !guest_send(root, vendor, "hemlin-build/compiler", ["blood", "std-store", "share"])? {
         std.sys.Stdio.eprintln("Compiler stream failed")
         return 1u8

@@ -14,7 +14,7 @@ Usage:
   cd tools && blood run -- <verb> [options]
   blood run tools -- <verb>   (from the checkout root)
 
-  build os [--check | --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]
+  build os [--check] [--target sbc-minimal|cloud-base|nas-full|runtime|bootstrap] [--builder lima|docker]
       Build Hemlin from source in the Fedora guest; publish bin/<target>.
   build runtime [--check | --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap]
       The ARM64 image builder itself (Buildroot + the image contract).
@@ -73,11 +73,17 @@ fn build_cmd(root: str, args: Vec<str>) -> u8 needs {
     let what = args[0].clone()
     let check = false
     let target = ""
+    let builder = env_value("BUILDER", "lima")
     let platform = std.sys.Env.var("PLATFORM").unwrap_or("linux/arm64")
     let skip = false
     for i in 1..args.len() {
         if skip { skip = false; continue }
         if args[i] == "--check" { check = true }
+        else if what == "os" && args[i] == "--builder" {
+            if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--builder needs a value"); return 2u8 }
+            builder = args[i + 1u64].clone()
+            skip = true
+        }
         else if args[i] == "--target" {
             if i + 1u64 >= args.len() { std.sys.Stdio.eprintln("--target needs a value"); return 2u8 }
             target = args[i + 1u64].clone()
@@ -102,7 +108,7 @@ fn build_cmd(root: str, args: Vec<str>) -> u8 needs {
             return 2u8
         }
         if what == "runtime" { return build_runtime(root, profile, check)? }
-        return build_os(root, profile, check)?
+        return build_os(root, profile, check, builder)?
     }
     std.sys.Stdio.eprintln("Use build os|runtime|boot|cli|portal|nasd")
     2u8
