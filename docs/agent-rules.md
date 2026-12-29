@@ -29,7 +29,7 @@ The schedule prompt points here instead of carrying them inline.
   stuck >20 min → commit what works + report where you stopped.
 - **Fleet:** native hemlin-os reference instance + legacy lima guest + colima —
   don't break them; guests headless (no lima window); after a legacy-guest
-  reboot run `bash scripts/k3s.sh connect`; guest builds need
+  reboot run `hemvm cluster connect`; guest builds need
   `BUILDROOT=$HOME/hemlin-build/buildroot` (the ARM64 tree),
    `$HOME/hemlin-x86_64` for the x86-64 live/minimal trees and
    `$HOME/hemlin-in-hemlin` for the nested boot. The purge removed the
@@ -65,9 +65,9 @@ The schedule prompt points here instead of carrying them inline.
   `mac-hemlin-3` re-registered from the deleted umbrella; `mac-hemvm` for
   hemvm; all label `hemlin-ci`; `ci.yml` carries
   `HOMEBREW_NO_AUTO_UPDATE` / `HOMEBREW_NO_INSTALL_UPGRADE` and
-  `cancel-in-progress` concurrency. `scripts/ci.sh` serializes live-guest
-  stages on `~/.hemlin-ci-live.lock` so concurrent runs do not collide on
-  the shared guest/k3s tunnel. **Org-level runners + runner group
+  `cancel-in-progress` concurrency. Live-guest mutations serialise on
+  `~/.hemlin-vm.lock` (the HemVM tooling's shlock), so concurrent runs do
+  not collide on the shared guest/k3s tunnel. **Org-level runners + runner group
   forgotten** — no org, no user-scope device approval (the refresh
   sessions were killed); revisit only if a second machine joins.
 - **Pairing lanes (T3 on luxai):** wg-http canonical (`10.8.0.1:3774`),

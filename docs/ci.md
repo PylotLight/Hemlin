@@ -115,7 +115,7 @@ one at hemvm HEAD, not a copy of an older record.
 | `qemu-system-aarch64` | TCG boots of hemlin-os | boot-*, efi | `brew install qemu` |
 | `e2fsprogs` (`debugfs`, `mke2fs`) | rootfs extraction + the EFI state disk | boot-*, efi | `brew install e2fsprogs` |
 | `cpio` | initramfs assembly for the seed boot | boot-seed* | ships with macOS |
-| Lima + running `hemlin` guest (`LIMA_HOME=~/.hemlin-lima-hemlin`) | nested x86-64, hemlin-in-hemlin, the live guest agent, k3s/ServiceLB, e2e | x86_64, hemlin-in-hemlin, guestagent-vz, k3s, e2e | `bash scripts/vm.sh start`; guestagent-vz also needs curl with HTTP/2 and Unix socket support in the guest |
+| Lima + running `hemlin` guest (`LIMA_HOME=~/.hemlin-lima-hemlin`) | nested x86-64, hemlin-in-hemlin, the live guest agent, k3s/ServiceLB, e2e | x86_64, hemlin-in-hemlin, guestagent-vz, k3s, e2e | `LIMA_HOME=~/.hemlin-lima-hemlin limactl start hemlin` (idempotent); guestagent-vz also needs curl with HTTP/2 and Unix socket support in the guest |
 | Lima (`limactl`) + ARM64 daemon artifact | fresh-instance share publication (disposable guest, scratch LIMA_HOME, no running guest needed) | share-publish | no limactl / no `bin/hemlin-nasd` |
 | Build artifacts | `bin/cloud-base` and `bin/nas-full`, the ARM64 daemon, guest x86-64 build, the versioned minimal-base export and the bloodos seed | see the stage table | per artifact |
 
@@ -156,7 +156,7 @@ matching the tests' own fallback.
 | share-publish | `bash tests/share-publish.sh` | limactl + `bin/hemlin-nasd` (disposable guest under a scratch LIMA_HOME) | limactl or artifact missing |
 | k3s | `bash tests/k3s.sh` | guest + k3s (kubeconfig present) | guest/k3s down |
 | e2e | `bash tests/e2e.sh` | guest + k3s (pulls images) | guest/k3s down |
-| cutover | `bash scripts/cutover.sh gates` (VM-side) | running native runtime and inspectable runtime image | native portal unreachable |
+| cutover | `cd tools && blood run -- cutover gates` (hemvm checkout) | running native runtime and inspectable runtime image | native portal unreachable |
 
 The `blood-nasd` stage writes the host build to
 `bin/hemlin-nasd-native` (same artifact as the `test native` verb); the
