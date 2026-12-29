@@ -33,34 +33,33 @@ Complete usage reference for running **HemVM** (macOS VM & container manager) an
 ## 2. Installing HemVM (macOS · Apple Silicon)
 
 ### Prerequisites
-- macOS on Apple silicon
+- macOS 15 or later on Apple silicon
 - Lima and the Docker CLI for managed guests (`brew install lima docker`)
 - Kubernetes CLI (`brew install kubectl`) — optional, for k3s
-- Blood `0.0.26` toolchain (build-time prerequisite for source/formula builds):
-  ```bash
-  brew install anomalyco/tap/blood
-  blood toolchain install 0.0.26
-  ```
 
 ### Install via Homebrew
 ```bash
-brew tap pylotlight/tap
-brew install hemvm
+brew install pylotlight/tap/hemvm
+hemvm --version
+hemvm interactive --help
 ```
 
-Check `hemvm start --help` before using `-k` or `--no-activate`. Releases before 0.4.0 predate automatic context switching. For the workflow below, build from source and put the resulting binary first on your PATH.
+Already installed the original 0.4.0? Run `brew update && brew upgrade hemvm`. Homebrew lists the binary revision as `0.4.0_1`. The CLI still reports `0.4.0`.
+
+The Apple silicon binary package includes the CLI, native launcher, completions and manual. Homebrew verifies its SHA-256. Thorn is already linked. Package recipes and VM images are fetched separately when requested. First boot can take longer than installation.
+
+For managed Docker and k3s, run outside a source checkout. HemVM skips the development NAS build there. For the NAS portal use the native `reference` preset, or provide a development checkout and Linux ARM64 Blood toolchain.
 
 ### Build from Source (latest `main`)
-From a clean `hemvm` checkout (the SDK staging is required there — `workspace.blood` lists `thorn/sdk/*` as members, so `blood run` fails until they exist):
+Only source builds need SDK staging. From a clean HemVM checkout, run
+
 ```bash
-export BLOOD_TOOLCHAIN=0.0.26
-(cd thorn && ./build.sh --library "$PWD/sdk")
-sed -n 's/.*toolchain: *"\([0-9.]*\)".*/\1/p' workspace.blood | head -1 > thorn/sdk/BLOOD_VERSION
-uname -sm > thorn/sdk/.stamp
+brew install anomalyco/tap/blood cmake openssl@3 xz zstd
+blood toolchain install 0.0.26
 blood run bootstrap.blood
 blood run tools -- build cli
 export PATH="$PWD/bin:$PATH"
-bin/hemvm native build        # optional Apple Virtualization helper for native images
+bin/hemvm native build
 ```
 
 > Uninstalling HemVM (`brew uninstall hemvm`) never deletes guest disks, state directories, or user data.

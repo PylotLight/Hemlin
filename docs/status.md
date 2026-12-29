@@ -16,15 +16,14 @@ account and N5 naming changes.
   `c1d4c00db98b4a47924806a8cb2719d0140e36fd134c96c2e7500b88e71512bf`).
 - **hemvm v0.4.0** (retagged to `cb8bbd7`): context activation,
   `cluster reset|delete`, interactive mode, native v2 bootstrap
-  enroll/run, schema=2 artifacts. Tarball + SHA256SUMS published; tap
-  formula bumped (OS pin 0.4.0, Blood 0.0.26 build via
-  `blood run tools`). The first publishing's formula skipped the
-  `bootstrap.blood` SDK staging and failed on clean tarballs; the
-  retag adds a tag-only clean-archive CI gate
-  (`scripts/clean-archive-check.sh` in hemvm) that builds the exact
-  release bytes from scratch, and the formula now stages via
-  `bootstrap.blood` (matching CI). Archive sha256
+  enroll/run, schema=2 artifacts. The original formula skipped SDK
+  staging. The retag added clean-archive testing. Source archive SHA-256
   `06fa5edea5f359b8f70e98a396a4efec560199994b806c73ab4ed6e055588ee9`.
+- **Homebrew 0.4.0_1** ships the additional [macOS ARM64 binary](https://github.com/PylotLight/hemvm/releases/download/v0.4.0/hemvm-0.4.0-macos-arm64.tar.gz)
+  from HemVM commit `e4edd82` (see the archive's REVISION file). The
+  source tag stays at `cb8bbd7`. The tap verifies SHA-256
+  `408c0c6d96aa40abe1679859c31b92c5dc73db8f448d88fe704db640d776e960`
+  and installs both executables without building the Thorn SDK.
 - **hemlin v0.4.0:** ARM64 `bootstrap` built with the production key
   and signed (`artifact publish`), x86_64 `minimal-base` rebuilt,
   runtime/reference Thorn seeds + cache published. Details and
