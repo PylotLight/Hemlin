@@ -4,11 +4,19 @@ set -eu
 role=$(/usr/libexec/hemlin-reconcile)
 case "$role" in
     off) exit 0 ;;
-    sbc-minimal|cloud-base|nas-full|runtime) ;;
+    sbc-minimal|cloud-base|nas-full|runtime|bootstrap) ;;
     *) exit 1 ;;
 esac
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 nasd=hemlin-nasd
+engine_bin=/usr/bin
+nas_bin=/usr/bin
+v2=false
+if [ "$role" = bootstrap ]; then
+    v2=true
+    . /usr/libexec/hemlin-bootstrap
+    if [ "$1" = stop ]; then load_generation; fi
+fi
 if [ "$1" = stop ]; then
     # Give the API server time to close its database before stopping Docker.
     wait_stopped() {
@@ -26,13 +34,18 @@ if [ "$1" = stop ]; then
         wait_stopped /run/k3s.pid
     fi
     for service in dockerd "$nasd"; do
+        bin=$engine_bin
+        if [ "$service" = "$nasd" ]; then bin=$nas_bin; fi
         if [ -s "/run/$service.pid" ]; then
-            start-stop-daemon -K -p "/run/$service.pid" -x "/usr/bin/$service" || :
+            start-stop-daemon -K -p "/run/$service.pid" -x "$bin/$service" || :
             wait_stopped "/run/$service.pid"
         fi
     done
     sync
-    if [ "$role" = runtime ]; then
+    if [ "$role" = runtime ] || [ "$role" = reference ]; then
+        if [ "$role" = reference ] && grep -q ' /run/hemlin-data ' /proc/mounts; then
+            umount /run/hemlin-data
+        fi
         umount /etc/rancher/node
         umount -R /var/lib
         umount -R /run/state
@@ -46,13 +59,17 @@ umask 077
 mkdir -p /run/state
 mount -t ext4 -o nodev,nosuid /dev/vdb /run/state
 cd /run/state
-grep -qx hemlin-host-v1 format
+if ! "$v2"; then grep -qx hemlin-host-v1 format; fi
 [ "$role" = sbc-minimal ] || grep -q '^ssh-ed25519 ' client.pub
 chmod 700 .
 [ ! -L lib ]
 mkdir -p lib /run/probe/.ssh
 chmod 755 lib
 mount -o bind lib /var/lib
+if "$v2"; then
+    select_generation
+    load_generation
+fi
 if [ -x /usr/bin/thorn ]; then
     [ ! -L /var/lib/thorn ]
     mkdir -p /var/lib/thorn
@@ -64,9 +81,10 @@ if [ -x /usr/bin/thorn ]; then
 fi
 start_portal() {
     export HEMLIN_ROLE="$role"
+    if [ "$role" = reference ]; then export HEMLIN_ROLE=nas-full; fi
     ip link set lo up
     PATH=/usr/libexec/hemlin-nas:$PATH start-stop-daemon -S -b -m -p "/run/$nasd.pid" -c nobody \
-        -x "/usr/bin/$nasd"
+        -x "$nas_bin/$nasd"
     for attempt in $(seq 1 20); do
         if wget -qO- http://127.0.0.1:8199/api/health | grep -Fq '"name":"hemlin"'; then
             wget -qO- http://127.0.0.1:8199/ | grep -Fq '/portal/assets/live.'
@@ -86,11 +104,15 @@ fi
 mkdir -p /run/etc-upper /run/etc-work
 chmod 755 /run/etc-upper
 mount -t overlay overlay -o lowerdir=/etc,upperdir=/run/etc-upper,workdir=/run/etc-work /etc
-if [ "$role" = nas-full ]; then
+if [ "$role" = nas-full ] || [ "$role" = reference ]; then
     [ ! -L /var/lib/hemlin ]
     mkdir -p /var/lib/hemlin
     chown nobody:nobody /var/lib/hemlin
-    /usr/libexec/hemlin-restore-nas
+    if "$v2"; then
+        /bin/sh "$generation_root/nas/restore-nas"
+    else
+        /usr/libexec/hemlin-restore-nas
+    fi
 fi
 cp client.pub /run/probe/.ssh/authorized_keys
 chown -R probe:probe /run/probe
@@ -113,7 +135,7 @@ if [ "$role" = cloud-base ]; then
     exit 0
 fi
 if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
-if [ "$role" = nas-full ]; then start_portal; fi
+if [ "$role" = nas-full ] || [ "$role" = reference ]; then start_portal; fi
 echo "HEMLIN_HOST_READY $ip"
 if grep -qw hemlin_selftest /proc/cmdline; then
     if [ -f /run/state/boot-proof ]; then
@@ -134,7 +156,10 @@ fi
         fi
     done
 ) </dev/hvc0 &
-if [ "$role" = runtime ]; then
+if "$v2"; then
+    /bin/sh "$generation_root/runtime/workloads" || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
+    echo "$generation" >/run/hemlin-services-ready
+elif [ "$role" = runtime ]; then
     /usr/libexec/hemlin-workloads || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
 fi
 echo "S96host: workloads done pid=$$" >>/run/workloads.log

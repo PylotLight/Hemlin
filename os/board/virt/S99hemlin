@@ -12,15 +12,28 @@ awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/mounts
 # util-linux installs /bin/lsblk. BusyBox's /usr/bin/lsblk lacks --pairs.
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 /bin/lsblk -P -b -n -o NAME,SIZE,TYPE,MOUNTPOINT,TRAN,MODEL,PKNAME,RO /dev/vda
-if [ -e /usr/bin/hemlin-nasd ]; then
-    test -r /usr/share/hemlin/web/index.html
-    /lib/ld-linux-aarch64.so.1 --list /usr/bin/hemlin-nasd
+nasd=/usr/bin/hemlin-nasd
+page=/usr/share/hemlin/web/index.html
+if [ -e /usr/libexec/hemlin-bootstrap ]; then
+    . /usr/libexec/hemlin-bootstrap
+    [ "$(/usr/libexec/hemlin-reconcile)" = bootstrap ] || exit 0
+    load_generation
+    if [ "$role" = reference ]; then
+        nasd=$nas_bin/hemlin-nasd
+        page=$HEMLIN_WEB
+        test -x "$nasd"
+    fi
+fi
+if [ -e "$nasd" ]; then
+    test -r "$page"
+    /lib/ld-linux-aarch64.so.1 --list "$nasd"
     echo HEMLIN_ABI_OK
-    facts=$(/usr/bin/hemlin-nasd --sysfs)
+    facts=$("$nasd" --sysfs)
     echo "$facts" | grep -F '"name":"vda"'
-    snapshot=$(/usr/bin/hemlin-nasd --inventory)
+    snapshot=$("$nasd" --inventory)
     echo "$snapshot" | grep -F '"name":"vda"' | grep -F '"mountpoint":"/"'
     echo HEMLIN_INVENTORY_OK
     echo HEMLIN_BLOOD_OK
 fi
+if [ -e /usr/libexec/hemlin-bootstrap ]; then finish_generation; fi
 echo HEMLIN_BOOT_OK

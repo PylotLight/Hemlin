@@ -28,6 +28,9 @@ for attempt in $(seq 1 90); do
     sleep 1
 done
 docker info >/dev/null
+if [ -f /run/hemlin-selection ]; then
+    test "$(curl -qfsS --max-time 5 --unix-socket /var/run/docker.sock http://localhost/_ping)" = OK
+fi
 echo HEMLIN_DOCKER_READY
 # The warm second boot lost the API seconds after the Ready marker:
 # k3s exited silently and nothing noticed. Supervise it — log every
@@ -52,16 +55,26 @@ echo HEMLIN_DOCKER_READY
     done
 ) &
 echo $! >/run/k3s-supervisor.pid
+stable=0
 for attempt in $(seq 1 180); do
     # A newly spawned or restarting child may not have written its PID yet.
     kill -0 "$(cat /run/k3s-supervisor.pid)" || { tail /run/k3s.log; exit 1; }
     if k3s kubectl --request-timeout=5s get node hemlin \
        -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null | grep -qx True; then
+        if [ -f /run/hemlin-selection ]; then
+            case "$(k3s kubectl --request-timeout=5s get node hemlin -o 'jsonpath={.status.nodeInfo.containerRuntimeVersion}' 2>/dev/null)" in
+                docker://*) stable=$((stable + 1)) ;;
+                *) stable=0 ;;
+            esac
+            if [ "$stable" -lt 3 ]; then sleep 2; continue; fi
+        fi
         cp /etc/rancher/k3s/k3s.yaml /run/probe/kubeconfig
         chown probe:probe /run/probe/kubeconfig
         echo "hemlin-workloads: marker ready, exiting pid=$$" >>/run/workloads.log
         echo HEMLIN_K3S_READY
         exit 0
+    else
+        stable=0
     fi
     sleep 2
 done

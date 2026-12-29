@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func engineProof(a, b string, offline bool, flags uintptr) {
+func engineMounts() {
 	check(syscall.Mount("sysfs", "/sys", "sysfs", 0, ""))
 	check(syscall.Mount("none", "/sys/fs/cgroup", "cgroup2", 0, ""))
 	check(syscall.Mount("tmpfs", "/tmp", "tmpfs", 0, ""))
@@ -22,6 +22,10 @@ func engineProof(a, b string, offline bool, flags uintptr) {
 	check(os.Symlink("/run", "/var/run"))
 	check(os.Symlink("/run/state/lib", "/var/lib"))
 	check(os.MkdirAll("/run/state/lib", 0755))
+}
+
+func engineProof(a, b string, offline bool, flags uintptr) {
+	engineMounts()
 	if offline {
 		if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {
 			panic("seed still attached")

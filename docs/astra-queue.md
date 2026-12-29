@@ -83,7 +83,12 @@ reconstructed CLI after cutover.
 - A4.1 DONE · 2026-12-29 — [ARM64 engine proof](thorn-delivery.md#a4-engine-delivery).
   Docker 29.10.1 → Docker + k3s 1.37.4 → seedless reboot → Docker.
   Four real daemon pings passed. A4.2 release and A4.3 migration remain open.
-- A4.2 PARTIAL · HemVM `d4ab18c` adds offline `native verify-bootstrap`.
+- A4.2 IN PROGRESS · The v2 startup path now checks device enrollment
+  and the signed preset before starting services. Disposable runtime and
+  reference trials are underway. The pre-onboarding v1 reference stays
+  untouched. A3 still requires the locked admin and mounted data0 after
+  migration. Qualify new instances separately using the state volume.
+  HemVM `d4ab18c` adds offline `native verify-bootstrap`.
   Both Ed25519 signatures, externally pinned artifact and generation IDs,
   embedded header/key, bootstrap layout, A2 lock and blob checks passed
   the disposable ext2 test (21 integration assertions; 966/966 Blood via

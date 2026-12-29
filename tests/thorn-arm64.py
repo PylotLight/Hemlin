@@ -5,12 +5,14 @@ No host disk or guest state is attached. All files live under a new tempdir.
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import selectors
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 
@@ -28,17 +30,46 @@ def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
 
 
+def adapter(tmp, name, files):
+    """Deterministic local archive for the script-free Thorn unpack action."""
+    archive = tmp / (name + ".tar")
+    with tarfile.open(archive, "w") as out:
+        for path, source in sorted(files.items()):
+            data = source.read_bytes()
+            info = tarfile.TarInfo("package/" + path)
+            info.size = len(data)
+            info.mode = 0o755 if path == "bin/hemlin-nasd" else 0o644
+            out.addfile(info, io.BytesIO(data))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    sources = tmp / "builder/sources"
+    sources.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(archive, sources / digest)
+    spec = dict(name=name, version="1.0.0", platform="linux-arm64",
+                archives=[dict(url=f"https://fixture.invalid/{name}.tar", sha256=digest, prefix="*")])
+    return "const " + name + " = thorn.unpack(" + json.dumps(spec) + ")\n"
+
+
 def fixture(tmp, args, version, header, key):
     cli = args.cli
     project = tmp / version
     shutil.copytree(SOURCE / ("docker" if args.engine else "k3s"), project)
     recipe = project / "project.js"
-    if version == "docker+k3s":
+    if version.startswith("docker+k3s"):
         # Two independently pinned roots. Include both recipes in the signed project hash.
         k3s = (SOURCE / "k3s/project.js").read_text()
-        recipe.write_text(recipe.read_text().replace("export default", "const docker =") +
-                          k3s.replace("export default", "const k3s =") +
-                          "export default [docker, k3s]\n")
+        script = (recipe.read_text().replace("export default", "const docker =") +
+                  k3s.replace("export default", "const k3s ="))
+        virt = SOURCE.parent / "board/virt"
+        if "+runtime" in version:
+            script += adapter(tmp, "runtime", {"workloads": virt / "workloads"})
+        if "+nas" in version:
+            portal = SOURCE.parents[1] / "web/portal"
+            files = {"bin/hemlin-nasd": tmp / "hemlin-nasd", "restore-nas": virt / "restore-nas"}
+            for pattern in ("index.html", "*/index.html", "assets/*.wasm", "assets/*.js", "assets/*.css"):
+                for path in portal.glob(pattern):
+                    files["web/portal/" + str(path.relative_to(portal))] = path
+            script += adapter(tmp, "nas", files)
+        recipe.write_text(script + "export default [" + version.replace("+", ", ") + "]\n")
     elif not args.engine:
         recipe.write_text(recipe.read_text().replace("1.37.4", version).replace(PINS["1.37.4"], PINS[version]))
     cache = tmp / "cache"
@@ -48,7 +79,8 @@ def fixture(tmp, args, version, header, key):
     if args.sources:
         builder.append("--offline")
     built = json.loads(run(*builder, "build", project, env=env))
-    assert built["built"] == (0 if version == "docker+k3s" and args.a2_cache else 1)
+    if "+runtime" not in version:
+        assert built["built"] == (0 if version == "docker+k3s" and args.a2_cache else 1)
     index = json.loads(run(*builder, "--offline", "pack", project, cache, env=env))["digest"]
     index_path = cache / (index + ".json")
     signature = cache / (index + ".sig")
@@ -59,7 +91,7 @@ def fixture(tmp, args, version, header, key):
         raise ValueError("cache pin mismatch")
     reader = [cli, "pkg", "--home", tmp / ("reader-" + version), "--offline"]
     restored = json.loads(run(*reader, "restore", cache, index, env=env))
-    assert restored["added"] == (2 if version == "docker+k3s" else 1)
+    assert restored["added"] == len(version.split("+"))
     build = run(*reader, "build", project, "--platform", "linux-arm64", env=env)
     assert json.loads(build)["built"] == 0
     (tmp / "build.json").write_text(build)
@@ -101,6 +133,8 @@ def power_cut(qemu):
 
 
 def proof(tmp, args):
+    if args.services:
+        args.engine = True
     root = tmp / "root"
     for d in ("dev", "proc", "run", "usr/share/hemlin", "tmp", "sys", "etc", "var"):
         (root / d).mkdir(parents=True)
@@ -119,12 +153,12 @@ def proof(tmp, args):
         run("go", "build", "-trimpath", "-ldflags=-s -w", "-o", root / target, src, cwd=SOURCE,
             env=dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64"))
 
-    def disk(name, size, contents=None):
+    def disk(name, size, contents=None, *, writable=False):
         path = tmp / (name + ".img")
         with path.open("xb") as f:
             f.truncate(size << 20)
         run(args.mkfs, "-q", "-F", *(["-d", contents] if contents else []), path)
-        return ["-drive", f"file={path},format=raw,if=none,id={name},readonly={'on' if contents else 'off'}",
+        return ["-drive", f"file={path},format=raw,if=none,id={name},readonly={'on' if contents and not writable else 'off'}",
                 "-device", "virtio-blk-pci,drive=" + name]
 
     pins, seeds = [], []
@@ -139,6 +173,8 @@ def proof(tmp, args):
             if digest not in {DOCKER, *PINS.values()}:
                 raise ValueError(f"unrecognized source: {src}")
             shutil.copyfile(src, sources / digest)
+    if args.services:
+        return services(tmp, args, root, header, key, disk)
     for i, version in enumerate(("docker", "docker+k3s") if args.engine else PINS):
         generation, seed = fixture(tmp, args, version, header, key)
         pins.append(generation)
@@ -171,11 +207,67 @@ def proof(tmp, args):
             assert output.count("GET /_ping 200 OK") == 2
 
 
+def services(tmp, args, root, header, key, disk):
+    # Only copy the target ABI, BusyBox and nasd from the read-only build.
+    # No installed appliance root, instance disk or live key is used.
+    (root / "lib").mkdir()
+    (root / "lib64").symlink_to("lib")
+    for path in ("lib/ld-linux-aarch64.so.1", "lib/libc.so.6", "lib/libresolv.so.2", "usr/bin/hemlin-nasd", "bin/busybox"):
+        dst = tmp / "hemlin-nasd" if path.endswith("hemlin-nasd") else root / path
+        dst.parent.mkdir(exist_ok=True)
+        with dst.open("xb") as f:
+            subprocess.run([args.debugfs, "-R", "cat /" + path, args.services], stdout=f, check=True)
+        assert dst.stat().st_size > 0
+        dst.chmod(0o755)
+    (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n")
+    (root / "etc/group").write_text("root:x:0:\nnobody:x:65534:\n")
+    (root / "pins").write_text("service proof\n")
+    (root / "usr/libexec").mkdir()
+    shutil.copyfile(SOURCE.parent / "board/virt/bootstrap", root / "usr/libexec/hemlin-bootstrap")
+    (root / "usr/libexec/thorn-import").symlink_to("/thorn-import")
+    for applet in ("sh", "grep", "mv", "mount", "umount", "mkdir", "chown", "adduser"):
+        (root / "bin" / applet).symlink_to("busybox")
+    system = disk("system", 64, root)
+    for preset in ("runtime", "reference"):
+        name = "docker+k3s+runtime" + ("+nas" if preset == "reference" else "")
+        generation, seed = fixture(tmp, args, name, header, key)
+        state = tmp / (preset + "-state")
+        state.mkdir()
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp / preset)
+        client = (tmp / (preset + ".pub")).read_bytes()
+        device = hashlib.sha256(client).hexdigest()
+        (state / "client.pub").write_bytes(client)
+        (state / "format").write_text("hemlin-host-v2\n")
+        (state / "enrollment").write_text(f"virt-v2 {device} {generation} {preset}\n")
+        data = disk(preset, 1024, state, writable=True)
+        media = disk(preset + "-seed", 384, seed)
+        for phase in ("foreign", "seed", "verify"):
+            cmdline = ("console=ttyAMA0 root=/dev/vda ro rootwait init=/init panic=1 quiet service-proof "
+                       f"hemlin_device={device if phase != 'foreign' else '0' * 64} "
+                       f"hemlin_generation={generation} hemlin_preset={preset}")
+            if phase != "verify":
+                cmdline += " hemlin_seed=1"
+            if phase == "foreign":
+                cmdline += " reject-proof"
+            result = run("qemu-system-aarch64", "-M", "virt", "-accel", "tcg", "-cpu", "max",
+                         "-m", "1024", "-smp", "2", "-nic", "none", "-nographic", "-no-reboot",
+                         "-kernel", args.image, "-append", cmdline, "-device", "virtio-rng-pci",
+                         *system, *data, *(media if phase != "verify" else []), timeout=300, stderr=subprocess.STDOUT)
+            print(preset, phase, result, flush=True)
+            assert "HEMLIN_THORN_ARM64_OK" in result
+            if phase == "foreign":
+                assert "state enrollment does not match supervisor" in result and "GET /_ping" not in result
+            else:
+                assert "GET /_ping 200 OK" in result and f"HEMLIN_GENERATION {generation} {preset}" in result
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cli", type=Path)
     p.add_argument("image", type=Path)
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--services", type=Path, metavar="NAS_ROOTFS", help="exercise enrolled runtime and reference selections")
+    p.add_argument("--debugfs", default=shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs")
     mode.add_argument("--engine", action="store_true", help="Docker → Docker plus k3s → Docker")
     mode.add_argument("--power-cut", action="store_true", help="kill disposable QEMU during private staging and recover")
     p.add_argument("--a2-cache", type=Path, help="restore the pinned A2 k3s index for the engine trial")

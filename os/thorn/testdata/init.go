@@ -57,7 +57,9 @@ func main() {
 	offline := bytes.Contains(cmdline, []byte("offline-proof"))
 	cut := bytes.Contains(cmdline, []byte("power-cut"))
 	recovering := bytes.Contains(cmdline, []byte("recover-cut"))
-	if bytes.Contains(cmdline, []byte("engine-proof")) {
+	if bytes.Contains(cmdline, []byte("service-proof")) {
+		serviceProof(string(cmdline))
+	} else if bytes.Contains(cmdline, []byte("engine-proof")) {
 		engineProof(a, b, offline, flags)
 	} else if offline {
 		if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {

@@ -127,6 +127,12 @@ const staticRunc = "a10943ce47bc222424a675b90a215ca9fbba240c1043b4bbbf230ad6ba52
 // No loader overlays: accept only static AArch64 executables. Data assets
 // (including kernel images) are non-executable here, never boot-authorized.
 func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
+	return InspectOutput(file, mode, dst, "")
+}
+
+// The signed NAS daemon is the only dynamic program in ABI 1. It runs
+// unprivileged against the immutable base's loader and libc.
+func InspectOutput(file *os.File, mode fs.FileMode, dst io.Writer, path string) (File, error) {
 	var result File
 	st, err := file.Stat()
 	if err != nil {
@@ -147,13 +153,44 @@ func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
 			return result, errors.New("expected ARM64 ELF executable")
 		}
 		load := false
+		nasd := path == "nas/bin/hemlin-nasd" && !pie
+		interp, dynamic := false, false
 		for _, ph := range bin.Progs {
+			if nasd && ph.Type == elf.PT_INTERP {
+				data, err := io.ReadAll(io.LimitReader(ph.Open(), 64))
+				if err != nil || interp || string(data) != "/lib/ld-linux-aarch64.so.1\x00" {
+					return result, errors.New("unexpected nasd interpreter")
+				}
+				interp = true
+				continue
+			}
+			if nasd && ph.Type == elf.PT_DYNAMIC && !dynamic {
+				section := bin.SectionByType(elf.SHT_DYNAMIC)
+				if section == nil || ph.Off != section.Offset || ph.Filesz != section.Size {
+					return result, errors.New("inconsistent nasd dynamic table")
+				}
+				libs, err := bin.ImportedLibraries()
+				if err != nil || len(libs) != 1 || libs[0] != "libc.so.6" {
+					return result, errors.New("unexpected nasd dependency")
+				}
+				for _, tag := range []elf.DynTag{elf.DT_RPATH, elf.DT_RUNPATH, elf.DT_FILTER, elf.DT_AUXILIARY, elf.DT_AUDIT, elf.DT_DEPAUDIT} {
+					values, err := bin.DynValue(tag)
+					if err != nil || len(values) > 0 {
+						return result, errors.New("unexpected nasd loader override")
+					}
+				}
+				dynamic = true
+				continue
+			}
 			if ph.Type == elf.PT_INTERP || (ph.Type == elf.PT_DYNAMIC && !pie) {
 				return result, errors.New("dynamic executable not supported")
 			}
 			if ph.Type == elf.PT_LOAD && ph.Flags&elf.PF_X != 0 {
 				load = true
 			}
+		}
+		if nasd && (!dynamic || !interp) {
+			return result, errors.New("missing nasd ABI")
 		}
 		if !load {
 			return result, errors.New("no executable segment")

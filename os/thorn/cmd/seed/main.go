@@ -57,7 +57,11 @@ func export(dir string, out output) ([]thorn.File, error) {
 			return err
 		}
 		defer os.Remove(tmp.Name())
-		f, err := thorn.Inspect(src, mode, tmp)
+		rel, err := filepath.Rel(out.Path, path)
+		if err != nil {
+			return err
+		}
+		f, err := thorn.InspectOutput(src, mode, tmp, filepath.Join(out.Name, rel))
 		err = errors.Join(err, tmp.Close())
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
@@ -65,9 +69,9 @@ func export(dir string, out output) ([]thorn.File, error) {
 		if err = os.Rename(tmp.Name(), filepath.Join(dir, f.SHA256)); err != nil {
 			return err
 		}
-		f.Path, err = filepath.Rel(out.Path, path)
+		f.Path = rel
 		files = append(files, f)
-		return err
+		return nil
 	})
 	return files, err
 }

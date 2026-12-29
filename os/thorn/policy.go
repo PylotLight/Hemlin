@@ -43,7 +43,8 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 		}
 		seen[k] = true
 	}
-	if e.Device != SHA(client) || !digest.MatchString(e.Generation) ||
+	if !strings.HasPrefix(string(client), "ssh-ed25519 ") || strings.Count(string(client), "\n") != 1 ||
+		!strings.HasSuffix(string(client), "\n") || e.Device != SHA(client) || !digest.MatchString(e.Generation) ||
 		(e.Preset != "runtime" && e.Preset != "reference") ||
 		string(record) != fmt.Sprintf("virt-v2 %s %s %s\n", e.Device, e.Generation, e.Preset) {
 		return e, errors.New("state enrollment does not match supervisor")
@@ -55,8 +56,8 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 // adapters, nasd and portal build together. No independent NAS worker.
 func (l Lock) Services(preset string) error {
 	want := map[string][]string{
-		"docker": {"docker", "dockerd", "containerd", "containerd-shim-runc-v2", "ctr", "docker-init", "docker-proxy", "runc"},
-		"k3s":    {"bin/k3s"},
+		"docker":  {"docker", "dockerd", "containerd", "containerd-shim-runc-v2", "ctr", "docker-init", "docker-proxy", "runc"},
+		"k3s":     {"bin/k3s"},
 		"runtime": {"workloads"},
 	}
 	if preset == "reference" {
@@ -79,7 +80,8 @@ func (l Lock) Services(preset string) error {
 			if !required[f.Path] && !(p.Name == "nas" && strings.HasPrefix(f.Path, "web/portal/")) {
 				return fmt.Errorf("unexpected service file %s", f.Path)
 			}
-			if (f.Mode == 0555) != executable || f.Size == 0 {
+			if (f.Mode == 0555) != executable || f.Size == 0 || (f.Path == "runc" && f.SHA256 != staticRunc) ||
+				(p.Name == "k3s" && f.SHA256 != "01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0") {
 				return errors.New("invalid service file mode or size")
 			}
 			delete(required, f.Path)
@@ -105,8 +107,12 @@ func (s Store) Boot(e Enrollment, seed string) error {
 		if err = l.Services(e.Preset); err != nil {
 			return err
 		}
-		if _, err = s.Apply("stage", id, seed); err != nil {
+		state, err := s.Apply("stage", id, seed)
+		if err != nil {
 			return err
+		}
+		if state.Candidate != id {
+			return errors.New("seed did not stage a new candidate")
 		}
 	} else if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {
 		return errors.New("unexpected seed on offline boot")

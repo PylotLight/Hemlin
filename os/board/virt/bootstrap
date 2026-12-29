@@ -1,0 +1,38 @@
+#!/bin/sh
+# Sourced by the immutable v2 init scripts. Never source state as code.
+importer=/usr/libexec/thorn-import
+selection=/run/hemlin-selection
+select_generation() {
+    for f in enrollment client.pub format; do
+        [ -f "/run/state/$f" ] && [ ! -L "/run/state/$f" ] || exit 1
+    done
+    grep -qx hemlin-host-v2 /run/state/format
+    if [ -b /dev/vdc ]; then
+        mkdir -p /run/seed
+        mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/vdc /run/seed
+    fi
+    "$importer" boot > "$selection.new"
+    if [ -b /dev/vdc ]; then umount /run/seed; fi
+    mv "$selection.new" "$selection"
+}
+
+load_generation() {
+    read -r generation role trial < "$selection"
+    case "$role" in runtime|reference) ;; *) exit 1 ;; esac
+    generation_root=/var/lib/thorn/system/generations/$generation
+    engine_bin=$generation_root/docker
+    nas_bin=$generation_root/nas/bin
+    export HEMLIN_WEB="$generation_root/nas/web/portal/index.html"
+    export PATH="$engine_bin:$generation_root/k3s/bin:/bin:/sbin:/usr/bin:/usr/sbin"
+}
+
+finish_generation() {
+    load_generation
+    grep -qx "$generation" /run/hemlin-services-ready
+    if [ "$trial" = true ]; then
+        "$importer" confirm "$generation"
+    else
+        "$importer" verify "$generation"
+    fi
+    echo "HEMLIN_GENERATION $generation $role"
+}
