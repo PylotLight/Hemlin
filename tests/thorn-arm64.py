@@ -235,10 +235,19 @@ def native_services(tmp, args, header, key):
     with (tmp / "hemlin-nasd").open("xb") as f:
         subprocess.run([args.debugfs, "-R", "cat /usr/bin/hemlin-nasd", args.services], stdout=f, check=True)
     cli = args.cli.resolve()
+    published = []
     for preset, name in (("runtime", "docker+k3s+runtime"), ("reference", "docker+k3s+runtime+nas")):
         generation, seed = fixture(tmp, args, name, header, key)
+        if args.publish:
+            dest = args.publish / f"{preset}-seed"
+            shutil.copytree(seed, dest)
+            published.append(f"{preset} {generation}\n")
+            print(f"published {preset} seed -> {dest}", flush=True)
         subprocess.run([cli, "native", "qualify-bootstrap", preset, images, seed, public,
                         hashlib.sha256(data).hexdigest(), generation], cwd=cli.parent.parent, check=True)
+    if args.publish:
+        shutil.copytree(tmp / "cache", args.publish / "cache")
+        (args.publish / "generations.txt").write_text("".join(published))
 
 
 def services(tmp, args, root, header, key, disk):
@@ -303,6 +312,8 @@ if __name__ == "__main__":
     mode.add_argument("--services", type=Path, metavar="NAS_ROOTFS", help="exercise enrolled runtime and reference selections")
     p.add_argument("--native-test-key", type=Path, metavar="TEST_PEM",
                    help="use fresh VZ guests with a local bootstrap and disposable key only")
+    p.add_argument("--publish", type=Path, metavar="DIR",
+                   help="also copy the signed preset seeds, shared cache and generations.txt to DIR (release packaging)")
     p.add_argument("--debugfs", default=shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs")
     mode.add_argument("--engine", action="store_true", help="Docker → Docker plus k3s → Docker")
     mode.add_argument("--power-cut", action="store_true", help="kill disposable QEMU during private staging and recover")
