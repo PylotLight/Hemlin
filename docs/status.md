@@ -14,10 +14,17 @@ account and N5 naming changes.
   secret `HEMLIN_RELEASE_KEY_PEM` (hemlin + hemvm repos); public half
   committed as [release.der](../release.der) (SHA-256 of the DER file
   `c1d4c00db98b4a47924806a8cb2719d0140e36fd134c96c2e7500b88e71512bf`).
-- **hemvm v0.4.0** (`2cfc951`): context activation, `cluster
-  reset|delete`, interactive mode, native v2 bootstrap enroll/run,
-  schema=2 artifacts. Tarball + SHA256SUMS published; tap formula
-  bumped (OS pin 0.4.0, Blood 0.0.26 build via `blood run tools`).
+- **hemvm v0.4.0** (retagged to `cb8bbd7`): context activation,
+  `cluster reset|delete`, interactive mode, native v2 bootstrap
+  enroll/run, schema=2 artifacts. Tarball + SHA256SUMS published; tap
+  formula bumped (OS pin 0.4.0, Blood 0.0.26 build via
+  `blood run tools`). The first publishing's formula skipped the
+  `bootstrap.blood` SDK staging and failed on clean tarballs; the
+  retag adds a tag-only clean-archive CI gate
+  (`scripts/clean-archive-check.sh` in hemvm) that builds the exact
+  release bytes from scratch, and the formula now stages via
+  `bootstrap.blood` (matching CI). Archive sha256
+  `06fa5edea5f359b8f70e98a396a4efec560199994b806c73ab4ed6e055588ee9`.
 - **hemlin v0.4.0:** ARM64 `bootstrap` built with the production key
   and signed (`artifact publish`), x86_64 `minimal-base` rebuilt,
   runtime/reference Thorn seeds + cache published. Details and
