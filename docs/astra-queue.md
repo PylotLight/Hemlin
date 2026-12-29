@@ -274,9 +274,15 @@ should record which engine the reference actually runs.
   (`b267119`); `build_sdk` passed the stale brew launcher (0.0.19)
   where the SDK's build-app demands the pinned 0.0.25 toolchain; and
   cutover ssh'd a stale supervisor-log IP while the live forward
-  served `.74`. The 4-stage re-run (blood-cli blood-boot x86_64
-  cutover) is the gate; a full-matrix pass follows for the remaining
-  failures before A1 marks DONE.
+  served `.74`. The 4-stage re-run cleared **3 of 4** (blood-cli 13s,
+  blood-boot 18s, x86_64 112s — all PASS); cutover now reaches A3 and
+  fails on REFERENCE STATE (the gate demands an onboarded admin —
+  uid 2000, /bin/false — while the reference is pre-onboarding; the
+  workflow's push gate never included cutover, which is how the stale
+  expectation survived). **Handed to A4** as an explicit §5 decision
+  (onboard the reference to the gate's identity, or adjust the gate) —
+  steered into its live turn. The full vm matrix re-runs in background;
+  when it lands, A1 marks DONE on the tooling scope.
 - **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
   mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
   sessions errored on the same limit; A4's continuation failed just
