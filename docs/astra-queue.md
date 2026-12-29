@@ -262,6 +262,15 @@ should record which engine the reference actually runs.
   device/service policy, seed attachment, capability forwards, isolated
   qualification (§5); release held for the owner's M1.6 decision. The
   brief carries A1's three vm fixes (`2ad62a9`) and A5's DONE state.
+  **A4 landed the wiring (12:0x):** six ARM64 disposable boots passed
+  (foreign-device rejection, signed enrollment, seedless restart,
+  Docker health, reference admin + share persistence) + 27 integration
+  assertions + 29 CLI tests; the hemlin side committed + pushed
+  (`c19c492`, thorn go tests green). The vm side was left WIP-uncommitted
+  (an apply_patch casualty) — **thread resumed** with three settlements:
+  the mode dispatch vs its USAGE's qualify-bootstrap, the WASM check on
+  the signed lock digest, and the native-qemu image contract (os-daemon
+  profile=daemon vs the payload check's nas-full/runtime + target==profile).
 - **A1 close-out RUNNING (parent, 11:2x, owner: one at a time, Qwen
   finishes each item).** Done: both `tools/` trees swept — no real
   `scripts/*.sh` calls remain (vm's are historical comments; both
@@ -287,7 +296,15 @@ should record which engine the reference actually runs.
   expectation survived). **Handed to A4** as an explicit §5 decision
   (onboard the reference to the gate's identity, or adjust the gate) —
   steered into its live turn. The full vm matrix re-runs in background;
-  when it lands, A1 marks DONE on the tooling scope.
+  when it lands, A1 marks DONE on the tooling scope. **The full matrix
+  (21 pass / 7 fail) then exposed six more, five fixed (12:0x, uncommitted
+  pending re-run):** `build_cli`'s app leg had the same launcher-BLOOD
+  bug (hemlin-in-hemlin + guestagent-vz), the vm repo's own onboard
+  stage hit the same :8199 collision (daemon HEMLIN_PORT override +
+  test port), the lima-offline mock echoed stale ext2 lines, and
+  tests/instances.sh drove the stale `vm`-prefixed CLI shape
+  (`clone`/`list`/`profiles`/`status`/`delete` are top-level now).
+  native-qemu's image contract is A4's (settlement 3 above).
 - **USAGE CAP ACROSS ALL FOUR FRONTS (~08:3x).** A1's thread failed
   mid-close-out (its clock: retry **13:03**); A3 and A2 subagent
   sessions errored on the same limit; A4's continuation failed just
