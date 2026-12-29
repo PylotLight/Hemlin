@@ -605,6 +605,30 @@ async function access() {
   }
 }
 
+async function generations() {
+  const panel=card("System generations","generations");
+  panel.append(el("p","Reading generation inventory…","nas-loading"));
+  const data=await api("generations").catch(()=>null);
+  panel.replaceChildren(el("h3","System generations"));
+  if (!data) {
+    panel.append(note("Generation inventory unavailable."));
+    return;
+  }
+  const {active,role,trial,previous,available}=data;
+  const boot=trial===true?"Trial":trial===false?"Confirmed":"Unavailable";
+  panel.append(table(["Role","Boot"],[[role ?? "Unavailable",boot]]),
+    table(["Selection","Generation ID"],[
+      ["Active",active ?? "Unavailable"],
+      ["Previous",previous ?? (active?"None recorded":"Unavailable")]
+    ]));
+  panel.append(el("h3","Available generations"));
+  if (!Array.isArray(available)) panel.append(note("Generation list unavailable."));
+  else if (!available.length) panel.append(note("No generations on disk."));
+  else panel.append(table(["Selection","Generation ID"],available.map(id=>[
+    id===active?"Active":id===previous?"Previous":"—",id
+  ])));
+}
+
 function configuration() {
   const p=card("Portal configuration");
   p.append(note("The host keeps one local backup of managed users, volumes and share settings."));
@@ -985,7 +1009,7 @@ async function init() {
   const nav=el("nav",null,"nas-nav nas-tabs");
   nav.setAttribute("aria-label","Host sections");
   root.append(nav);
-  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Configuration:configuration};
+  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Generations:generations,Configuration:configuration};
   function show() {
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
     root.replaceChildren(nav);

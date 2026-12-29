@@ -70,7 +70,7 @@ test("Blood NAS enrollment and share controls follow host policy", async () => {
 
 // Exercise the shipped module with a small DOM and fixture host. No browser
 // permissions, desktop notifications or system commands are needed.
-async function nasPanel(screen, hash, admin = true, session={required:false}) {
+async function nasPanel(screen, hash, admin = true, session={required:false}, generations) {
   const page = readFileSync(new URL("../web/portal/manage/index.html", import.meta.url), "utf8");
   const path = page.match(/src="(\/portal\/assets\/nas\.[a-f0-9]+\.js)"/)[1];
   const script = readFileSync(new URL("../web" + path, import.meta.url), "utf8");
@@ -94,6 +94,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}) {
   const root=new Element("main"), body=new Element("body"), actions=[];
   const reports={
     session,
+    generations,
     "nas/capabilities":{admin,accounts:true,tools:{zpool:true,zfs:true,smartctl:true,lsblk:true,
       ip:true,nmcli:true,systemctl:true,gpasswd:true,smbpasswd:true,setfacl:true,smbstatus:true},pool:"tank",connection:"lan",
       recovery:"tank/photos",browse:true},
@@ -164,6 +165,23 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(overview.root.text()).toContain("37%");
   expect(overview.root.text()).toContain("93% full");
   expect(overview.root.text()).toContain("57 °C");
+});
+
+test("generation inventory is read-only and distinguishes empty from unavailable",async()=>{
+  const view=data=>nasPanel("manage","#Generations",false,undefined,data);
+  const active="a".repeat(64), previous="b".repeat(64), other="c".repeat(64);
+  const {root,actions}=await view({active,previous,role:"reference",trial:true,available:[active,previous,other]});
+  for (const value of ["Active","Previous","Trial","reference",active,previous,other])
+    expect(root.text()).toContain(value);
+  expect(root.all().some(e=>e.tag==="button" || e.tag==="form")).toBe(false);
+  expect(actions).toEqual([]);
+  const empty=await view({active,previous:null,role:"runtime",trial:false,available:[]});
+  for (const value of ["Confirmed","None recorded","No generations on disk"])
+    expect(empty.root.text()).toContain(value);
+  const missing=await view({active:null,previous:null,role:null,trial:null,available:null});
+  expect(missing.root.text()).toContain("Generation list unavailable");
+  expect(missing.root.text()).not.toContain("Confirmed");
+  expect((await view()).root.text()).toContain("Generation inventory unavailable");
 });
 
 test("dashboard charts use host samples, window selection and accessible widget moves",async()=>{

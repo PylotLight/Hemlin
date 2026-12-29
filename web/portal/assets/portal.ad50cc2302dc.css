@@ -750,6 +750,10 @@ select.field option { background: #121924; color: var(--text); font-family: inhe
 .grid td.num { text-align: right; color: var(--text); }
 .grid td.strong { color: var(--text); font-weight: 500; }
 .nas-table { overflow-x: auto; margin-bottom: 12px; }
+.generations table { table-layout: fixed; }
+.generations th:first-child { width: 8rem; }
+.generations td:last-child { white-space: normal; overflow-wrap: anywhere; font-family: var(--mono); }
+.generations .nas-table + h3 { margin-top: 24px; }
 .show-more { margin-top: 8px; }
 
 .well {

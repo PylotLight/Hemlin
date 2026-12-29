@@ -1441,6 +1441,260 @@ static void sample_host(void) {
     if (now>=save_at) { history_save(); save_at=now+60000; }
 }
 
+/* Walk even the configured parent directories without following links. */
+static int generation_open(const char *path, bool directory) {
+    char buf[PATH_MAX];
+    if (*path != '/' || strlen(path) >= sizeof buf) return -1;
+    strcpy(buf, path);
+    int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+    int fd = open("/", flags | O_DIRECTORY);
+    char *rest = buf + 1, *name;
+    while (fd >= 0 && (name = strsep(&rest, "/"))) {
+        if (!*name || !strcmp(name, ".") || !strcmp(name, "..")) {
+            close(fd);
+            return -1;
+        }
+        int child = openat(fd, name, flags | (rest || directory ? O_DIRECTORY : 0));
+        close(fd);
+        fd = child;
+    }
+    return fd;
+}
+
+static bool generation_id(const char *s) {
+    return s && strlen(s) == 64 && strspn(s, "0123456789abcdef") == 64;
+}
+
+/* Boot snapshot, not the privileged selection.json. The optional fourth
+ * field is the previous confirmed ID, never inferred from directory order. */
+static bool generation_selection(JBuf *body) {
+    int fd = generation_open(hemlin_env("HEMLIN_SELECTION_FILE", "/run/hemlin-selection"), false);
+    if (fd < 0) return false;
+    char buf[160];
+    struct stat st;
+    bool ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&
+              st.st_size < (off_t)sizeof buf && read(fd, buf, sizeof buf) == st.st_size;
+    close(fd);
+    if (!ok || memchr(buf, 0, st.st_size)) return false;
+    buf[st.st_size] = 0;
+    if (buf[st.st_size - 1] == '\n') buf[st.st_size - 1] = 0;
+    char *rest = buf;
+    char *active = strsep(&rest, " ");
+    char *role = strsep(&rest, " ");
+    char *trial = strsep(&rest, " ");
+    if (!generation_id(active) || !role || (strcmp(role, "reference") && strcmp(role, "runtime")) ||
+        !trial || (strcmp(trial, "true") && strcmp(trial, "false")) ||
+        (rest && (!generation_id(rest) || !strcmp(active, rest)))) return false;
+    jb_add(body, "\"active\":\"%s\",\"role\":\"%s\",\"trial\":%s,\"previous\":", active, role, trial);
+    if (rest) jb_str(body, rest);
+    else jb_add(body, "null");
+    return true;
+}
+
+static int generation_compare(const void *a, const void *b) {
+    return strcmp(a, b);
+}
+
+static void route_generations(Resp *r) {
+    JBuf *body = &r->body;
+    jb_add(body, "{");
+    if (!generation_selection(body))
+        jb_add(body, "\"active\":null,\"role\":null,\"trial\":null,\"previous\":null");
+    jb_add(body, ",\"available\":");
+    int fd = generation_open(hemlin_env("HEMLIN_GENERATIONS_DIR", "/var/lib/thorn/system/generations"), true);
+    DIR *dir = fd < 0 ? NULL : fdopendir(fd);
+    if (!dir) {
+        if (fd >= 0) close(fd);
+        jb_add(body, "null}");
+        return;
+    }
+    /* Bound work on the synchronous request path. Never report a partial
+     * scan as complete, and never open any generation's contents. */
+    char ids[256][65];
+    size_t count = 0;
+    bool complete = false;
+    for (int scanned = 0; scanned < 4096; scanned++) {
+        errno = 0;
+        struct dirent *entry = readdir(dir);
+        if (!entry) { complete = !errno; break; }
+        if (!generation_id(entry->d_name)) continue;
+        struct stat st;
+        if (fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW)) break;
+        if (!S_ISDIR(st.st_mode)) continue;
+        if (count == sizeof ids / sizeof *ids) break;
+        strcpy(ids[count++], entry->d_name);
+    }
+    closedir(dir);
+    if (!complete) {
+        jb_add(body, "null}");
+        return;
+    }
+    qsort(ids, count, sizeof *ids, generation_compare);
+    jb_add(body, "[");
+    for (size_t i = 0; i < count; i++) jb_add(body, "%s\"%s\"", i ? "," : "", ids[i]);
+    jb_add(body, "]}");
+}
+
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static bool url_decode(const char *src, size_t n, char *dst, size_t cap) {
+    size_t out = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = src[i];
+        if (c == '+') c = ' ';
+        else if (c == '%') {
+            if (i + 2 >= n) return false;
+            int hi = hex_val(src[i + 1]), lo = hex_val(src[i + 2]);
+            if (hi < 0 || lo < 0) return false;
+            c = (char)((hi << 4) | lo);
+            i += 2;
+        }
+        if (c == '\0' || out + 1 >= cap) return false;
+        dst[out++] = c;
+    }
+    dst[out] = '\0';
+    return true;
+}
+
+static bool contains_ci(const char *hay, const char *needle) {
+    if (!*needle) return true;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+static bool log_query_param(const char *query, const char *key, char *out, size_t cap) {
+    if (!query) return false;
+    size_t klen = strlen(key);
+    const char *p = query;
+    while (*p) {
+        const char *amp = strchr(p, '&');
+        size_t len = amp ? (size_t)(amp - p) : strlen(p);
+        if (len > klen && !strncmp(p, key, klen) && p[klen] == '=') {
+            return url_decode(p + klen + 1, len - klen - 1, out, cap);
+        }
+        if (!amp) break;
+        p = amp + 1;
+    }
+    return false;
+}
+
+static void nas_error(Resp *r, int status, const char *error);
+
+static void route_logs(Resp *r, const char *query) {
+    char source[16] = "all";
+    char needle[129] = "";
+    char limit_s[16] = "";
+    int limit = 50;
+    if (query) {
+        if (strstr(query, "source=") && !log_query_param(query, "source", source, sizeof source)) {
+            nas_error(r, 400, "Invalid log source"); return;
+        }
+        if (strstr(query, "q=") && !log_query_param(query, "q", needle, sizeof needle)) {
+            nas_error(r, 400, "Invalid log query"); return;
+        }
+        if (log_query_param(query, "limit", limit_s, sizeof limit_s) && limit_s[0]) {
+            char *end = NULL;
+            long v = strtol(limit_s, &end, 10);
+            if (*end || v < 1 || v > 200) {
+                nas_error(r, 400, "Invalid log limit"); return;
+            }
+            limit = (int)v;
+        }
+    }
+    if (strcmp(source, "all") && strcmp(source, "system") &&
+        strcmp(source, "auth") && strcmp(source, "service") && strcmp(source, "storage")) {
+        nas_error(r, 400, "Invalid log source"); return;
+    }
+    struct { const char *name; const char *env; const char *def; bool ok; } srcs[4] = {
+        { "system",  "HEMLIN_LOG_SYSTEM",  "/var/log/messages",        false },
+        { "auth",    "HEMLIN_LOG_AUTH",    "/var/log/auth.log",        false },
+        { "service", "HEMLIN_LOG_SERVICE", "/var/log/hemlin-nasd.log", false },
+        { "storage", "HEMLIN_LOG_STORAGE", "/var/log/storage.log",     false },
+    };
+    struct LogEntry { const char *source; char line[513]; };
+    struct LogEntry *ring = calloc((size_t)limit, sizeof *ring);
+    if (!ring) { nas_error(r, 500, "Out of memory"); return; }
+    size_t total = 0;
+    for (int s = 0; s < 4; s++) {
+        if (strcmp(source, "all") && strcmp(source, srcs[s].name)) continue;
+        int fd = generation_open(hemlin_env(srcs[s].env, srcs[s].def), false);
+        if (fd < 0) continue;
+        struct stat st;
+        if (fstat(fd, &st) || !S_ISREG(st.st_mode)) { close(fd); continue; }
+        srcs[s].ok = true;
+        const off_t cap = 65536;
+        bool skipped = false;
+        if (st.st_size > cap) {
+            if (lseek(fd, st.st_size - cap, SEEK_SET) < 0) { close(fd); srcs[s].ok = false; continue; }
+            skipped = true;
+        }
+        char buf[65537];
+        size_t got = 0;
+        while (got < (size_t)cap) {
+            ssize_t n = read(fd, buf + got, (size_t)cap - got);
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+        close(fd);
+        for (size_t i = 0; i < got; i++) if (buf[i] == '\0') buf[i] = ' ';
+        buf[got] = '\0';
+        char *cursor = buf;
+        if (skipped) {
+            char *nl = strchr(cursor, '\n');
+            if (!nl) continue;
+            cursor = nl + 1;
+        }
+        while (*cursor) {
+            char *nl = strchr(cursor, '\n');
+            if (nl) *nl = '\0';
+            size_t len = strlen(cursor);
+            if (len > 0 && cursor[len - 1] == '\r') cursor[--len] = '\0';
+            if (len > 0 && contains_ci(cursor, needle)) {
+                size_t idx = total++ % (size_t)limit;
+                ring[idx].source = srcs[s].name;
+                size_t copy = len < sizeof ring[idx].line - 1 ? len : sizeof ring[idx].line - 1;
+                memcpy(ring[idx].line, cursor, copy);
+                ring[idx].line[copy] = '\0';
+            }
+            if (!nl) break;
+            cursor = nl + 1;
+        }
+    }
+    JBuf *body = &r->body;
+    jb_add(body, "{\"source\":");
+    jb_str(body, source);
+    jb_add(body, ",\"query\":");
+    jb_str(body, needle);
+    jb_add(body, ",\"limit\":%d,\"sources\":{", limit);
+    for (int s = 0; s < 4; s++) {
+        jb_add(body, "%s\"%s\":%s", s ? "," : "", srcs[s].name, srcs[s].ok ? "true" : "false");
+    }
+    jb_add(body, "},\"entries\":[");
+    size_t count = total < (size_t)limit ? total : (size_t)limit;
+    size_t start = total > (size_t)limit ? total - (size_t)limit : 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t idx = (start + i) % (size_t)limit;
+        jb_add(body, "%s{\"source\":", i ? "," : "");
+        jb_str(body, ring[idx].source);
+        jb_add(body, ",\"line\":");
+        jb_str(body, ring[idx].line);
+        jb_add(body, "}");
+    }
+    jb_add(body, "]}");
+    free(ring);
+}
+
 static void route_system(Resp *r) {
     static CpuCounters cpu;
     long long mem_total=0, mem_avail=0;
@@ -3749,6 +4003,13 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
         route_inventory(&r);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/system") == 0) {
         route_system(&r);
+    } else if (!write && !strcmp(path, "/api/generations")) {
+        route_generations(&r);
+    } else if (!write && (!strcmp(path, "/api/logs") || !strncmp(path, "/api/logs?", 10))) {
+        if (*hemlin_env("HEMLIN_ADMIN_TOKEN_FILE", "") && !administrator(req))
+            nas_error(&r, 403, "NAS administrator authorization required");
+        else
+            route_logs(&r, path[9] == '?' ? path + 10 : NULL);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/jobs") == 0) {
         route_jobs(&r, NULL);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/jobs") == 0) {

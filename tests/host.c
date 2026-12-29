@@ -176,6 +176,71 @@ static void history_fixture(const char *dir) {
     history_count=0;
 }
 
+static void generation_fixture(const char *dir) {
+    const char *get = "GET /api/generations HTTP/1.1\r\n\r\n";
+    const char *unknown = "\"active\":null,\"role\":null,\"trial\":null,\"previous\":null";
+    char *base = realpath(dir, NULL);
+    assert(base);
+    char file[PATH_MAX], root[PATH_MAX], alias[PATH_MAX], through_link[PATH_MAX];
+    snprintf(file, sizeof file, "%s/selection", base);
+    snprintf(root, sizeof root, "%s/generations", base);
+    snprintf(alias, sizeof alias, "%s/link", base);
+    snprintf(through_link, sizeof through_link, "%s/link/selection", base);
+    free(base);
+    setenv("HEMLIN_SELECTION_FILE", file, 1);
+    setenv("HEMLIN_GENERATIONS_DIR", root, 1);
+    check(get, "200 OK", unknown);
+    check(get, "200 OK", "\"available\":null");
+    check("POST /api/generations HTTP/1.1\r\n\r\n", "404", "not found");
+    assert(!mkdir(root, 0700));
+    check(get, "200 OK", "\"available\":[]");
+    int fd = open(root, O_RDONLY | O_DIRECTORY);
+    const char *a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const char *b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const char *c = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    const char *upper = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    assert(fd >= 0 && !mkdirat(fd, b, 0700) && !mkdirat(fd, a, 0700));
+    assert(!mkdirat(fd, ".stage", 0700) && !mkdirat(fd, "abc", 0700));
+    assert(!symlinkat(a, fd, c));
+    FILE *f = fopen(file, "w");
+    assert(f && fprintf(f, "%s reference true %s\n", b, a) > 0 && !fclose(f));
+    char expected[512];
+    snprintf(expected, sizeof expected, "{\"active\":\"%s\",\"role\":\"reference\",\"trial\":true,"
+             "\"previous\":\"%s\",\"available\":[\"%s\",\"%s\"]}", b, a, a, b);
+    check(get, "200 OK", expected);
+    f = fopen(file, "w");
+    assert(f && fprintf(f, "%s runtime false\n", a) > 0 && !fclose(f));
+    check(get, "200 OK", "\"role\":\"runtime\",\"trial\":false,\"previous\":null");
+    assert(!symlink(file, alias));
+    setenv("HEMLIN_SELECTION_FILE", alias, 1);
+    check(get, "200 OK", unknown);
+    assert(!unlink(alias) && !symlink(root, alias));
+    setenv("HEMLIN_GENERATIONS_DIR", alias, 1);
+    check(get, "200 OK", "\"available\":null");
+    assert(!unlink(alias) && !symlink(".", alias));
+    setenv("HEMLIN_SELECTION_FILE", through_link, 1);
+    check(get, "200 OK", unknown);
+    setenv("HEMLIN_SELECTION_FILE", file, 1);
+    const char *bad[] = {"secret true", "reference 1", "runtime false secret", "runtime false\nsecret"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        f = fopen(file, "w");
+        assert(f && fprintf(f, "%s %s", a, bad[i]) > 0 && !fclose(f));
+        check(get, "200 OK", unknown);
+    }
+    f = fopen(file, "w");
+    assert(f && fprintf(f, "%s runtime true%csecret", a, 0) > 0 && !fclose(f));
+    check(get, "200 OK", unknown);
+    f = fopen(file, "w");
+    assert(f && fprintf(f, "%s runtime true\n", upper) > 0 && !fclose(f));
+    check(get, "200 OK", unknown);
+    unsetenv("HEMLIN_SELECTION_FILE");
+    unsetenv("HEMLIN_GENERATIONS_DIR");
+    assert(!unlink(alias) && !unlink(file) && !unlinkat(fd, c, 0));
+    assert(!unlinkat(fd, a, AT_REMOVEDIR) && !unlinkat(fd, b, AT_REMOVEDIR));
+    assert(!unlinkat(fd, ".stage", AT_REMOVEDIR) && !unlinkat(fd, "abc", AT_REMOVEDIR));
+    assert(!close(fd) && !rmdir(root));
+}
+
 static void session_fixture(const char *dir) {
     char path[600],req[1024],cookie[128],code[7];
     snprintf(path,sizeof path,"%s/operators",dir);
@@ -189,6 +254,7 @@ static void session_fixture(const char *dir) {
     assert(load_operators() && noperators==3);
     assert(totp(operators[0].key,1,code) && !strcmp(code,"287082"));
     check("GET /api/system HTTP/1.1\r\n\r\n","401","Sign in");
+    check("GET /api/generations HTTP/1.1\r\n\r\n","401","Sign in");
     check("GET /api/health HTTP/1.1\r\n\r\n","200 OK","hemlin");
     check(ACTION("scrub","tank",""),"403","same-origin");
     for (int i=0;i<3;i++) {
@@ -202,6 +268,8 @@ static void session_fixture(const char *dir) {
         check(req,"401","Sign-in failed");
         snprintf(req,sizeof req,"GET /api/system HTTP/1.1\r\n%s\r\n",cookie);
         check(req,"200 OK",op->admin?"\"writes_allowed\":true":"\"writes_allowed\":false");
+        snprintf(req,sizeof req,"GET /api/generations HTTP/1.1\r\n%s\r\n",cookie);
+        check(req,"200 OK","\"available\":");
         snprintf(req,sizeof req,"POST /api/jobs HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n{\"verb\":\"lsblk\"}",cookie);
         check(req,op->admin?"200 OK":"403",op->admin?"done":"Read-only");
         snprintf(req,sizeof req,"POST /api/logout HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n",cookie);
@@ -506,6 +574,7 @@ int main(int argc, char **argv) {
     fputs("root:x:0:0:root:/root:/bin/sh\n", pf);
     fclose(pf);
     setenv("HEMLIN_STATE", dir, 1);
+    generation_fixture(dir);
     durable=true;
     history_fixture(dir);
     setenv("HEMLIN_PASSWD", path, 1);
@@ -1105,6 +1174,40 @@ int main(int argc, char **argv) {
     check("GET /portal/index.html HTTP/1.1\r\n\r\n", "200 OK", "text/html");
     check("GET /portal/assets/nope.js HTTP/1.1\r\n\r\n", "404", "not found");
     check("GET /portal/../web/index.html HTTP/1.1\r\n\r\n", "404", "not found");
+
+    /* bounded read-only log search (D21): fixed source allowlist,
+     * symlink rejection, case-insensitive URL-decoded filter, limit. */
+    char *realdir = realpath(dir, NULL);
+    assert(realdir);
+    char lsys[256], lauth[256], llink[256];
+    snprintf(lsys, sizeof lsys, "%s/sys.log", realdir);
+    snprintf(lauth, sizeof lauth, "%s/auth.log", realdir);
+    snprintf(llink, sizeof llink, "%s/stor.link", realdir);
+    free(realdir);
+    pf = fopen(lsys, "w"); assert(pf);
+    fprintf(pf, "kernel: nvme0n1 ready\nkernel: eth0 link up\n");
+    fclose(pf);
+    pf = fopen(lauth, "w"); assert(pf);
+    fprintf(pf, "sshd: Accepted publickey for root\nsshd: Failed password for bob\n");
+    fclose(pf);
+    assert(symlink(lsys, llink) == 0);
+    setenv("HEMLIN_LOG_SYSTEM", lsys, 1);
+    setenv("HEMLIN_LOG_AUTH", lauth, 1);
+    setenv("HEMLIN_LOG_SERVICE", "/nonexistent/hemlin-nasd.log", 1);
+    setenv("HEMLIN_LOG_STORAGE", llink, 1);
+    check("GET /api/logs HTTP/1.1\r\n\r\n", "200 OK", "\"system\":true,\"auth\":true,\"service\":false,\"storage\":false");
+    check("GET /api/logs?source=system HTTP/1.1\r\n\r\n", "200 OK", "nvme0n1 ready");
+    check("GET /api/logs?source=auth&q=accepted%20publickey HTTP/1.1\r\n\r\n", "200 OK", "Accepted publickey for root");
+    check("GET /api/logs?source=all&limit=1 HTTP/1.1\r\n\r\n", "200 OK", "Failed password for bob");
+    check("GET /api/logs?source=bogus HTTP/1.1\r\n\r\n", "400", "Invalid log source");
+    check("GET /api/logs?limit=999 HTTP/1.1\r\n\r\n", "400", "Invalid log limit");
+    unsetenv("HEMLIN_LOG_SYSTEM");
+    unsetenv("HEMLIN_LOG_AUTH");
+    unsetenv("HEMLIN_LOG_SERVICE");
+    unsetenv("HEMLIN_LOG_STORAGE");
+    unlink(lsys);
+    unlink(lauth);
+    unlink(llink);
     snprintf(path, sizeof(path), "%s/state.json", dir);
     remove(path);
     snprintf(path, sizeof(path), "%s/state.json.tmp", dir);
