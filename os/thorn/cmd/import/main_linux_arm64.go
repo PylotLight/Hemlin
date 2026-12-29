@@ -145,7 +145,7 @@ func run(verb, id string) error {
 		return err
 	}
 	store := thorn.Store{Root: root, Trust: thorn.Trust{Key: key, Base: thorn.SHA(base)}}
-	if verb == "boot" {
+	if verb == "boot" || verb == "finish" {
 		args, err := os.ReadFile("/proc/cmdline")
 		if err != nil {
 			return err
@@ -154,7 +154,8 @@ func run(verb, id string) error {
 		if err != nil {
 			return err
 		}
-		record, err := os.ReadFile("/run/state/enrollment")
+		const enrollment = "/run/state/enrollment"
+		record, err := os.ReadFile(enrollment)
 		if err != nil {
 			return err
 		}
@@ -162,13 +163,46 @@ func run(verb, id string) error {
 		if err != nil {
 			return err
 		}
+		if verb == "finish" {
+			if !e.Seed || id != e.Generation {
+				return errors.New("wrong trial generation")
+			}
+			ready, err := os.ReadFile("/run/hemlin-services-ready")
+			healthy := err == nil && string(ready) == id+"\n"
+			if _, err := store.FinishEnrollment(e, enrollment, healthy); err != nil {
+				return err
+			}
+			if !healthy {
+				return errors.New("service health check failed")
+			}
+			return nil
+		}
 		if err := checkMount(e.Seed); err != nil {
 			return err
 		}
-		if err := store.Boot(e, seed); err != nil {
+		// The immutable supervisor may additionally pin a local catalog.
+		// Missing or invalid files must never fall back to preset-only.
+		var catalog *thorn.VerifiedCatalog
+		if id != "" {
+			catalog, err = store.VerifyCatalogFiles(id, "/usr/share/hemlin")
+			if err != nil {
+				return err
+			}
+		}
+		e, state, err := store.BootEnrolled(e, enrollment, seed, catalog)
+		if err != nil {
 			return err
 		}
-		fmt.Println(e.Generation, e.Preset, e.Seed)
+		// During a trial the last confirmed generation is still Active.
+		previous := state.Previous
+		if e.Seed {
+			previous = state.Active
+		}
+		fmt.Print(e.Generation, " ", e.Preset, " ", e.Seed)
+		if previous != "" {
+			fmt.Print(" ", previous)
+		}
+		fmt.Println()
 		return nil
 	}
 	state, err := store.Apply(verb, id, seed)
@@ -185,7 +219,7 @@ func main() {
 		a = append(a, "")
 	}
 	if len(a) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: thorn-import status|boot | stage|verify|confirm|abort|rollback ID")
+		fmt.Fprintln(os.Stderr, "usage: thorn-import status | boot [CATALOG_SHA256] | stage|verify|confirm|abort|rollback|finish ID")
 		os.Exit(2)
 	}
 	if err := run(a[0], a[1]); err != nil {

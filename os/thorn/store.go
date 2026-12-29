@@ -14,7 +14,11 @@ import (
 	"syscall"
 )
 
-type Selection struct{ Active, Previous, Candidate string }
+type Selection struct {
+	Active, Previous, Candidate string
+	Upgrade                     bool   `json:",omitempty"`
+	Rejected                    string `json:",omitempty"`
+}
 
 type Store struct {
 	Root string
@@ -221,25 +225,38 @@ func (s Store) stage(seed, id string) error {
 // The caller supplies a trusted system directory and generation ID. The
 // entire state machine has a single durable commit point, selection.json.
 func (s Store) Apply(verb, id, seed string) (Selection, error) {
-	var current Selection
+	return s.locked(func(root *os.File) (Selection, error) {
+		return s.apply(root, verb, id, seed, false)
+	})
+}
+
+func (s Store) locked(fn func(*os.File) (Selection, error)) (Selection, error) {
 	root, err := os.Open(s.Root)
 	if err != nil {
-		return current, err
+		return Selection{}, err
 	}
 	defer root.Close()
 	if err = syscall.Flock(int(root.Fd()), syscall.LOCK_EX); err != nil {
-		return current, err
+		return Selection{}, err
 	}
+	return fn(root)
+}
+
+func (s Store) apply(root *os.File, verb, id, seed string, upgrade bool) (Selection, error) {
+	var current Selection
 	path := filepath.Join(s.Root, "selection.json")
 	data, err := read(path, 1024)
 	if err == nil {
 		if err = decode(data, &current); err != nil {
 			return current, err
 		}
-		for _, v := range []string{current.Active, current.Previous, current.Candidate} {
+		for _, v := range []string{current.Active, current.Previous, current.Candidate, current.Rejected} {
 			if v != "" && !digest.MatchString(v) {
 				return current, errors.New("invalid selection")
 			}
+		}
+		if current.Upgrade && (current.Active == "" || current.Candidate == "" || current.Active == current.Candidate) {
+			return current, errors.New("invalid upgrade trial")
 		}
 	} else if !os.IsNotExist(err) {
 		return current, err
@@ -251,6 +268,9 @@ func (s Store) Apply(verb, id, seed string) (Selection, error) {
 		return current, errors.New("expected generation SHA-256")
 	}
 	next := current
+	if current.Upgrade && !upgrade && verb != "verify" && verb != "abort" {
+		return current, errors.New("upgrade requires a health check")
+	}
 	switch verb {
 	case "stage", "rollback":
 		if current.Candidate != "" && current.Candidate != id {
@@ -266,6 +286,8 @@ func (s Store) Apply(verb, id, seed string) (Selection, error) {
 		}
 		if id != current.Active {
 			next.Candidate = id
+			next.Upgrade = upgrade
+			next.Rejected = ""
 		}
 	case "confirm":
 		if current.Candidate != id {
@@ -277,6 +299,10 @@ func (s Store) Apply(verb, id, seed string) (Selection, error) {
 			return current, errors.New("not the pending trial")
 		}
 		next.Candidate = ""
+		if current.Upgrade {
+			next.Rejected = id
+		}
+		next.Upgrade = false
 	case "verify":
 		if id != current.Active && id != current.Candidate {
 			return current, errors.New("generation not selected")

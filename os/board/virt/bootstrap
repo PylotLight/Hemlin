@@ -13,11 +13,14 @@ select_generation() {
     fi
     "$importer" boot > "$selection.new"
     if [ -b /dev/vdc ]; then umount /run/seed; fi
+    # Publish only the boot snapshot to unprivileged nasd. Thorn's
+    # durable selection.json remains root-only.
+    chmod 0444 "$selection.new"
     mv "$selection.new" "$selection"
 }
 
 load_generation() {
-    read -r generation role trial < "$selection"
+    read -r generation role trial previous < "$selection"
     case "$role" in runtime|reference) ;; *) exit 1 ;; esac
     generation_root=/var/lib/thorn/system/generations/$generation
     engine_bin=$generation_root/docker
@@ -28,10 +31,12 @@ load_generation() {
 
 finish_generation() {
     load_generation
-    grep -qx "$generation" /run/hemlin-services-ready
     if [ "$trial" = true ]; then
-        "$importer" confirm "$generation"
+        # The importer checks the exact ready marker before committing
+        # either a first enrollment or a hemlin_previous upgrade trial.
+        "$importer" finish "$generation"
     else
+        grep -qx "$generation" /run/hemlin-services-ready
         "$importer" verify "$generation"
     fi
     echo "HEMLIN_GENERATION $generation $role"

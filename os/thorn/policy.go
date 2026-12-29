@@ -13,6 +13,11 @@ import (
 type Enrollment struct {
 	Device, Generation, Preset string
 	Seed                       bool
+	Previous                   string
+}
+
+func (e Enrollment) record(id string) string {
+	return fmt.Sprintf("virt-v2 %s %s %s\n", e.Device, id, e.Preset)
 }
 
 func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
@@ -28,6 +33,11 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 			e.Device = v
 		case "hemlin_generation":
 			e.Generation = v
+		case "hemlin_previous":
+			if !digest.MatchString(v) {
+				return e, errors.New("invalid previous boot pin")
+			}
+			e.Previous = v
 		case "hemlin_preset":
 			e.Preset = v
 		case "hemlin_seed":
@@ -46,7 +56,8 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 	if !strings.HasPrefix(string(client), "ssh-ed25519 ") || strings.Count(string(client), "\n") != 1 ||
 		!strings.HasSuffix(string(client), "\n") || e.Device != SHA(client) || !digest.MatchString(e.Generation) ||
 		(e.Preset != "runtime" && e.Preset != "reference") ||
-		string(record) != fmt.Sprintf("virt-v2 %s %s %s\n", e.Device, e.Generation, e.Preset) {
+		e.Previous == e.Generation ||
+		(string(record) != e.record(e.Generation) && (e.Previous == "" || string(record) != e.record(e.Previous))) {
 		return e, errors.New("state enrollment does not match supervisor")
 	}
 	return e, nil
@@ -55,15 +66,46 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 // ABI 1 has one supported engine pair. The signed generation pins the
 // adapters, nasd and portal build together. No independent NAS worker.
 func (l Lock) Services(preset string) error {
-	want := map[string][]string{
-		"docker":  {"docker", "dockerd", "containerd", "containerd-shim-runc-v2", "ctr", "docker-init", "docker-proxy", "runc"},
-		"k3s":     {"bin/k3s"},
-		"runtime": {"workloads"},
-	}
-	if preset == "reference" {
-		want["nas"] = []string{"bin/hemlin-nasd", "restore-nas", "web/portal/index.html"}
-	} else if preset != "runtime" {
+	switch preset {
+	case "runtime":
+		return l.ServiceSet("docker", "k3s", "runtime")
+	case "reference":
+		return l.ServiceSet("docker", "k3s", "runtime", "nas")
+	default:
 		return errors.New("unsupported preset")
+	}
+}
+
+var abiFiles = map[string][]string{
+	"docker":  {"docker", "dockerd", "containerd", "containerd-shim-runc-v2", "ctr", "docker-init", "docker-proxy", "runc"},
+	"k3s":     {"bin/k3s"},
+	"runtime": {"workloads"},
+	"nas":     {"bin/hemlin-nasd", "restore-nas", "web/portal/index.html"},
+}
+
+func validateServices(services []string) error {
+	seen := map[string]bool{}
+	for _, service := range services {
+		if abiFiles[service] == nil || seen[service] {
+			return fmt.Errorf("unknown or repeated service %q", service)
+		}
+		seen[service] = true
+	}
+	if len(seen) == 0 || (seen["k3s"] && !seen["docker"]) || (seen["runtime"] && !seen["k3s"]) {
+		return errors.New("incomplete service composition")
+	}
+	return nil
+}
+
+// ServiceSet checks an exact composition of ABI 1 services. A catalog
+// can select layers but cannot relax their file, mode or version rules.
+func (l Lock) ServiceSet(services ...string) error {
+	if err := validateServices(services); err != nil {
+		return err
+	}
+	want := make(map[string][]string)
+	for _, service := range services {
+		want[service] = abiFiles[service]
 	}
 	for _, p := range l.Packages {
 		files, ok := want[p.Name]
@@ -98,35 +140,69 @@ func (l Lock) Services(preset string) error {
 }
 
 func (s Store) Boot(e Enrollment, seed string) error {
+	_, err := s.BootWithCatalog(e, seed, nil)
+	return err
+}
+
+// BootWithCatalog additionally enforces a pinned catalog on both seed and
+// offline boots. The supervisor's enrollment remains independently binding.
+func (s Store) BootWithCatalog(e Enrollment, seed string, catalog *VerifiedCatalog) (Selection, error) {
+	if e.Previous != "" {
+		return Selection{}, errors.New("upgrade requires an enrollment path")
+	}
+	if !e.Seed {
+		if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {
+			return Selection{}, errors.New("unexpected seed on offline boot")
+		}
+	}
+	return s.locked(func(root *os.File) (Selection, error) {
+		return s.boot(root, e, seed, serviceCheck(e, catalog))
+	})
+}
+
+func serviceCheck(e Enrollment, catalog *VerifiedCatalog) func(Lock) error {
+	return func(l Lock) error {
+		if err := l.Services(e.Preset); err != nil {
+			return err
+		}
+		if catalog != nil {
+			return catalog.Authorize(l)
+		}
+		return nil
+	}
+}
+
+func (s Store) boot(root *os.File, e Enrollment, seed string, check func(Lock) error) (Selection, error) {
 	id := e.Generation
 	if e.Seed {
 		l, _, _, err := s.metadata(seed, id)
 		if err != nil {
-			return err
+			return Selection{}, err
 		}
-		if err = l.Services(e.Preset); err != nil {
-			return err
+		if err = check(l); err != nil {
+			return Selection{}, err
 		}
-		state, err := s.Apply("stage", id, seed)
+		state, err := s.apply(root, "stage", id, seed, e.Previous != "")
 		if err != nil {
-			return err
+			return Selection{}, err
 		}
 		if state.Candidate != id {
-			return errors.New("seed did not stage a new candidate")
+			return Selection{}, errors.New("seed did not stage a new candidate")
 		}
-	} else if _, err := os.Stat("/dev/vdc"); !os.IsNotExist(err) {
-		return errors.New("unexpected seed on offline boot")
 	}
-	state, err := s.Apply("verify", id, "")
+	state, err := s.apply(root, "verify", id, "", false)
 	if err != nil {
-		return err
+		return Selection{}, err
 	}
 	if !e.Seed && (state.Active != id || state.Candidate != "") {
-		return errors.New("expected confirmed offline selection")
+		return Selection{}, errors.New("expected confirmed offline selection")
 	}
 	l, _, _, err := s.metadata(filepath.Join(s.Root, "generations", id), id)
 	if err != nil {
-		return err
+		return Selection{}, err
 	}
-	return l.Services(e.Preset)
+	if err := check(l); err != nil {
+		return Selection{}, err
+	}
+	return state, nil
 }
