@@ -256,6 +256,18 @@ should record which engine the reference actually runs.
 
 ## NOW
 
+- **A4.2 LANDED (12:0x, pushes by parent):** HemVM `f3f9226` + Hemlin
+  `7376985`. The three settlements are done — strict blood-cli and
+  native-qemu PASS (27 integration assertions + 29 CLI tests), the WASM
+  check verifies the signed lock digest, CI uses matching `nas-full`
+  images — and [all six ARM64 service boots passed twice](assets/thorn/
+  a4-services-20261229.log). The child's blockers were all sandbox:
+  GitHub DNS (parent pushed), VZ unavailable + builder SSH EPERM +
+  loopback (the **native gate now runs on the parent host** —
+  disposable key → importer → bootstrap → HemVM build →
+  thorn-arm64.py native presets; --a2-cache omitted, its blob died with
+  A2's transient session and must be re-staged for the engine trial).
+  Release + migration remain gated by M1.6. v1 fleet untouched.
 - **BLOOD 0.0.26 UPGRADE DISHED (~11:5x, owner: "get an astra to
   complete this .26 upgrade now").** Subagent `ses_d40b650f9ffe…`
   (astra): toolchain install + rewrite both checkouts (`--to 0.0.26
