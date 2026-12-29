@@ -158,12 +158,13 @@ pub fn build_portal(root: str) -> u8 needs {
     // Keep the previous bundle intact if compilation or rendering fails:
     // drop only the stale hashed assets no page references any more.
     let page = try { hemlin.boot.load("$root/web/portal/index.html")? } catch { std.sys.IoError { .. } => return 1u8 }
-    let assets = glob_files("$root/web/portal/assets", ".wasm")?
-    for asset in assets {
-        let name = asset.split("/")[asset.split("/").len() - 1u64]
-        if !name.starts_with("live.") { continue }
-        if !page.contains("/portal/assets/$name") {
-            std.sys.Fs.remove(asset)?
+    for suffix in [".wasm", ".css", ".js"] {
+        let assets = glob_files("$root/web/portal/assets", suffix)?
+        for asset in assets {
+            let name = asset.split("/")[asset.split("/").len() - 1u64]
+            if !page.contains("/portal/assets/$name") {
+                std.sys.Fs.remove(asset)?
+            }
         }
     }
     0u8

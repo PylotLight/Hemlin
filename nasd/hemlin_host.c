@@ -2510,7 +2510,7 @@ static void web_serve_asset(Resp *r, const char *rel) {
             return;
         }
     }
-    const char *pages[] = {"inventory", "disks", "shares", "users", "jobs", "manage"};
+    const char *pages[] = {"inventory", "disks", "shares", "users", "jobs", "manage", "login"};
     char index[64];
     int allowed = !strcmp(rel, "index.html");
     for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {

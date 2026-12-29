@@ -8,15 +8,22 @@ const el = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
+const svgEl = (tag, attrs = {}) => {
+  const node = document.createElementNS
+    ? document.createElementNS("http://www.w3.org/2000/svg", tag)
+    : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+};
 const note = text => el("p", text, "policy");
-const button = (text, run) => {
-  const b = el("button", text, "pill sm");
+const button = (text, run, cls = "pill sm") => {
+  const b = el("button", text, cls);
   b.type = "button";
   b.onclick = run;
   return b;
 };
-function card(title) {
-  const section = el("section", null, "card nas-panel");
+function card(title, cls = "") {
+  const section = el("section", null, "card nas-panel" + (cls ? " " + cls : ""));
   section.append(el("h3", title));
   root.append(section);
   return section;
@@ -34,22 +41,36 @@ const bytes = n => {
   while (n >= 1024 && i < 5) { n /= 1024; i++; }
   return Number(n).toFixed(i ? 1 : 0) + " " + ["B","KiB","MiB","GiB","TiB","PiB"][i];
 };
-function table(labels, rows) {
+function table(labels, rows, limit = 8) {
   if (!rows.length) return note("No entries reported.");
   const wrap = el("div", null, "nas-table");
-  const t = el("table"), tr = el("tr");
+  const t = el("table"), thead = el("thead"), tbody = el("tbody"), tr = el("tr");
   for (const label of labels) tr.append(el("th", label));
-  t.append(tr);
-  for (const row of rows) {
-    const line = el("tr");
-    for (const cell of row) line.append(el("td", cell ?? "—"));
-    t.append(line);
-  }
+  thead.append(tr);
+  t.append(thead, tbody);
+  let shown = limit;
+  const drawRows = () => {
+    tbody.replaceChildren();
+    for (const row of rows.slice(0, shown)) {
+      const line = el("tr");
+      for (const cell of row) line.append(el("td", cell ?? "—"));
+      tbody.append(line);
+    }
+  };
+  drawRows();
   wrap.append(t);
+  if (rows.length > limit) {
+    const more = button("Show more (" + (rows.length - shown) + ")", () => {
+      shown = rows.length;
+      drawRows();
+      more.remove();
+    }, "pill sm ghost show-more");
+    wrap.append(more);
+  }
   return wrap;
 }
 async function load(section, render) {
-  const slot = el("div","Reading host…");
+  const slot = el("div", "Loading…", "nas-loading");
   section.append(slot);
   try { slot.replaceChildren(await render()); }
   catch (e) { slot.replaceChildren(note(e.message), button("Retry", () => {slot.remove(); load(section, render);})); }
@@ -71,50 +92,210 @@ function field(label, values, type = "text") {
 let caps, session;
 const sessionPost = (path,data={}) => api(path,{method:"POST",mode:"same-origin",redirect:"error",
   headers:{"Content-Type":"application/json","X-Hemlin":"1"},body:JSON.stringify(data)});
-function signIn() {
-  const panel=el("main",null,"card nas-panel nas-login");
-  panel.append(el("h2","Sign in to Hemlin"));
-  document.body.replaceChildren(panel);
-  if (!window.isSecureContext) {panel.append(note("Open through HTTPS or localhost to sign in."));return;}
-  const form=el("form",null,"rowform");
-  const name=field("Account","Operator name"),secret=field("Access key","Private access key","password");
-  const code=field("Authenticator code","Six digits");
-  name.input.autocomplete="username";
-  secret.input.autocomplete="current-password";
-  code.input.autocomplete="one-time-code";
-  code.input.inputMode="numeric";
-  code.input.pattern="[0-9]{6}";
-  const submit=el("button","Sign in","pill primary"),status=note("");
-  status.setAttribute("role","status");
-  form.append(name.wrap,secret.wrap,code.wrap,submit);
-  panel.append(form,status);
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    submit.disabled=true;
-    try {
-      await sessionPost("login",{name:name.input.value,secret:secret.input.value,code:code.input.value});
-      if (!(await api("session")).name) throw Error("Session cookie unavailable. Check HTTPS and browser settings.");
-      location.reload();
-    } catch (err) {status.textContent=err.message;}
-    finally {secret.input.value=code.input.value="";submit.disabled=false;}
-  };
+
+function iconSvg(kind, size = 16) {
+  const s = svgEl("svg", {width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",
+    "stroke-width":"1.75","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"});
+  const p = d => svgEl("path", {d});
+  if (kind === "user") {
+    s.append(svgEl("circle",{cx:"12",cy:"8.2",r:"3.5"}), p("M5 19.4c1.4-3 3.9-4.4 7-4.4s5.6 1.4 7 4.4"));
+  } else if (kind === "lock") {
+    s.append(svgEl("rect",{x:"5",y:"11",width:"14",height:"9.5",rx:"2"}), p("M8 11V7.8a4 4 0 0 1 8 0V11"));
+  } else if (kind === "key") {
+    s.append(svgEl("circle",{cx:"8.5",cy:"12",r:"3.5"}), p("M12 12h8M17 12v3M20 12v2"));
+  } else if (kind === "eye") {
+    s.append(p("M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"), svgEl("circle",{cx:"12",cy:"12",r:"2.6"}));
+  } else if (kind === "eye-off") {
+    s.append(p("M3 3l18 18M10.6 10.6a2.6 2.6 0 0 0 3.7 3.7M9.5 5.2A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a16 16 0 0 1-3.2 4M6.4 6.4A16 16 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 3.5-.6"));
+  } else if (kind === "logo") {
+    s.setAttribute("viewBox","0 0 32 34"); s.setAttribute("stroke","none");
+    s.append(
+      svgEl("path",{d:"M1 24l15-8 15 8-15 8z",fill:"#4c96ba"}),
+      svgEl("path",{d:"M1 17l15-8 15 8-15 8z",fill:"#55bebd"}),
+      svgEl("path",{d:"M1 10l15-8 15 8-15 8z",fill:"#7ee8da"}),
+      svgEl("path",{d:"M10 10l6-3.3 6 3.3-6 3.3z",fill:"#0d1117"})
+    );
+  }
+  return s;
 }
+
+// Understated monochrome platter geometry inspired by OMV's hardware backdrop.
+function buildLoginBackdrop() {
+  const bg = el("div", null, "login-bg");
+  bg.setAttribute("aria-hidden", "true");
+  const svg = svgEl("svg", {viewBox:"0 0 1600 1000",preserveAspectRatio:"xMidYMid slice",class:"login-platter-svg"});
+  svg.append(svgEl("circle",{cx:"1040",cy:"420",r:"500",fill:"rgba(255,255,255,0.02)",stroke:"rgba(255,255,255,0.07)","stroke-width":"1.5"}));
+  for (const r of [450,390,330,270,210]) {
+    svg.append(svgEl("circle",{cx:"1040",cy:"420",r,fill:"none",stroke:"rgba(255,255,255,0.04)","stroke-width":"1"}));
+  }
+  svg.append(svgEl("circle",{cx:"1040",cy:"420",r:"138",fill:"rgba(255,255,255,0.025)",stroke:"rgba(255,255,255,0.09)","stroke-width":"1.5"}));
+  svg.append(svgEl("circle",{cx:"1040",cy:"420",r:"44",fill:"rgba(0,0,0,0.28)",stroke:"rgba(255,255,255,0.1)","stroke-width":"1.5"}));
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    svg.append(svgEl("circle",{
+      cx:(1040 + Math.cos(a) * 86).toFixed(1),
+      cy:(420 + Math.sin(a) * 86).toFixed(1),
+      r:"10",fill:"rgba(0,0,0,0.24)",stroke:"rgba(255,255,255,0.09)","stroke-width":"1.2"
+    }));
+  }
+  svg.append(svgEl("circle",{cx:"330",cy:"465",r:"122",fill:"rgba(255,255,255,0.02)",stroke:"rgba(255,255,255,0.08)","stroke-width":"1.5"}));
+  svg.append(svgEl("circle",{cx:"330",cy:"465",r:"58",fill:"rgba(255,255,255,0.03)",stroke:"rgba(255,255,255,0.1)","stroke-width":"1.5"}));
+  svg.append(svgEl("path",{
+    d:"M315 408 L915 438 L948 452 L915 466 L315 524 Q276 466 315 408 Z",
+    fill:"rgba(255,255,255,0.03)",stroke:"rgba(255,255,255,0.1)","stroke-width":"1.5"
+  }));
+  for (const [cx, r] of [[530,20],[620,16],[700,12],[772,8]]) {
+    svg.append(svgEl("circle",{cx,cy:"458",r,fill:"rgba(0,0,0,0.22)",stroke:"rgba(255,255,255,0.08)","stroke-width":"1.2"}));
+  }
+  bg.append(svg);
+  return bg;
+}
+
+function loginField(label, placeholder, iconKind, type = "text") {
+  const wrap = el("label", null, "login-field");
+  const caption = el("span", label, "login-field-label");
+  const box = el("div", null, "login-input-wrap");
+  const ico = el("span", null, "login-input-ico");
+  ico.append(iconSvg(iconKind, 16));
+  const input = el("input", null, "field login-input");
+  input.type = type;
+  input.required = true;
+  input.placeholder = placeholder;
+  input.autocomplete = type === "password" ? "current-password" : "off";
+  box.append(ico, input);
+  if (type === "password") {
+    const toggle = el("button", null, "login-eye");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "Show access key");
+    toggle.append(iconSvg("eye", 16));
+    toggle.onclick = () => {
+      const reveal = input.type === "password";
+      input.type = reveal ? "text" : "password";
+      toggle.setAttribute("aria-label", reveal ? "Hide access key" : "Show access key");
+      toggle.replaceChildren(iconSvg(reveal ? "eye-off" : "eye", 16));
+    };
+    box.append(toggle);
+  }
+  const err = el("span", "", "login-field-err");
+  input.onblur = () => {
+    const missing = !input.value.trim();
+    wrap.classList?.toggle("invalid", missing);
+    err.textContent = missing ? "This field is required." : "";
+  };
+  input.oninput = () => {
+    if (input.value.trim()) {
+      wrap.classList?.remove("invalid");
+      err.textContent = "";
+    }
+  };
+  wrap.append(caption, box, err);
+  return {wrap, input, err};
+}
+
+function signIn(optional = false) {
+  const shell = el("div", null, "login-shell");
+  const topbar = el("header", null, "login-topbar");
+  const brand = el("div", null, "login-brand");
+  brand.append(iconSvg("logo", 24), el("strong", "Hemlin"));
+  topbar.append(brand);
+
+  const stage = el("div", null, "login-stage");
+  const panel = el("main", null, "card nas-panel nas-login");
+  panel.append(el("h2", "Sign in to Hemlin"));
+
+  if (!window.isSecureContext) {
+    panel.append(note("Open through HTTPS or localhost to sign in."));
+    if (optional && !session?.required) {
+      const back = el("a", "Open dashboard", "pill primary login-submit");
+      back.href = "/portal/";
+      panel.append(back);
+    }
+    stage.append(panel);
+    shell.append(buildLoginBackdrop(), topbar, stage);
+    document.body.replaceChildren(shell);
+    return;
+  }
+
+  const form = el("form", null, "rowform login-form");
+  const name = loginField("Account", "Operator name", "user", "text");
+  const secret = loginField("Access key", "Private access key", "lock", "password");
+  const code = loginField("Authenticator code", "6-digit code", "key", "text");
+  name.input.autocomplete = "username";
+  secret.input.autocomplete = "current-password";
+  code.input.autocomplete = "one-time-code";
+  code.input.inputMode = "numeric";
+  code.input.pattern = "[0-9]{6}";
+  const submit = el("button", "Sign in", "pill primary login-submit");
+  const status = note("");
+  status.className = "policy login-status";
+  status.setAttribute("role", "status");
+  form.append(name.wrap, secret.wrap, code.wrap, submit);
+  panel.append(form, status);
+
+  if (optional && !session?.required) {
+    const actions = el("div", null, "login-alt");
+    const back = el("a", "Continue without sign-in", "pill ghost");
+    back.href = "/portal/";
+    actions.append(back);
+    panel.append(actions);
+  }
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!session?.required && optional) {
+      status.textContent = "Sign-in is not required on this host.";
+      return;
+    }
+    submit.disabled = true;
+    try {
+      await sessionPost("login", {name:name.input.value, secret:secret.input.value, code:code.input.value});
+      if (!(await api("session")).name) throw Error("Session cookie unavailable. Check HTTPS and browser settings.");
+      location.href = "/portal/";
+    } catch (err) { status.textContent = err.message; }
+    finally { secret.input.value = code.input.value = ""; submit.disabled = false; }
+  };
+
+  stage.append(panel);
+  shell.append(buildLoginBackdrop(), topbar, stage);
+  document.body.replaceChildren(shell);
+}
+
+function renderSessionChrome() {
+  const railAccount = document.querySelector("[data-rail-account]");
+  const fallbackBar = document.querySelector(".topbar");
+  if (session?.required && session.name) {
+    const outBtn = button("Sign out", async () => {
+      try { await sessionPost("logout"); location.reload(); }
+      catch { (railAccount || fallbackBar)?.append(note("Sign-out failed. Retry.")); }
+    }, "pill sm ghost");
+    if (railAccount && railAccount !== root) {
+      const row = el("div", null, "account-row");
+      const meta = el("div", null, "account-meta");
+      meta.append(el("span", session.name, "account-name"));
+      if (session.role && session.role !== session.name) {
+        meta.append(el("span", session.role, "account-role"));
+      }
+      row.append(meta, outBtn);
+      railAccount.replaceChildren(row);
+    } else if (fallbackBar && fallbackBar !== root) {
+      fallbackBar.append(el("span", session.name, "session-name"), outBtn);
+    }
+  }
+}
+
 function signedIn() {
-  const send=window.fetch.bind(window);
-  window.fetch=async (url,opts={})=>{
-    if (typeof url!=="string" || !url.startsWith("/api/")) return send(url,opts);
-    const headers=new Headers(opts.headers);
-    if (opts.method && opts.method!=="GET") headers.set("X-Hemlin","1");
-    const response=await send(url,{...opts,headers,mode:"same-origin",redirect:"error"});
-    if (response.status===401) location.reload();
+  const send = window.fetch.bind(window);
+  window.fetch = async (url, opts = {}) => {
+    if (typeof url !== "string" || !url.startsWith("/api/")) return send(url, opts);
+    const headers = new Headers(opts.headers);
+    if (opts.method && opts.method !== "GET") headers.set("X-Hemlin", "1");
+    const response = await send(url, {...opts, headers, mode:"same-origin", redirect:"error"});
+    if (response.status === 401) location.reload();
     return response;
   };
-  const bar=document.querySelector(".topbar");
-  bar.append(el("span",session.name+" · "+session.role),button("Sign out",async()=>{
-    try {await sessionPost("logout");location.reload();}
-    catch {bar.append(note("Sign-out failed. Retry."));}
-  }));
+  renderSessionChrome();
 }
+
 // Blood's browser runtime sends relative API requests through window.fetch.
 // Prompt only for a write the host explicitly rejected before dispatch.
 function protectIslandWrites() {
@@ -151,7 +332,7 @@ function action(panel, label, op, target, value, explanation) {
   const form = el("form", null, "rowform");
   const controls = [target,value].filter(v => typeof v !== "string");
   for (const c of controls) form.append(...(c.fields || [c]).map(x=>x.wrap));
-  const submit = el("button",label,"pill primary");
+  const submit = el("button",label,"pill");
   const status = el("div",null,"policy");
   status.setAttribute("role","status");
   form.append(submit);
@@ -164,8 +345,8 @@ function action(panel, label, op, target, value, explanation) {
     const token = field("Administrator token","Host token","password");
     const confirm = el("button","Confirm","pill primary");
     const review = el("form",null,"rowform");
-    const details = op === "password" ? "" : argument ? " · "+argument :
-      op === "permission" ? " · Any authenticated user" : "";
+    const details = op === "password" ? "" : argument ? " " + argument :
+      op === "permission" ? " Any authenticated user" : "";
     dialog.append(el("h3",label),note(name + details),note(explanation));
     if (op==="rollback") {
       const check=field("Type the full snapshot name to confirm",name);
@@ -226,7 +407,7 @@ function storage() {
   else p.append(note("lsblk unavailable."));
   p.append(button("Rescan devices",()=>location.reload()));
   if (caps.disk) {
-    p.append(note("Approved device · "+caps.disk));
+    p.append(note("Approved device: "+caps.disk));
     for (const [tool,key] of [["wipefs","signatures"],["sfdisk","partitions"]])
       if (caps.tools[tool]) load(p,async()=>el("pre",(await report(key)) || "No signatures detected."));
   }
@@ -238,13 +419,13 @@ function storage() {
   if (caps.tools.findmnt) load(p,async()=>table(["Mount","Source","Format","Size","Available","Used"],
     JSON.parse(await report("filesystems")).filesystems.map(f=>[f.target,f.source,f.fstype,f.size,f.avail,f["use%"]])));
   if (caps.volume && caps.tools.udisksctl) {
-    p.append(note("Approved filesystem · "+caps.volume));
+    p.append(note("Approved filesystem: "+caps.volume));
     action(p,"Mount read-only","mount",caps.volume,"","Mount with execution and device files disabled.");
     action(p,"Unmount","unmount",caps.volume,"","Clients may lose access. Busy mounts will be refused.");
   }
   const h=card("SMART health and temperature");
   if (caps.tools.smartctl) load(h,async()=>table(["Disk","Model","Size","SMART","Temperature"],await smart()));
-  else h.append(note("smartctl unavailable. No disk health readings."));
+  else h.append(note("smartctl unavailable."));
 }
 function browseSnapshots(panel,snaps) {
   if (!caps.browse || !caps.admin || !window.isSecureContext) return;
@@ -255,7 +436,7 @@ function browseSnapshots(panel,snaps) {
   const form=el("form",null,"rowform");
   form.append(choice.wrap,path.wrap);
   if (!session.required) form.append(token.wrap);
-  form.append(el("button","Browse snapshot","pill primary"));
+  form.append(el("button","Browse snapshot","pill"));
   panel.append(form,output);
   form.onsubmit=async e=>{
     e.preventDefault();
@@ -271,7 +452,7 @@ function browseSnapshots(panel,snaps) {
       const data=await api("nas/browse/"+[snap,...parts].map(encodeURIComponent).join("/"),
         {headers,mode:"same-origin",redirect:"error"});
       output.replaceChildren(table(["Entry","Size"],data.entries.map(x=>[x.name,x.directory?"Directory":bytes(x.size)])));
-      if (data.partial) output.append(note("Partial listing · up to 256 entries."));
+      if (data.partial) output.append(note("Showing first 256 entries."));
       const go=next=>{path.input.value=next.join("/");if (session.required) form.requestSubmit();};
       if (parts.length) output.append(button("Up",()=>go(parts.slice(0,-1))));
       for (const x of data.entries) if (x.directory) output.append(button(x.name+"/",()=>go([...parts,x.name])));
@@ -292,7 +473,7 @@ function zfs() {
   if (!caps.tools.zfs) return;
   const d=card("Datasets and snapshots");
   if (caps.recovery) {
-    const recovery=card("Recovery · "+caps.recovery);
+    const recovery=card("Recovery: "+caps.recovery);
     load(recovery,async()=>{
       const row=lines(await report("retention")).find(x=>x[0]===caps.recovery);
       if (!row) return note("Recovery dataset unavailable.");
@@ -300,7 +481,7 @@ function zfs() {
         "Save the number of managed snapshots to retain. Run rotation separately.");
       if (/^\d+$/.test(row[1])) action(recovery,"Rotate snapshots","rotate",caps.recovery,row[1],
         "Take a managed snapshot, then permanently delete older Hemlin snapshots beyond the saved count. Held snapshots can block rotation.");
-      return note("Mounted: "+row[2]+" · Keep: "+row[1]+" · Manual rotation");
+      return note("Mounted: "+row[2]+", keep "+row[1]+", manual rotation");
     });
   }
   load(d,async()=>{
@@ -331,7 +512,7 @@ function zfs() {
           "Permanently discard changes since this snapshot. Requires an unmounted dataset and its latest snapshot. Clone first to recover files without replacing current data.");
       }
     }
-    const view=el("div"),filter=field("Find snapshots","Dataset or snapshot"),results=el("div");
+    const view=el("div"),filter=field("Filter snapshots","Dataset or snapshot"),results=el("div");
     filter.input.required=false;
     filter.input.oninput=()=>results.replaceChildren(table(["Snapshot","Used","Created","Holds","Clones"],
       rows.filter(([n])=>n.includes(filter.input.value||"")).map(([n,u,t,,h,c])=>[n,bytes(u),new Date(t*1000).toLocaleString(),h,c])));
@@ -352,7 +533,7 @@ function network() {
     if (caps.connection) action(p,"Save DNS","dns",caps.connection,field("IPv4 DNS server","192.168.1.1"),
       "Replace the profile’s static DNS list on next activation. The current connection stays up.");
     if (caps.connection) {
-      p.append(note("Approved profile · "+caps.connection+" · Changes take effect on next activation."));
+      p.append(note("Approved profile: "+caps.connection));
       action(p,"Save static IPv4","ipv4",caps.connection,field("Address/prefix,gateway","192.168.1.5/24,192.168.1.1"),
         "Replace IPv4 addressing and gateway. Verify console access before changing the management address.");
       action(p,"Use DHCP","dhcp",caps.connection,"","Clear static IPv4 addresses and gateway. The management address may change.");
@@ -391,7 +572,6 @@ async function access() {
   } else p.append(note("Boot-managed accounts cannot be changed on this image."));
   const shares=(await api("shares")).shares;
   const s=card("SMB share access");
-  s.append(note("Group restrictions apply to SMB only. Filesystem permissions still apply. NFS access is unchanged."));
   s.append(table(["Share","SMB access","Mode","Publication"],shares.map(x=>[x.name,x.smb_group || "Authenticated users",x.smb_read_only?"Read only":"Writable",x.smb_status])));
   const ready=shares.filter(x=>x.ready).map(x=>x.name);
   if (ready.length && (names.length || shares.some(x=>x.smb_group)))
@@ -427,10 +607,11 @@ async function access() {
 
 function configuration() {
   const p=card("Portal configuration");
-  p.append(note("The host keeps one local backup of managed users, volumes and share settings. File contents and credentials are separate."));
+  p.append(note("The host keeps one local backup of managed users, volumes and share settings."));
   action(p,"Save backup","config-backup","portal","","Replace the previous local configuration backup.");
   action(p,"Restore backup","config-restore","portal","","Replace share settings and republish exports. Users, volumes and existing directories must match the backup.");
 }
+
 // These widgets are siblings of the WASM island. Its positional node IDs
 // stay untouched when the layout is changed or when live data arrives.
 function widgets() {
@@ -449,8 +630,8 @@ function widgets() {
     arrange();
     try {localStorage.setItem(key,JSON.stringify(order));} catch {}
   }
-  function add(id,title) {
-    const panel=card(title),controls=el("div",null,"nas-move");
+  function add(id,title,cls="") {
+    const panel=card(title,cls),controls=el("div",null,"nas-move");
     const grip=el("span","⠿","nas-grip");
     grip.title="Drag "+title;
     grip.draggable=true;
@@ -460,7 +641,7 @@ function widgets() {
     panel.ondrop=e=>{e.preventDefault();move(dragged,order.indexOf(id));dragged=null;};
     controls.append(grip);
     for (const [symbol,direction,delta] of [["↑","up",-1],["↓","down",1]]) {
-      const b=button(symbol,()=>{move(id,order.indexOf(id)+delta);b.focus?.();});
+      const b=button(symbol,()=>{move(id,order.indexOf(id)+delta);b.focus?.();},"pill sm ghost");
       b.setAttribute("aria-label","Move "+title+" "+direction);
       controls.append(b);
     }
@@ -470,15 +651,49 @@ function widgets() {
   }
   return {add,arrange};
 }
+
+const CHART_STROKES = {
+  cpu:   "#7ee8da",
+  ram:   "#a78bfa",
+  rx:    "#38bdf8",
+  tx:    "#818cf8",
+  read:  "#34d399",
+  write: "#fbbf24",
+  iops:  "#fb923c",
+  arc:   "#e879f9",
+  temp:  "#fb7185",
+  fan:   "#a3e635",
+};
+
 function monitor() {
   const {add,arrange}=widgets();
-  const p=add("history","Performance history");
+  const p=add("history","Performance history","nas-span-2 nas-history-card");
   const chart=el("div",null,"nas-charts"), legend=note("");
-  const ranges=el("div",null,"nas-nav");
+  legend.className="policy nas-legend";
+  const ranges=el("div",null,"nas-nav nas-seg");
   const choices=new Map();
-  let minutes=15,persistent=false;
+  let minutes=15, persistent=false, activeTab="summary";
+  const search = typeof location !== "undefined" && typeof location.search === "string" ? location.search : "";
+  const rMatch = search.match(/[?&]range=(5|15|60)\b/);
+  if (rMatch) minutes = Number(rMatch[1]);
+  const tMatch = search.match(/[?&]tab=(summary|health|activity)\b/);
+  if (tMatch) activeTab = tMatch[1];
+
+  function syncUrl() {
+    if (typeof history === "undefined" || !history.replaceState ||
+        typeof location === "undefined" || typeof location.pathname !== "string") return;
+    const params = [];
+    if (activeTab !== "summary") params.push("tab=" + activeTab);
+    if (minutes !== 15) params.push("range=" + minutes);
+    history.replaceState(null, "", location.pathname + (params.length ? "?" + params.join("&") : ""));
+  }
+
   for (const m of [5,15,60]) {
-    const b=button(m===60?"1 hour":m+" min",()=>{minutes=m;render();});
+    const b=button(m===60?"1 hour":m+" min",()=>{
+      minutes=m;
+      syncUrl();
+      render();
+    },"pill sm ghost");
     choices.set(m,b);ranges.append(b);
   }
   p.append(ranges,chart,legend);
@@ -486,9 +701,12 @@ function monitor() {
   const list=el("div");
   list.setAttribute("role","status");
   alerts.append(list);
-  function slot(id,title) {
-    const output=el("div","Reading host…");
-    add(id,title).append(output);
+  const panelById = new Map([["history", p], ["alerts", alerts]]);
+  function slot(id,title,cls="") {
+    const output=el("div","Loading…","nas-loading");
+    const panel=add(id,title,cls);
+    panel.append(output);
+    panelById.set(id, panel);
     return output;
   }
   const drives=slot("drives","Drive health"),hardware=slot("hardware","Hardware");
@@ -497,37 +715,142 @@ function monitor() {
   const services=caps.tools.systemctl && slot("services","Service resources");
   const events=slot("events","Recent jobs");
   arrange();
+
+  // Overview tabs — keeps Summary above the fold on 14" laptops while keeping
+  // Health and Activity one click away and shareable via ?tab=...
+  const tabHost = document.querySelector("[data-overview-tabs]");
+  const tabButtons = new Map();
+  let healthBadge = null;
+  let lastAlertCount = 0;
+
+  function applyTab() {
+    if (!tabHost || tabHost === root) return;
+    for (const [id, btn] of tabButtons) {
+      btn.setAttribute("aria-selected", String(id === activeTab));
+      btn.classList?.toggle("on", id === activeTab);
+    }
+    const dashGrid = document.querySelector(".dashboard");
+    if (dashGrid && dashGrid !== root) dashGrid.hidden = activeTab !== "summary";
+    const visibleIds = activeTab === "summary"
+      ? new Set(["history"])
+      : activeTab === "health"
+        ? new Set(["alerts", "drives", "hardware", "pools"])
+        : new Set(["clients", "services", "events"]);
+    for (const [id, panel] of panelById) {
+      panel.hidden = !visibleIds.has(id);
+    }
+  }
+
+  if (tabHost && tabHost !== root) {
+    const nav = el("div", null, "nas-nav nas-seg ov-tab-bar");
+    nav.setAttribute("role", "tablist");
+    for (const [id, label] of [["summary", "Summary"], ["health", "Health"], ["activity", "Activity"]]) {
+      const b = button(label, () => { activeTab = id; syncUrl(); applyTab(); }, "pill sm ghost");
+      b.setAttribute("role", "tab");
+      if (id === "health") {
+        healthBadge = el("span", "", "tab-badge warn");
+        healthBadge.hidden = true;
+        b.append(healthBadge);
+      }
+      tabButtons.set(id, b);
+      nav.append(b);
+    }
+    tabHost.replaceChildren(nav);
+    applyTab();
+  }
   let enabled=false, previous=new Set(), samples=[], health=[], healthTime=0;
   if ("Notification" in window && window.isSecureContext) {
-    const b=button("Notify while this dashboard is open",async()=>{
+    const b=button("Enable desktop alerts",async()=>{
       enabled=!enabled && await Notification.requestPermission()==="granted";
-      b.textContent=enabled?"Turn off desktop alerts":"Enable desktop alerts";
+      b.textContent=enabled?"Disable desktop alerts":"Enable desktop alerts";
       if (enabled) previous.clear();
-    });
+    },"pill sm ghost");
     alerts.append(b);
   }
+
+  // Straight-line charts with square marks; always show isolated points.
   function graph(rows,label,key,format,ceiling) {
     const box=el("div",null,"nas-graph");
-    const last=rows.at(-1)?.[key];
-    const scale=ceiling || Math.max(1,...rows.map(s=>s[key]??0));
-    box.append(el("strong",label+" · "+(last==null?"—":format(last))));
-    const bars=el("div",null,"nas-bars");
-    // Keep gaps visible and bound the DOM even in the one-hour view.
-    const span=minutes*60000,end=rows.at(-1)?.time || Date.now();
-    const width=minutes===5?30:90, buckets=Array(width).fill(null);
+    const stroke=CHART_STROKES[key] || "#7ee8da";
+    const valid=rows.filter(s=>s[key]!=null);
+    const last=valid.at(-1)?.[key];
+    const peak=valid.length ? Math.max(...valid.map(s=>s[key])) : null;
+    const scale=ceiling || Math.max(1, peak ?? 1);
+
+    const head=el("div",null,"nas-graph-head");
+    head.append(el("strong", label+" · "+(last==null?"—":format(last))));
+    if (peak != null) head.append(el("span", "Peak "+format(peak), "nas-graph-peak"));
+    box.append(head);
+
+    const span=minutes*60000, end=rows.at(-1)?.time || Date.now();
+    const width=minutes===5?30:60, buckets=Array(width).fill(null);
     for (const sample of rows) {
       const i=width-1-Math.floor((end-sample.time)*width/span);
       if (i>=0 && i<width && sample[key]!=null && (buckets[i]?.[key]??-1)<sample[key]) buckets[i]=sample;
     }
-    for (const sample of buckets) {
-      const bar=el("i");
-      bar.style.height=!sample?"0":Math.min(100,Math.max(1,sample[key]*100/scale))+"%";
-      bar.title=sample?new Date(sample.time).toLocaleTimeString()+" · "+format(sample[key]):"No sample";
-      bars.append(bar);
+
+    const W=320, H=96, padX=4, padT=8, padB=8, plotW=W-padX*2, plotH=H-padT-padB;
+    const svg=svgEl("svg",{viewBox:`0 0 ${W} ${H}`,preserveAspectRatio:"none",class:"nas-svg-chart","aria-label":label});
+
+    for (const frac of [0, 0.5, 1]) {
+      const y=(padT + plotH * frac).toFixed(1);
+      svg.append(svgEl("line",{x1:"0",y1:y,x2:String(W),y2:y,stroke:"rgba(255,255,255,0.08)","stroke-width":"1"}));
     }
-    box.append(bars);
+
+    const pts = buckets.map((s, idx) => {
+      if (!s) return null;
+      const x = padX + (width > 1 ? (idx * plotW) / (width - 1) : plotW);
+      const ratio = Math.min(1, Math.max(0, s[key] / scale));
+      const y = padT + plotH * (1 - ratio);
+      return {x, y, s};
+    });
+
+    // Draw contiguous straight polyline segments; break only on genuine gaps
+    // (>3× normal sample cadence or >90s missing) so regular samples stay connected.
+    const maxGapMs = Math.max(90000, (span / width) * 3.5);
+    let seg = [];
+    const flush = () => {
+      if (seg.length >= 2) {
+        const points = seg.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+        svg.append(svgEl("polyline",{points,fill:"none",stroke,"stroke-width":"1.75","stroke-linejoin":"miter"}));
+      }
+      seg = [];
+    };
+    for (const p of pts) {
+      if (!p) continue;
+      if (seg.length && p.s.time - seg.at(-1).s.time > maxGapMs) flush();
+      seg.push(p);
+    }
+    flush();
+
+    // Always draw crisp square marks for every sample (including isolated points)
+    for (const p of pts) {
+      if (!p) continue;
+      const mark = svgEl("rect",{
+        x:(p.x - 2).toFixed(1),
+        y:(p.y - 2).toFixed(1),
+        width:"4",
+        height:"4",
+        fill:stroke
+      });
+      const tip = svgEl("title");
+      tip.textContent = new Date(p.s.time).toLocaleTimeString()+" "+format(p.s[key]);
+      mark.append(tip);
+      svg.append(mark);
+    }
+
+    const wrap=el("div",null,"nas-chart-canvas");
+    wrap.append(svg);
+    const axis=el("div",null,"nas-chart-axis");
+    axis.append(
+      el("span", new Date(end - span).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})),
+      el("span", ceiling ? format(ceiling) : format(scale)),
+      el("span", new Date(end).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}))
+    );
+    box.append(wrap, axis);
     return box;
   }
+
   function render() {
     for (const [m,b] of choices) b.setAttribute("aria-pressed",String(m===minutes));
     const end=samples.at(-1)?.time;
@@ -540,9 +863,10 @@ function monitor() {
       ["Peak sensor","temp",n=>(n/1000).toFixed(1)+" °C"],["Fastest fan","fan",n=>n+" RPM"]];
     chart.replaceChildren(...metrics.filter(([,k])=>k==="cpu" || k==="ram" || rows.some(x=>x[k]!=null))
       .map(spec=>graph(rows,...spec)));
-    legend.textContent=(persistent?"Saved on host":"In memory")+" · "+new Date(rows[0].time).toLocaleTimeString()+
-      " – "+new Date(end).toLocaleTimeString()+" · Peak per bar, rates scaled independently. Gaps indicate missing counters.";
+    legend.textContent=(persistent?"Saved on host":"In memory")+" ("+new Date(rows[0].time).toLocaleTimeString()+
+      " to "+new Date(end).toLocaleTimeString()+")";
   }
+
   async function refreshHealth() {
     health=[];
     if (caps.tools.lsblk && caps.tools.smartctl) {
@@ -551,11 +875,16 @@ function monitor() {
         for (const [disk,model,size,state,temp] of await smart()) {
           const item=el("div",null,"nas-drive");
           const hot=parseFloat(temp)>=55;
-          item.append(el("strong",disk+" · "+(model||size)),el("span",size),
-            el("span",state+" · "+temp,"chip "+(state==="passed" && !hot?"ok":"warn")));
+          const bad=state!=="passed" || hot;
+          item.append(
+            el("strong",disk,"mono"),
+            el("span",model||size,"nas-drive-model"),
+            el("span",size,"trail"),
+            el("span",state+" "+temp, bad ? "chip warn" : "state-plain")
+          );
           cards.push(item);
-          if (state!=="passed") health.push(disk+" · SMART "+state);
-          if (hot) health.push(disk+" · "+temp);
+          if (state!=="passed") health.push(disk+" SMART "+state);
+          if (hot) health.push(disk+" "+temp);
         }
         drives.replaceChildren(...(cards.length?cards:[note("No whole disks reported.")]));
       } catch {health.push("SMART scan unavailable");drives.replaceChildren(note("SMART scan unavailable."));}
@@ -563,7 +892,7 @@ function monitor() {
     if (pools) {
       try {
         const rows=lines(await report("pools"));
-        for (const row of rows) if (row[4]!=="ONLINE") health.push(row[0]+" · "+row[4]);
+        for (const row of rows) if (row[4]!=="ONLINE") health.push(row[0]+" "+row[4]);
         pools.replaceChildren(table(["Pool","Allocated","Free","Used","Health"],
           rows.map(([n,s,a,f,h])=>[n,bytes(a),bytes(f),Number(s)?Math.round(100*a/s)+"%":"—",h])));
         if (rows.length) pools.append(el("pre",await report("scrubs")));
@@ -583,6 +912,7 @@ function monitor() {
       } catch {services.replaceChildren(note("Service counters unavailable."));}
     }
   }
+
   async function poll() {
     try {
       const [system,stats,jobs]=await Promise.all([api("system"),api("nas/history").catch(()=>null),api("jobs").catch(()=>null)]);
@@ -595,7 +925,7 @@ function monitor() {
       const last=samples.at(-1);
       hardware.replaceChildren(table(["Host","Architecture","Cores","RAM","Hottest sensor","Fastest fan"],
         [[system.host,system.arch,system.cores,system.mem_total?bytes(system.mem_total):"—",
-          last.temp==null?"—":last.temp/1000+" °C",last.fan==null?"—":last.fan+" RPM"]]));
+          last.temp==null?"—":(last.temp/1000).toFixed(1)+" °C",last.fan==null?"—":last.fan+" RPM"]]));
       events.replaceChildren(jobs?table(["Job","Action","Target","Result","Duration"],
         jobs.jobs.slice(0,6).map(x=>[x.id,x.verb,x.target||"—",x.state,x.ms+" ms"])):note("Job data unavailable."));
       const issues=[];
@@ -609,21 +939,35 @@ function monitor() {
         healthTime=now;
       }
       issues.push(...health);
-      list.replaceChildren(...(issues.length?issues:["No active alerts from available checks."]).map(note));
+      lastAlertCount = issues.length;
+      if (healthBadge) {
+        healthBadge.textContent = String(issues.length);
+        healthBadge.hidden = issues.length === 0;
+      }
+      list.replaceChildren(...(issues.length?issues:["No active alerts."]).map(msg =>
+        el("p", msg, issues.length ? "alert-item warn" : "policy")));
       list.className=issues.length?"nas-warn":"";
-      if (enabled) for (const issue of issues) if (!previous.has(issue)) new Notification("Hemlin · "+system.host,{body:issue});
+      if (enabled) for (const issue of issues) if (!previous.has(issue)) new Notification("Hemlin "+system.host,{body:issue});
       previous=new Set(issues);
     } catch {list.replaceChildren(note("Monitoring interrupted. Retrying in 10 seconds."));}
     finally {setTimeout(poll,10000);}
   }
   poll();
 }
+
 async function init() {
-  session=await api("session");
+  session = await api("session");
+  if (screen === "login") {
+    signIn(!session.required);
+    return;
+  }
   if (session.required) {
-    if (!session.name) {signIn();return;}
+    if (!session.name) { signIn(false); return; }
     signedIn();
-  } else if (["users","shares","disks","jobs"].includes(screen)) protectIslandWrites();
+  } else {
+    renderSessionChrome();
+    if (["users","shares","disks","jobs"].includes(screen)) protectIslandWrites();
+  }
   if (screen==="jobs" && session.role==="admin") {
     const panel=card("Saved results"), output=el("pre");
     for (const job of (await api("jobs")).jobs) panel.append(button("#"+job.id+" "+job.verb,async()=>{
@@ -638,24 +982,24 @@ async function init() {
   if (screen==="overview") {monitor();return;}
   if (screen==="inventory" || screen==="disks") {storage();return;}
   if (screen==="users" || screen==="shares") {await access();return;}
-  const nav=el("nav",null,"nas-nav");
+  const nav=el("nav",null,"nas-nav nas-tabs");
   nav.setAttribute("aria-label","Host sections");
   root.append(nav);
   const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Configuration:configuration};
   function show() {
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
     root.replaceChildren(nav);
-    if (caps.admin) root.append(note(caps.worker==="connected"?"Privileged worker connected · Host policy enforced":
-      caps.worker==="disconnected"?"Worker disconnected · Check host logs":"Local mode · Actions run with the portal account’s permissions"));
+    if (caps.admin) root.append(note(caps.worker==="connected"?"Privileged worker connected":
+      caps.worker==="disconnected"?"Worker disconnected. Check host logs.":"Local mode"));
     nav.replaceChildren();
     for (const key of Object.keys(sections)) {
-      const link=el("a",key,"pill");
+      const link=el("a",key,"pill ghost");
       link.href="#"+key;
       if (key===active) link.setAttribute("aria-current","page");
       nav.append(link);
     }
     if (!caps.admin || !window.isSecureContext) root.append(note(!caps.admin?
-      "Monitoring only. Host actions require the NAS profile and administrator access.":"Open through HTTPS or localhost to manage this host."));
+      "Monitoring only. Host actions require administrator access.":"Open through HTTPS or localhost to manage this host."));
     Promise.resolve(sections[active]()).catch(e=>root.append(note(e.message)));
   }
   window.addEventListener("hashchange",show);

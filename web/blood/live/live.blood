@@ -604,44 +604,55 @@ priv fn badge(mut v: web.View<Msg>, name: str) {
     let sum = 0u32
     for i in 0..name.len() { sum += name.byte(i).to_u32() }
     let hue = HUES[(sum % 8u32).to_u64()]
-    let first = name.byte(0u64)
-    let upper = if first >= 97u8 && first <= 122u8 { first - 32u8 } else { first }
+    let ch_str = if name.len() > 0u64 {
+        let first = name.byte(0u64)
+        let upper = if first >= 97u8 && first <= 122u8 { first - 32u8 } else { first }
+        let buf: [u8; 1] = [upper]
+        std.text.from_utf8_lossy(buf)
+    } else { "?" }
     v.span { v =>
         v.class("badge")
-        v.style_attr("background: ${hue}26; color: ${hue}")
-        v.text("${upper.to_u32()}")
+        v.style_attr("background: ${hue}22; color: ${hue}; border: 1px solid ${hue}44")
+        v.text(ch_str)
     }
 }
 
 fn svc_chip(state: str) -> str {
     match state {
         "" => "unreported",
-        "running" => "running",
-        "stopped" => "stopped",
-        "disabled" => "not on this target",
+        "running" => "Running",
+        "stopped" => "Stopped",
+        "disabled" => "Disabled",
+        "detected" => "Installed",
+        "not found" => "Not installed",
+        "writes enabled" => "Writable",
+        "read only" => "Read only",
         _ => state.clone(),
     }
 }
+fn svc_is_exception(state: str) -> bool {
+    state == "stopped" || state == "read only" || state == "error" || state == "degraded"
+}
 fn svc_tone(state: str) -> str {
     match state {
-        "" => "mute",
-        "running" => "ok",
-        "detected" => "ok",
-        "not found" => "mute",
-        "stopped" => "mute",
-        "disabled" => "mute",
-        _ => "warn",
+        "error" => "danger",
+        "stopped" => "warn",
+        "read only" => "warn",
+        "degraded" => "warn",
+        _ => "mute",
     }
 }
-fn svc_row(mut v: web.View<Msg>, name: str, desc: str, state: str) {
+fn svc_row(mut v: web.View<Msg>, name: str, state: str, tip: str) {
     v.div { v =>
         v.class("service")
-        v.span { v =>
-            v.custom("b", { v => v.text(name) })
-            v.small { v => v.text(desc) }
-        }
+        v.title_attr(tip)
+        v.span { v => v.class("svc-name"); v.text(name) }
         v.span { v => v.class("spacer") }
-        v.span { v => v.class("chip ${svc_tone(state)}"); v.text(svc_chip(state)) }
+        if svc_is_exception(state) {
+            v.span { v => v.class("chip ${svc_tone(state)}"); v.text(svc_chip(state)) }
+        } else {
+            v.span { v => v.class("state-plain"); v.text(svc_chip(state)) }
+        }
     }
 }
 fn reason_tone(reason: str) -> str {
@@ -654,167 +665,119 @@ fn reason_tone(reason: str) -> str {
     }
 }
 
-/// The hero landscape: four layered sine ridges, generated at build time so
-/// the SSR HTML carries the same static SVG the browser sees (0 B JS).
-priv fn coord(x: f64) -> str {
-    let t = (x * 10.0).to_i64()
-    "${t / 10}.${t % 10}"
-}
-priv fn ridge(base: f64, amp: f64, p1: f64, p2: f64, f1: f64, f2: f64) -> str {
-    let w = 1000.0
-    let h = 240.0
-    let out: str = "M0 240"
-    let x = 0.0
-    while x <= w {
-        let t = x / w
-        let y = base * h -
-            amp * (0.62 * std.f64.sin(p1 + t * f1 * 6.283185307179586) +
-                   0.38 * std.f64.sin(p2 + t * f2 * 6.283185307179586))
-        out.push(" L${coord(x)} ${coord(y)}")
-        x += 10.0
-    }
-    out.push(" L${coord(w)} ${coord(h)} Z")
-    out
-}
-priv fn draw_landscape(mut v: web.View<Msg>) {
-    let layers: [[f64; 6]; 4] = [
-        [0.58, 22.0, 0.7, 2.1, 1.6, 3.4],
-        [0.68, 27.0, 2.3, 4.1, 2.2, 4.6],
-        [0.79, 31.0, 4.2, 1.3, 2.8, 5.2],
-        [0.92, 34.0, 5.6, 3.3, 3.4, 6.1],
-    ]
-    let colors: [str; 4] = ["#2c5271", "#24445f", "#1c374d", "#152a3c"]
-    let opacities: [str; 4] = ["0.40", "0.55", "0.75", "0.95"]
-    v.svg("0 0 1000 240") { v =>
-        v.id("landscape")
-        v.attr("preserveAspectRatio", "xMaxYMid slice")
-        for i in 0..4u64 {
-            let l = layers[i]
-            v.svg_path_with(ridge(l[0], l[1], l[2], l[3], l[4], l[5])) { v =>
-                v.attr("fill", colors[i])
-                v.attr("opacity", opacities[i])
-            }
-        }
-    }
-}
-
 // ── draw: overview ──────────────────────────────────────────────────────────
 
 /// One stable skeleton for every phase: the SSR HTML and every hydrated
 /// update share the same node ids, so updates only rewrite text and
 /// attributes — the positional reconciler never has to re-key the tree.
-/// The only structural variation is the row lists and the error banner.
 pub fn draw(s: State, mut v: web.View<Msg>) {
     if s.phase == 2u8 {
         error_banner(mut v, s)
         return
     }
     let ready = s.phase == 1u8
-    let role = if s.role != "" && s.role != "unknown" { "${s.role} instance" } else { "host" }
     let host_name = if s.host != "" { s.host.clone() } else { "Hemlin" }
-    let health = if s.hname != "" { "${s.hname} ${s.hver} · ok" } else if ready { "· ok" } else { "checking" }
     let dash = if ready { "—" } else { "…" }
     let used = if s.mem_total > 0i64 {
-        ((s.mem_total - s.mem_avail) * 100i64 / s.mem_total).to_u32()
-    } else { 0u32 }
-    let mem = if s.mem_total > 0i64 { "${human(s.mem_avail)} avail" } else { dash }
+        (s.mem_total - s.mem_avail) * 100i64 / s.mem_total
+    } else { 0i64 }
+    let mem_used_bytes = if s.mem_total > 0i64 { s.mem_total - s.mem_avail } else { 0i64 }
+    let mem_str = if s.mem_total > 0i64 { "${human(mem_used_bytes)} / ${human(s.mem_total)}" } else { dash }
     let up = if s.uptime_s > 0i64 { uptime_h(s.uptime_s) } else { dash }
     let load_str = if s.load.len() == 3u64 {
         "${fmt2(s.load[0u64])} ${fmt2(s.load[1u64])} ${fmt2(s.load[2u64])}"
     } else { dash }
-    v.div { v =>
-        v.class("hero")
-        draw_landscape(mut v)
-        v.div { v => v.class("host-label"); v.text(role) }
+    let cpu = if s.cpu >= 0i64 { s.cpu } else { 0i64 }
+    let cpu_label = if s.cpu >= 0i64 { "${cpu}%" } else { dash }
+    let cpu_meta = if s.cores > 0i64 { "${s.cores} logical CPUs (${s.arch})" } else { "" }
+
+    v.section { v =>
+        v.class("host-strip")
         v.div { v =>
-            v.class("host")
-            v.strong { v => v.text(host_name) }
-            v.span { v => v.class(if s.hname != "" { "ok" } else { "off" }); v.text(health) }
+            v.class("host-head")
+            v.strong { v => v.class("host-name"); v.text(host_name) }
+            v.span { v => v.class("host-ver mono"); v.text(if s.hver != "" { "v${s.hver}" } else { "" }) }
+            v.span { v => v.class("spacer") }
+            v.span { v => v.class("host-meta mono"); v.title_attr("Kernel version"); v.text(if s.kernel != "" { s.kernel.clone() } else { dash }) }
         }
         v.dl { v =>
             v.class("stats")
             v.div { v =>
-                v.dt { v => v.text("kernel") }
-                v.dd { v => v.text(if s.kernel != "" { s.kernel.clone() } else { dash }) }
+                v.dt { v => v.text("CPU") }
+                v.dd { v =>
+                    v.span { v => v.class("stat-val"); v.text(cpu_label) }
+                    v.span { v => v.class("stat-sub"); v.text(cpu_meta) }
+                }
             }
             v.div { v =>
-                v.dt { v => v.text("memory") }
+                v.dt { v => v.text("Memory") }
                 v.dd { v =>
-                    v.text(mem)
+                    v.span { v => v.class("stat-val"); v.text(mem_str) }
                     v.span { v =>
-                        v.class("meter")
+                        v.class(if used >= 90i64 { "meter danger" } else if used >= 75i64 { "meter warn" } else { "meter" })
+                        v.title_attr("${used}% used")
                         v.custom("i", { v => v.style_attr("width: ${used}%") })
                     }
                 }
             }
             v.div { v =>
-                v.dt { v => v.text("uptime") }
-                v.dd { v => v.text(up) }
+                v.dt { v => v.text("Uptime") }
+                v.dd { v => v.span { v => v.class("stat-val"); v.text(up) } }
             }
             v.div { v =>
-                v.dt { v => v.text("load") }
-                v.dd { v => v.text(load_str) }
+                v.dt { v => v.text("Load average") }
+                v.dd { v => v.span { v => v.class("stat-val mono"); v.title_attr("1, 5, and 15 minute load averages"); v.text(load_str) } }
             }
         }
     }
+
     v.div { v =>
         v.class("dashboard")
-        v.div { v =>
-            v.class("card")
-            v.div { v => v.class("cardhead"); v.h3 { v => v.text("Processor") } }
-            let cpu = if s.cpu >= 0i64 { s.cpu } else { 0i64 }
+        v.section { v =>
+            v.class("panel-flat")
             v.div { v =>
-                v.class("processor")
-                v.div { v =>
-                    v.class("gauge")
-                    v.style_attr("--used: ${cpu}%")
-                    v.strong { v => v.text(if s.cpu >= 0i64 { "${cpu}%" } else { "—" }) }
-                }
-                v.div { v =>
-                    v.strong { v => v.text(if s.cores > 0i64 { "${s.cores} logical CPUs · ${s.arch}" } else { "CPU activity" }) }
-                    v.div { v => v.class("hint"); v.text(if s.cpu >= 0i64 { "Usage since last host sample" } else { "Waiting for CPU counters" }) }
-                }
+                v.class("cardhead")
+                v.h3 { v => v.text("Volumes") }
+                v.span { v => v.class("spacer") }
+                v.a("/portal/disks/") { v => v.text("Manage") }
             }
-            v.div { v => v.class("cardhead"); v.h3 { v => v.text("File systems") } }
             disk_rows(mut v, s)
         }
-        v.div { v =>
-            v.class("card")
-            v.div { v => v.class("cardhead"); v.h3 { v => v.text("Services") } }
-            svc_row(mut v, "System", "Host metrics · no power controls", if s.writes { "writes enabled" } else { "read only" })
+        v.section { v =>
+            v.class("panel-flat")
+            v.div { v =>
+                v.class("cardhead")
+                v.h3 { v => v.text("Services") }
+                v.span { v => v.class("spacer") }
+                v.a("/portal/manage/") { v => v.text("Controls") }
+            }
+            svc_row(mut v, "System", if s.writes { "writes enabled" } else { "read only" }, "Host metrics and configuration write mode")
             if s.role == "runtime" {
-                svc_row(mut v, "Docker", "Container runtime", s.docker)
-                svc_row(mut v, "k3s", "Kubernetes", s.k3s)
+                svc_row(mut v, "Docker", s.docker, "Container runtime")
+                svc_row(mut v, "k3s", s.k3s, "Kubernetes cluster")
             }
             if s.role != "" {
-                svc_row(mut v, "Disk inventory", "lsblk executable", if s.disks_tool { "detected" } else { "not found" })
                 if s.role == "nas-full" || s.zfs {
-                    svc_row(mut v, "ZFS", "CLI tools · no pool controls", if s.zfs { "detected" } else { "not found" })
+                    svc_row(mut v, "ZFS", if s.zfs { "detected" } else { "not found" }, "ZFS pool and snapshot tools")
                 }
                 if s.role == "nas-full" || s.smb {
-                    svc_row(mut v, "SMB", "smbd executable · status unverified", if s.smb { "detected" } else { "not found" })
+                    svc_row(mut v, "SMB", if s.smb { "detected" } else { "not found" }, "Samba file sharing")
                 }
                 if s.hemvm {
-                    svc_row(mut v, "HemVM", "CLI only · no VM controls", "detected")
+                    svc_row(mut v, "HemVM", "detected", "Virtualization host tools")
                 }
             }
             v.div { v =>
                 v.class("service")
-                v.span { v =>
-                    v.custom("b", { v => v.text("Account policy") })
-                    v.small { v =>
-                        v.text(if s.role != "" && s.role != "unknown" { s.role.clone() } else { "this target" })
-                    }
-                }
+                v.span { v => v.class("svc-name"); v.text("Accounts") }
                 v.span { v => v.class("spacer") }
                 v.span { v =>
-                    v.class("chip mute")
-                    v.text(if s.setup { "boot managed" } else if s.writes { "local users" } else { "read only" })
+                    v.class("state-plain")
+                    v.text(if s.setup { "Boot managed" } else if s.writes { "Local users" } else { "Read only" })
                 }
             }
         }
     }
-    summary_cards(mut v, s)
 }
 
 priv fn error_banner(mut v: web.View<Msg>, s: State) {
@@ -849,83 +812,29 @@ priv fn capacity(mut v: web.View<Msg>, r: Row) {
 priv fn disk_rows(mut v: web.View<Msg>, s: State) {
     if s.rows.len() == 0u64 {
         v.div { v =>
-            v.class("empty")
-            v.text(if s.phase == 1u8 { "no data volumes yet" } else { "Loading devices…" })
+            v.class("empty-cta")
+            v.span { v => v.text(if s.phase == 1u8 { "No volumes configured." } else { "Loading volumes…" }) }
+            if s.phase == 1u8 && s.writes {
+                v.a("/portal/disks/") { v => v.class("pill sm"); v.text("Add volume") }
+            }
         }
     }
     for i in 0..s.rows.len() {
         let r = s.rows[i]
-        v.div { v =>
-            v.class("drive")
+        v.a("/portal/disks/") { v =>
+            v.class("drive drive-link")
             v.span { v =>
+                v.class("drive-copy")
                 v.custom("b", { v => v.text(r.name) })
-                v.small { v => v.text(r.sub) }
                 capacity(mut v, r)
             }
             v.span { v => v.class("spacer") }
             v.span { v => v.class("trail"); v.text(r.size) }
-            v.span { v =>
-                v.class(if r.mounted { "chip ok" } else { "chip warn" })
-                v.text(if r.mounted { "mounted" } else { "offline" })
+            if !r.mounted {
+                v.span { v => v.class("chip warn"); v.text("Offline") }
             }
+            v.span { v => v.class("row-cue"); v.aria_hidden(); v.text("›") }
         }
-    }
-}
-
-priv fn summary_cards(mut v: web.View<Msg>, s: State) {
-    let ready = s.phase == 1u8
-    let dash = if ready { "—" } else { "…" }
-    v.div { v =>
-        v.class("summary")
-        v.a("/portal/users/") { v =>
-            summary_icon(mut v, 0u32)
-            v.div { v =>
-                v.small { v => v.text("Managed users") }
-                v.custom("b", { v => v.text(if ready { "${s.users_n}" } else { dash }) })
-            }
-        }
-        v.a("/portal/disks/") { v =>
-            summary_icon(mut v, 1u32)
-            v.div { v =>
-                v.small { v => v.text("Data volumes") }
-                v.custom("b", { v => v.text(if ready { "${s.disks_n}" } else { dash }) })
-            }
-        }
-        v.a("/portal/shares/") { v =>
-            summary_icon(mut v, 2u32)
-            v.div { v =>
-                v.small { v => v.text("Shares") }
-                v.custom("b", { v => v.text(if ready { "${s.shares_n}" } else { dash }) })
-            }
-        }
-    }
-}
-
-priv fn summary_icon(mut v: web.View<Msg>, which: u32) {
-    match which {
-        1u32 => v.svg("0 0 24 24") { v =>
-            v.attr("width", "19"); v.attr("height", "19")
-            v.attr("fill", "none"); v.attr("stroke", "currentColor")
-            v.attr("stroke-width", "1.7")
-            v.svg_ellipse { v => v.attr("cx", "12"); v.attr("cy", "6"); v.attr("rx", "7.5"); v.attr("ry", "2.8") }
-            v.svg_path("M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6")
-        },
-        2u32 => v.svg("0 0 24 24") { v =>
-            v.attr("width", "19"); v.attr("height", "19")
-            v.attr("fill", "none"); v.attr("stroke", "currentColor")
-            v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
-            v.svg_circle { v => v.attr("cx", "6"); v.attr("cy", "12"); v.attr("r", "2.4") }
-            v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "5.5"); v.attr("r", "2.4") }
-            v.svg_circle { v => v.attr("cx", "17.5"); v.attr("cy", "18.5"); v.attr("r", "2.4") }
-            v.svg_path("M8.2 10.9l7.1-4.3M8.2 13.1l7.1 4.3")
-        },
-        _ => v.svg("0 0 24 24") { v =>
-            v.attr("width", "19"); v.attr("height", "19")
-            v.attr("fill", "none"); v.attr("stroke", "currentColor")
-            v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round")
-            v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "8.4"); v.attr("r", "3.6") }
-            v.svg_path("M5 19.6c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5")
-        },
     }
 }
 
@@ -1010,9 +919,10 @@ pub fn draw_disks(s: State, mut v: web.View<Msg>) {
                     capacity(mut v, r)
                 }
                 v.span { v => v.class("trail"); v.text(r.size) }
-                v.span { v =>
-                    v.class(if r.mounted { "chip ok" } else { "chip warn" })
-                    v.text(if r.mounted { "mounted" } else { "not mounted" })
+                if !r.mounted {
+                    v.span { v => v.class("chip warn"); v.text("Not mounted") }
+                } else {
+                    v.span { v => v.class("state-plain"); v.text("Mounted") }
                 }
                 if s.writes && !s.setup && r.refs == 0i64 { v.span { v =>
                     v.class("acts")
@@ -1222,10 +1132,10 @@ pub fn draw_users(s: State, mut v: web.View<Msg>) {
                 }
                 v.span { v => v.class("spacer") }
                 if u.exists {
-                    v.span { v => v.class("trail"); v.text("uid ${u.uid}") }
-                    v.span { v => v.class("chip ok"); v.text("on system") }
+                    v.span { v => v.class("trail mono"); v.text("uid ${u.uid}") }
+                    v.span { v => v.class("state-plain"); v.text("On system") }
                 } else {
-                    v.span { v => v.class("chip warn"); v.text("drift") }
+                    v.span { v => v.class("chip warn"); v.text("Drift") }
                 }
                 if !s.setup { v.span { v =>
                     v.class("acts")

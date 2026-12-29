@@ -2,7 +2,7 @@
 /// argument). Blood renders navigation, islands and NAS module mount points.
 namespace portal
 
-/// One page's document: rail + topbar chrome at build time, one island
+/// One page's document: sidebar + topbar chrome at build time, one island
 /// for the body. Documents are built here and added from run_build so a
 /// single `Site` binding accumulates every route.
 priv fn page_doc(
@@ -18,17 +18,27 @@ priv fn page_doc(
 ) -> web.Document {
     let _ = route
     let h = web.Head.new("Hemlin — Blood NAS")
-    h.description = "The Hemlin portal on blood-web: build-time SSR chrome plus one zero-import WASM island polling nasd."
+    h.description = "Hemlin NAS management portal."
     h.stylesheet(css_url)
     h.module_script(nas_url)
     let v = web.View.new<web.NoMsg>()
+    if screen == "login" {
+        v.div { v =>
+            v.class("login-mount")
+            v.attr("data-nas", "login")
+        }
+        return web.Document.from_view(move h, v)
+    }
     draw_rail(mut v, active)
     v.main_el { v =>
         v.class("stage")
         v.header { v =>
             v.class("topbar")
             v.h2 { v => v.text(heading) }
-            v.span { v => v.class("proof"); v.text("Hemlin OS") }
+            if screen == "overview" {
+                v.div { v => v.class("ov-tabs"); v.attr("data-overview-tabs", "") }
+            }
+            v.div { v => v.class("topbar-session"); v.attr("data-session-slot", "") }
         }
         if subtitle != "" {
             v.p { v => v.class("subtitle"); v.text(subtitle) }
@@ -46,7 +56,6 @@ priv fn page_doc(
             )
         } }
         v.div { v => v.attr("data-nas", screen) }
-        v.footer { v => v.text("Hemlin · Blood Web") }
     }
     web.Document.from_view(move h, v)
 }
@@ -55,30 +64,87 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
     v.nav { v =>
         v.class("rail")
         v.aria_label("Sections")
-        v.div { v =>
+        v.a("/portal/") { v =>
             v.class("brand")
             v.svg("0 0 32 34") { v =>
-                v.attr("width", "32"); v.attr("height", "34")
+                v.attr("width", "24"); v.attr("height", "26"); v.aria_hidden()
                 v.svg_path_with("M1 24l15-8 15 8-15 8z") { v => v.attr("fill", "#4c96ba") }
                 v.svg_path_with("M1 17l15-8 15 8-15 8z") { v => v.attr("fill", "#55bebd") }
-                v.svg_path_with("M1 10l15-8 15 8-15 8z") { v => v.attr("fill", "#86f4d5") }
-                v.svg_path_with("M10 10l6-3.3 6 3.3-6 3.3z") { v => v.attr("fill", "#102738") }
+                v.svg_path_with("M1 10l15-8 15 8-15 8z") { v => v.attr("fill", "#7ee8da") }
+                v.svg_path_with("M10 10l6-3.3 6 3.3-6 3.3z") { v => v.attr("fill", "#0d1117") }
             }
             v.h1 { v => v.text("Hemlin") }
         }
-        v.span { v => v.class("group"); v.text("Workspace") }
-        rail_link(mut v, "/portal/", "overview", "Overview", active)
-        rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
-        rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
-        rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
-        v.span { v => v.class("group"); v.text("Management") }
-        rail_link(mut v, "/portal/manage/", "manage", "Host controls", active)
-        rail_link(mut v, "/portal/users/", "users", "Users", active)
-        rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
+        v.div { v =>
+            v.class("rail-nav")
+            v.div { v =>
+                v.class("rail-group")
+                rail_link(mut v, "/portal/", "overview", "Overview", active)
+                rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
+                rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
+                rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
+            }
+            v.div { v =>
+                v.class("rail-group")
+                rail_link(mut v, "/portal/manage/", "manage", "Host controls", active)
+                rail_link(mut v, "/portal/users/", "users", "Users", active)
+                rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
+            }
+        }
         v.div { v =>
             v.class("foot")
-            v.strong { v => v.text("Hemlin OS") }
-            v.span { v => v.text("Storage and services") }
+            v.attr("data-rail-account", "")
+            v.a("/portal/login/") { v =>
+                v.class("rail-link-sub")
+                rail_icon(mut v, "login")
+                v.span { v => v.text("Sign in") }
+            }
+        }
+    }
+}
+
+priv fn rail_icon(mut v: web.View<web.NoMsg>, key: str) {
+    v.svg("0 0 24 24") { v =>
+        v.attr("width", "16"); v.attr("height", "16"); v.aria_hidden()
+        v.attr("fill", "none"); v.attr("stroke", "currentColor")
+        v.attr("stroke-width", "1.7"); v.attr("stroke-linecap", "round"); v.attr("stroke-linejoin", "round")
+        match key {
+            "overview" => {
+                v.svg_rect { v => v.attr("x", "3"); v.attr("y", "3"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
+                v.svg_rect { v => v.attr("x", "14"); v.attr("y", "3"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
+                v.svg_rect { v => v.attr("x", "3"); v.attr("y", "14"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
+                v.svg_rect { v => v.attr("x", "14"); v.attr("y", "14"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
+            },
+            "inventory" => {
+                v.svg_rect { v => v.attr("x", "3"); v.attr("y", "4"); v.attr("width", "18"); v.attr("height", "6"); v.attr("rx", "1.5") }
+                v.svg_rect { v => v.attr("x", "3"); v.attr("y", "14"); v.attr("width", "18"); v.attr("height", "6"); v.attr("rx", "1.5") }
+                v.svg_path("M7 7h.01M7 17h.01")
+            },
+            "disks" => {
+                v.svg_ellipse { v => v.attr("cx", "12"); v.attr("cy", "6"); v.attr("rx", "7"); v.attr("ry", "2.5") }
+                v.svg_path("M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6")
+                v.svg_path("M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5")
+            },
+            "shares" => {
+                v.svg_path("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z")
+            },
+            "manage" => {
+                v.svg_path("M4 7h4M12 7h8M4 12h10M18 12h2M4 17h6M14 17h6")
+                v.svg_circle { v => v.attr("cx", "10"); v.attr("cy", "7"); v.attr("r", "2") }
+                v.svg_circle { v => v.attr("cx", "16"); v.attr("cy", "12"); v.attr("r", "2") }
+                v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "17"); v.attr("r", "2") }
+            },
+            "users" => {
+                v.svg_circle { v => v.attr("cx", "12"); v.attr("cy", "8"); v.attr("r", "3.5") }
+                v.svg_path("M5 19.5c1.4-3 3.9-4.5 7-4.5s5.6 1.5 7 4.5")
+            },
+            "login" => {
+                v.svg_rect { v => v.attr("x", "5"); v.attr("y", "11"); v.attr("width", "14"); v.attr("height", "9"); v.attr("rx", "2") }
+                v.svg_path("M8 11V8a4 4 0 0 1 8 0v3")
+            },
+            _ => {
+                v.svg_path("M4 7l5 5-5 5M12 17h8")
+            },
         }
     }
 }
@@ -91,8 +157,12 @@ priv fn rail_link(
     active: str,
 ) {
     v.a(href) { v =>
-        if key == active { v.class("on") }
-        v.text(label)
+        if key == active {
+            v.class("on")
+            v.attr("aria-current", "page")
+        }
+        rail_icon(mut v, key)
+        v.span { v => v.text(label) }
     }
 }
 
@@ -106,25 +176,26 @@ fails { std.sys.IoError } {
     let css_url = site.add_asset("portal.css", "web/blood/portal.css")?
     let nas_url = site.add_asset("nas.js", "web/blood/nas.js")?
     let live_url = site.add_asset("live.wasm", "target/live.wasm")?
+    site.add_page("/login", page_doc(css_url, nas_url, live_url, "/login", "Sign in",
+        "", "login", "login", portal_live.draw))
     site.add_page("/manage", page_doc(css_url, nas_url, live_url, "/manage", "Host controls",
-        "Inspect storage, network and services. Changes require administrator access.",
-        "manage", "manage", portal_live.draw))
+        "", "manage", "manage", portal_live.draw))
     site.add_page("/", page_doc(css_url, nas_url, live_url, "/", "Overview", "",
         "overview", "overview", portal_live.draw))
     site.add_page("/inventory", page_doc(css_url, nas_url, live_url, "/inventory", "Inventory",
-        "Devices reported by the host. Check disk restrictions before making changes.",
+        "Devices reported by the host.",
         "inventory", "inventory", portal_live.draw_inventory))
     site.add_page("/disks", page_doc(css_url, nas_url, live_url, "/disks", "Disks",
-        "Manage data volumes and review devices reserved by the system.",
+        "Manage data volumes.",
         "disks", "disks", portal_live.draw_disks))
     site.add_page("/shares", page_doc(css_url, nas_url, live_url, "/shares", "Shares",
         "Create a directory on a mounted volume.",
         "shares", "shares", portal_live.draw_shares))
     site.add_page("/users", page_doc(css_url, nas_url, live_url, "/users", "Users",
-        "Compare managed accounts with users on this host.",
+        "Compare managed accounts with host users.",
         "users", "users", portal_live.draw_users))
     site.add_page("/jobs", page_doc(css_url, nas_url, live_url, "/jobs", "Jobs",
-        "Run a diagnostic or review recent jobs across restarts.",
+        "Run a diagnostic or inspect recent jobs.",
         "jobs", "jobs", portal_live.draw_jobs))
     let rep = site.build()?
     std.sys.Stdio.write_out(rep.format_table())?
