@@ -53,6 +53,9 @@ stage() {
     [ -n "$dev" ] || { echo "S99live: no free loop device" >&2; exit 1; }
     losetup -r "$dev" "$mnt/rootfs.squashfs"
     mount -t squashfs -o ro "$dev" /newroot
+    # The loop mount outlives the source mount. Retain its device name
+    # in the installer initramfs for the planner after switch_root.
+    if [ -x /usr/bin/hemlin-install ]; then echo "$c" > /hemlin-live-source; fi
     echo 'S99live: squashfs mounted at /newroot'
     umount "$mnt" 2>/dev/null || true
     # The switch_root happens in /init (live-overlay/init): busybox

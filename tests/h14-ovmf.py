@@ -27,11 +27,11 @@ def boot(disk, variables, commands, expected, live=None, panic=False):
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
         "-drive", f"if=none,id=disk,format=raw,file={disk}",
-        "-device", "virtio-blk-pci,drive=disk,serial=hemlin-h14,bootindex=1",
+        "-device", "virtio-blk-pci,drive=disk,serial=hemlin-h14",
     ]
     if live:
         qemu += ["-drive", f"if=none,id=live,format=raw,readonly=on,file={live}",
-                 "-device", "virtio-blk-pci,drive=live,serial=hemlin-live,bootindex=2"]
+                 "-device", "virtio-blk-pci,drive=live,serial=hemlin-live,bootindex=1"]
     with subprocess.Popen(qemu, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as p, selectors.DefaultSelector() as sel:
         sel.register(p.stdout, selectors.EVENT_READ)
@@ -90,11 +90,23 @@ def rehearsal(work, images, template):
         "mkdir /run/src", "mount -t vfat -r /dev/vdb /run/src",
         f"hemlin-install plan hemlin-h14 /run/src {pin}",
         f"hemlin-install stage hemlin-h14 /run/src {pin}",
-        "hemlin-install trial hemlin-h14",
-    ], ["HEMLIN_STAGED", "HEMLIN_TRIAL"], live)
+    ], ["HEMLIN_STAGED"], live)
+    # Capture BootOrder only after removing the installer. Leave subsequent
+    # boot selection to persistent firmware, without QEMU bootindex hints.
+    boot(disk, variables, ["hemlin-install trial hemlin-h14"],
+         ["HEMLIN_INSTALLED_ROOT A", "HEMLIN_TRIAL"])
     # Save the one-shot state before the first candidate consumes it.
     pending = work / "pending"
     shutil.copyfile(variables, pending)
+    promoted, promoted_vars = work / "promoted", work / "promoted-vars"
+    shutil.copyfile(disk, promoted)
+    shutil.copyfile(pending, promoted_vars)
+    boot(promoted, promoted_vars, [
+        "hemlin-install verify hemlin-h14", "hemlin-install promote hemlin-h14",
+    ], ["HEMLIN_INSTALLED_ROOT B", "HEMLIN_VERIFIED", "HEMLIN_PROMOTED"])
+    boot(promoted, promoted_vars, ["hemlin-install rollback hemlin-h14"],
+         ["HEMLIN_INSTALLED_ROOT B", "HEMLIN_ROLLBACK"])
+    boot(promoted, promoted_vars, [], ["HEMLIN_INSTALLED_ROOT A"])
     boot(disk, variables, ["hemlin-install verify hemlin-h14"],
          ["HEMLIN_INSTALLED_ROOT B", "HEMLIN_VERIFIED"], panic=True)
     boot(disk, variables, ["hemlin-install rollback hemlin-h14"],

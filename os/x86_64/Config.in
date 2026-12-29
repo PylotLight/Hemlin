@@ -8,3 +8,11 @@ config BR2_HEMLIN_X86_LIVE
 	  Builds the live ISO variant: squashfs rootfs plus an initramfs that
 	  mounts the ISO, loop-mounts the squashfs and switch_roots into it,
 	  keeping BusyBox network init, getty and Dropbear for console/ssh.
+
+config BR2_HEMLIN_X86_NAS
+	bool "bundle hemlin-nasd and portal assets into x86_64 image"
+	default n
+	help
+	  Installs a prebuilt x86_64 hemlin-nasd binary (HEMLIN_NASD) and the
+	  built blood-web portal (web/portal) into /usr/bin and
+	  /usr/share/hemlin/web/portal on live or installed roots.

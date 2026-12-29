@@ -19,6 +19,7 @@ if grep -q '^[^ ]* /newroot squashfs ' /proc/mounts; then
     prepare_root() {
         # Keep Buildroot's /var symlinks, including /var/run -> /run.
         mount -t tmpfs -o mode=0755 tmpfs /newroot/run &&
+        { [ ! -e /hemlin-live-source ] || cat /hemlin-live-source > /newroot/run/hemlin-live-source; } &&
         { [ ! -e /hemlin-slot ] || awk '{print $1, $2, $4}' /hemlin-slot > /newroot/run/hemlin-slot; } &&
         mount -t tmpfs -o mode=0755 tmpfs /newroot/var/lib &&
         mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp &&

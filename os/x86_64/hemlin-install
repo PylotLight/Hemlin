@@ -1,13 +1,108 @@
 #!/bin/sh
-# Disposable H1.4 rehearsal only. No raw device argument or hardware mode.
+# Hardware planning is read-only. Only the disposable H1.4 rehearsal writes.
 set -eu
 set -o pipefail
 die() { echo "hemlin-install: $*" >&2; exit 1; }
 verb=${1-}
 serial=${2-}
+
+hardware_serial() {
+    name=${1##*/}
+    # NVMe exposes the controller serial, so two namespaces on one
+    # controller must be treated as an ambiguous target.
+    case "$name" in
+        nvme*) controller=${name%n*}
+            source=/sys/class/nvme/$controller/serial ;;
+        *) source=$1/device/serial ;;
+    esac
+    if [ -r "$source" ]; then
+        cat "$source"
+    elif [ -r "$1/serial" ]; then
+        cat "$1/serial"
+    else
+        lsblk -dn -o SERIAL "/dev/$name"
+    fi | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+hardware_plan() {
+    action=${1-}
+    serial=${2-}
+    case "$action" in plan|stage) ;; *) die 'usage: --hardware plan SERIAL [--confirm-serial SERIAL]' ;; esac
+    case "$serial" in ''|*[!A-Za-z0-9._:+\ -]*|[Uu][Nn][Kk][Nn][Oo][Ww][Nn]|[Nn][Oo][Nn][Ee]) die invalid_serial ;; esac
+    confirmed=no
+    if [ "$#" -ne 2 ]; then
+        [ "$#" -eq 4 ] && [ "$3" = --confirm-serial ] && [ "$4" = "$serial" ] || die serial_mismatch
+        confirmed=yes
+    fi
+    if [ "$action" = stage ]; then
+        [ "$confirmed" = yes ] || die confirm_serial_required
+        die hardware_writes_disabled
+    fi
+    target=
+    for path in /sys/block/sd* /sys/block/nvme*n*; do
+        [ -d "$path" ] || continue
+        printf '%s\n' "${path##*/}" | grep -Eq '^(sd[a-z]+|nvme[0-9]+n[0-9]+)$' || continue
+        actual=$(hardware_serial "$path") || continue
+        [ "$actual" = "$serial" ] || continue
+        [ -z "$target" ] || die ambiguous_serial
+        target=$path
+    done
+    [ -n "$target" ] || die missing_target
+    disk=/dev/${target##*/}
+    [ -b "$disk" ] && [ -r "$disk" ] || die missing_target
+    [ "$(cat "$target/ro")" = 0 ] || die read_only
+    devno=$(cat "$target/dev") || die missing_device_number
+    printf '%s\n' "$devno" | grep -Eq '^[0-9]+:[0-9]+$' || die missing_device_number
+    sectors=$(cat "$target/size") || die missing_size
+    case "$sectors" in ''|*[!0-9]*) die invalid_size ;; esac
+    [ "$sectors" -ge 4096 ] || die invalid_size
+
+    # Reject the whole disk and any partition of it. The major:minor
+    # check also catches a mounted whole disk accessed through an alias.
+    case "$disk" in /dev/nvme*) partition=p ;; *) partition= ;; esac
+    device="^$disk(${partition}[0-9]+)?$"
+    if [ -e /run/hemlin-live-source ]; then
+        source=$(cat /run/hemlin-live-source) || die unknown_boot_source
+        [ -n "$source" ] || die unknown_boot_source
+        if printf '%s\n' "$source" | grep -Eq "$device"; then die boot_disk; fi
+    fi
+    awk -v dev="$device" '{
+        for (i=1; i<=NF; i++) if ($i ~ /^(root|boot|resume)=/) {
+            sub(/^[^=]*=/, "", $i); if ($i ~ dev) exit 1
+        }
+    }' /proc/cmdline || die boot_disk
+    awk -v dev="$device" '$1 ~ dev {exit 1}' /proc/mounts || die mounted
+    awk -v n="$devno" '$3 == n {exit 1}' /proc/self/mountinfo || die mounted
+    awk -v dev="$device" '$1 ~ dev {exit 1}' /proc/swaps || die swap
+    [ -d "$target/holders" ] && [ -r "$target/holders" ] || die unknown_holders
+    for item in "$target"/holders/* "$target"/*/partition; do
+        [ ! -e "$item" ] || die has_dependents_or_partitions
+    done
+    # Low-level probing bypasses the blkid cache. Only exit 2 means
+    # no signature detected. Reject ambiguous/error results as well.
+    if blkid -p "$disk" >/dev/null; then
+        die existing_signature
+    else
+        [ "$?" -eq 2 ] || die probe_failed
+    fi
+    # Catch unlabelled boot code and residual metadata at either end.
+    # This is a plan only, never evidence of ownership or a blank disk.
+    for offset in 0 "$((sectors - 2048))"; do
+        zeros=$(dd if="$disk" bs=512 skip="$offset" count=2048 2>/dev/null | tr -cd '\000' | wc -c) || die read_failure
+        [ "$zeros" -eq 1048576 ] || die existing_data_or_short_read
+    done
+    [ "$(hardware_serial "$target")" = "$serial" ] && [ "$(cat "$target/dev")" = "$devno" ] || die changed_target
+    printf 'HEMLIN_HARDWARE_PLAN serial=%s device=%s sectors=%s confirmed=%s writes=disabled\n' "$serial" "$disk" "$sectors" "$confirmed"
+}
+
+if [ "$verb" = --hardware ]; then
+    shift
+    hardware_plan "$@"
+    exit 0
+fi
 case "$verb:$#" in
-    plan:4|stage:4|trial:2|verify:2|rollback:2) ;;
-    *) die 'plan|stage SERIAL PAYLOAD MANIFEST_SHA256 or trial|verify|rollback SERIAL' ;;
+    plan:4|stage:4|trial:2|verify:2|promote:2|rollback:2) ;;
+    *) die 'plan|stage SERIAL PAYLOAD MANIFEST_SHA256 or trial|verify|promote|rollback SERIAL' ;;
 esac
 [ "$serial" = hemlin-h14 ] || die unverified_ownership
 grep -qx Hemlin-H14-QEMU /sys/class/dmi/id/product_name || die unverified_ownership
@@ -74,7 +169,7 @@ EOF
         mount -t vfat "${disk}1" "$esp"
         trap 'umount "$esp"' EXIT
         mount -t ext4 "${disk}4" "$state"
-        trap 'umount "$esp"; umount "$state"' EXIT
+        trap 'umount "$esp" || :; umount "$state"' EXIT
         mkdir -p "$esp/EFI/BOOT" "$esp/EFI/hemlin"
         for slot in A B; do
             dest=$esp/EFI/hemlin/$slot-7.3.11.efi
@@ -110,45 +205,64 @@ trial=$(cat "$state/trial")
 [ -n "$trial" ] || die missing_trial
 efivars=/sys/firmware/efi/efivars
 grep -q " $efivars efivarfs " /proc/mounts || mount -t efivarfs efivarfs "$efivars"
+valid_order() {
+    printf '%s\n' "$1" | awk -F, '
+        NR != 1 || !NF {exit 1}
+        {for (i=1; i<=NF; i++)
+            if (length($i)!=4 || $i ~ /[^0-9A-F]/ || seen[$i]++) exit 1}'
+}
 read_vars() {
     vars=$(efibootmgr -v)
-    order=$(echo "$vars" | sed -n 's/^BootOrder: //p')
-    next=$(echo "$vars" | sed -n 's/^BootNext: //p')
-    current=$(echo "$vars" | sed -n 's/^BootCurrent: //p')
-    [ -n "$order" ] || die missing_order
+    order=$(printf '%s\n' "$vars" | sed -n 's/^BootOrder: //p' | tr a-f A-F)
+    next=$(printf '%s\n' "$vars" | sed -n 's/^BootNext: //p' | tr a-f A-F)
+    current=$(printf '%s\n' "$vars" | sed -n 's/^BootCurrent: //p' | tr a-f A-F)
+    valid_order "$order" || die invalid_order
 }
 entry() {
-    echo "$vars" | grep -iF "HD(1,GPT,${id}1," | grep -iF "File($loader)" |
-        sed -n 's/^Boot\([[:xdigit:]]\{4\}\)\*.*Hemlin B 7\.3\.11.*/\1/p'
+    # Match the active entry independently of its position in BootOrder.
+    # efibootmgr can render the path with or without the File() wrapper.
+    printf '%s\n' "$vars" | LOADER="$loader" awk -v uuid="${id}1" '
+        BEGIN {hd="hd(1,gpt," uuid ",0x800,0x100000)/"; file=tolower(ENVIRON["LOADER"])}
+        $1 ~ /^Boot[[:xdigit:]]+\*$/ && length($1)==9 &&
+        $2=="Hemlin" && $3=="B" && $4=="7.3.11" &&
+        (tolower($5)==hd file || tolower($5)==hd "file(" file ")") {print toupper(substr($1,5,4))}'
+}
+check_loaders() {
+    mkdir -p "$esp"
+    mount -r -t vfat "${disk}1" "$esp"
+    trap 'umount "$esp" || :; umount "$state"' EXIT
+    recovery=$(awk '$2=="A.efi"{print $1}' "$state/MANIFEST")
+    [ "$(digest "$esp/EFI/BOOT/BOOTX64.EFI")" = "$recovery" ] || die bad_recovery
+    expected=$(awk '$2=="B.efi"{print $1}' "$state/MANIFEST")
+    [ "$(digest "$esp/EFI/hemlin/B-7.3.11.efi")" = "$expected" ] || die bad_candidate
+    umount "$esp"
+    trap 'umount "$state"' EXIT
+}
+require_verified() {
+    [ -f "$state/verified" ] && [ ! -L "$state/verified" ] &&
+        [ "$(cat "$state/verified")" = "$trial $build $new" ] || die unverified_trial
 }
 read_vars
 case "$verb" in
     trial)
         [ -z "$next" ] && [ ! -e "$state/order" ] || die pending_trial
-        [ -z "$(entry || true)" ] || die existing_candidate
-        mkdir -p "$esp"
+        [ -z "$(entry)" ] || die existing_candidate
         bytes=$(cat "$state/root-bytes")
         [ "$bytes" -gt 0 ] && [ "$bytes" -le 134217728 ] || die invalid_size
         root_sha=$(awk '$2=="rootfs.squashfs"{print $1}' "$state/MANIFEST")
         for n in 2 3; do
             [ "$(root_digest "$disk$n")" = "$root_sha" ] || die bad_root
         done
-        mount -r -t vfat "${disk}1" "$esp"
-        trap 'umount "$esp"; umount "$state"' EXIT
-        recovery=$(awk '$2=="A.efi"{print $1}' "$state/MANIFEST")
-        [ "$(digest "$esp/EFI/BOOT/BOOTX64.EFI")" = "$recovery" ] || die bad_recovery
-        expected=$(awk '$2=="B.efi"{print $1}' "$state/MANIFEST")
-        [ "$(digest "$esp/EFI/hemlin/B-7.3.11.efi")" = "$expected" ] || die bad_candidate
-        umount "$esp"
-        trap 'umount "$state"' EXIT
+        check_loaders
         echo "$order" > "$state/order"
-        echo "$vars" > "$state/before"
+        printf '%s\n' "$vars" > "$state/before"
         sync
         efibootmgr --create-only --disk "$disk" --part 1 --loader "$loader" --label 'Hemlin B 7.3.11'
         read_vars
         new=$(entry) || die missing_candidate
         echo "$new" | grep -Eq '^[0-9A-Fa-f]{4}$' && [ "${#new}" = 4 ] || die ambiguous_candidate
-        if grep -q "^Boot$new" "$state/before"; then die reused_entry; fi
+        if grep -qi "^Boot$new" "$state/before"; then die reused_entry; fi
+        case ",$order," in *",$new,"*) die candidate_in_order ;; esac
         [ "$order" = "$(cat "$state/order")" ] && [ -z "$next" ] || die firmware_changed
         echo "$new" > "$state/candidate"
         sync
@@ -156,24 +270,47 @@ case "$verb" in
         read_vars
         [ "$next" = "$new" ] && [ "$order" = "$(cat "$state/order")" ] || die bad_bootnext
         echo "HEMLIN_TRIAL $trial $new" ;;
-    verify|rollback)
+    verify|promote|rollback)
         new=$(cat "$state/candidate")
         [ "${#new}" = 4 ] && [ "$(entry)" = "$new" ] || die changed_candidate
-        [ "$order" = "$(cat "$state/order")" ] || die changed_order
-        case ",$order," in *",$new,"*) die candidate_in_order ;; esac
+        original=$(cat "$state/order")
+        valid_order "$original" || die invalid_order
+        [ "$original" = "$(sed -n 's/^BootOrder: //p' "$state/before" | tr a-f A-F)" ] || die invalid_order
+        case ",$original," in *",$new,"*) die candidate_in_order ;; esac
         if [ "$verb" = rollback ]; then
-            [ -z "$next" ] || [ "$next" = "$new" ] || die unrelated_bootnext
-            if [ -n "$next" ]; then efibootmgr -N; fi
+            if [ "$order" = "$new,$original" ]; then
+                [ -z "$next" ] || die unrelated_bootnext
+                require_verified
+                efibootmgr -o "$original"
+            else
+                [ "$order" = "$original" ] || die changed_order
+                [ -z "$next" ] || [ "$next" = "$new" ] || die unrelated_bootnext
+                if [ -n "$next" ]; then efibootmgr -N; fi
+            fi
             read_vars
-            [ -z "$next" ] && [ "$order" = "$(cat "$state/order")" ] || die cancel_failed
-            echo "HEMLIN_ROLLBACK retained default $order"
+            [ -z "$next" ] && [ "$order" = "$original" ] || die cancel_failed
+            echo "HEMLIN_ROLLBACK default $order"
             exit 0
         fi
+        [ "$order" = "$original" ] || die changed_order
         [ -z "$next" ] && [ "$current" = "$new" ] || die wrong_boot
         [ "$(cat /run/hemlin-slot)" = "B ${id}3 $(awk 'NR==1{print $1}' "$state/MANIFEST")" ] || die wrong_root
         grep -q "^${disk}3 / squashfs ro," /proc/mounts || die wrong_mount
         pidof dropbear >/dev/null || die ssh_down
         ip -4 addr show scope global | grep -q 'inet ' || die network_down
+        if [ "$verb" = promote ]; then
+            require_verified
+            check_loaders
+            read_vars
+            [ "$order" = "$original" ] && [ -z "$next" ] && [ "$current" = "$new" ] &&
+                [ "$(entry)" = "$new" ] || die firmware_changed
+            efibootmgr -o "$new,$original"
+            read_vars
+            [ "$order" = "$new,$original" ] && [ -z "$next" ] &&
+                [ "$(entry)" = "$new" ] || die promotion_failed
+            echo "HEMLIN_PROMOTED $trial $build $new"
+            exit 0
+        fi
         echo "$trial $build $new" > "$state/verified"
         sync
         echo "HEMLIN_VERIFIED $trial $build $new" ;;

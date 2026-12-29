@@ -44,7 +44,7 @@ if [[ ${1:-live} == live-gui ]]; then
   du -sk out-live/target
   wc -c out-live/images/{bzImage,rootfs.squashfs}
 fi
-for symbol in EFI_STUB EFIVAR_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1 USB_XHCI_HCD USB_XHCI_PCI IGC R8169 E1000E "${graphics[@]}"; do
+for symbol in EFI_STUB EFIVAR_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1 USB_XHCI_HCD USB_XHCI_PCI IGC R8169 E1000E BLOCK PCI SATA_AHCI BLK_DEV_NVME NVME_CORE "${graphics[@]}"; do
   grep -Fx "CONFIG_$symbol=y" out-live/build/linux-7.3.11/.config
 done
 file out-live/images/bzImage out-live/target/bin/busybox \

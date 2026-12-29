@@ -19,7 +19,7 @@ done
 [[ ${1:-} == --config-only ]] && exit 0
 make "${opts[@]}"
 test -x "$out/target/usr/bin/enroll"
-for symbol in EFI_STUB EFI_PARTITION EFIVAR_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1 MAGIC_SYSRQ DMIID; do
+for symbol in EFI_STUB EFI_PARTITION EFIVAR_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1 MAGIC_SYSRQ DMIID BLOCK PCI SATA_AHCI BLK_DEV_NVME NVME_CORE; do
   grep -Fx "CONFIG_$symbol=y" "$out/build/linux-7.3.11/.config"
 done
 test -x "$out/target/usr/sbin/efibootmgr" || test -x "$out/target/usr/bin/efibootmgr"
