@@ -35,3 +35,7 @@ CONFIG_IP_NF_IPTABLES=y
 # Kernel-clock timestamps on the serial log: the perf pass reads the
 # kernel time at the init marker from them (docs/perf.md).
 CONFIG_PRINTK_TIME=y
+# Enable Rosetta virtiofs share + binfmt_misc for native-speed x86_64
+# containers on Apple Silicon hosts.
+CONFIG_VIRTIO_FS=y
+CONFIG_BINFMT_MISC=y

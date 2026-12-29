@@ -135,6 +135,18 @@ if [ "$role" = cloud-base ]; then
     exit 0
 fi
 if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
+# Register Apple Rosetta for x86_64 ELF containers when the host attaches
+# the `rosetta` virtiofs share and the kernel carries binfmt_misc.
+if [ -d /proc/sys/fs/binfmt_misc ]; then
+    mkdir -p /mnt/rosetta
+    if mount -t virtiofs -o ro rosetta /mnt/rosetta 2>/dev/null && [ -x /mnt/rosetta/rosetta ]; then
+        mountpoint -q /proc/sys/fs/binfmt_misc 2>/dev/null || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || :
+        if [ -w /proc/sys/fs/binfmt_misc/register ] && [ ! -e /proc/sys/fs/binfmt_misc/rosetta ]; then
+            printf '%s\n' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/mnt/rosetta/rosetta:OCF' >/proc/sys/fs/binfmt_misc/register 2>/dev/null || :
+            echo HEMLIN_ROSETTA_READY
+        fi
+    fi
+fi
 if [ "$role" = nas-full ] || [ "$role" = reference ]; then start_portal; fi
 echo "HEMLIN_HOST_READY $ip"
 if grep -qw hemlin_selftest /proc/cmdline; then
