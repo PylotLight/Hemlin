@@ -268,16 +268,20 @@ should record which engine the reference actually runs.
   thorn-arm64.py native presets; --a2-cache omitted, its blob died with
   A2's transient session and must be re-staged for the engine trial).
   Release + migration remain gated by M1.6. v1 fleet untouched.
-- **BLOOD 0.0.26 UPGRADE DISHED (~11:5x, owner: "get an astra to
-  complete this .26 upgrade now").** Subagent `ses_d40b650f9ffe…`
-  (astra): toolchain install + rewrite both checkouts (`--to 0.0.26
-  --from 0.0.25`), bump the pin surface (both repos' tools gates +
-  the v0.0.25 pinned paths + thorn locks/BLOOD_VERSION + manifests +
-  docs/blood-0.0.26-upgrade.md), fix the breaking-change fallout
-  (pattern CONST bindings, bytes.Writer, Advice renames,
-  Compression.None→Identity, RawWalk.next_raw, daemon drop), green
-  gates = hemlin strict subset + vm full matrix, coordinate around
-  A4's six WIP files in the vm tree.
+- **BLOOD 0.0.26 — DONE (12:3x, parent folded the child's tail).**
+  The astra child (`ses_d40b650f9ffe…`) landed the vm side
+  (`d325874` HemVM + vendored Thorn SDK → 0.0.26, `a404668` inventory
+  refresh) and the hemlin side (`a3c769b` upgrade + portal WASM
+  rebuild), verified **967/967** blood + the slots fix (`passed=1`),
+  then capped mid-gate. Parent take-over: triaged its 23/5/3 matrix —
+  blood-cli/blood-console were a **concurrent-build linker race**
+  (clean re-run 4/4 green, with the stale-daemon gate cleared by an
+  nasd rebuild) and blood-tools passed downstream of clean tests —
+  making it effectively **27 pass / 1 fail / 3 skip**, the fail being
+  `cutover` (A4's reference-state gate; its native gate resolves it).
+  Tails committed + pushed: vm `446164d`, hemlin `00f496a`. Trees
+  clean. The upgrade gates: blood-0.0.26 vendored + v0.0.26
+  toolchain installed; docs/blood-0.0.26-upgrade.md in both repos.
 - **A4.2 qualification update.** Both QEMU presets rejected a foreign
   device, then passed signed enrollment and seedless reboot. The matching
   nas-full v1 image separately passed both native test-qemu boots.

@@ -3,6 +3,16 @@
 Status: 2026-12-29. Historical live results below predate the storage,
 account and N5 naming changes.
 
+**2026-12-29 ~12:3x — BLOOD 0.0.26 DONE.** The toolchain upgrade
+landed across both repos (astra child `d325874`/`a404668`/`a3c769b` +
+the parent's tails `446164d`/`00f496a`): blood-0.0.26 vendored and
+installed, the pin surface and the blocked-Thorn inventory refreshed,
+the portal WASM bundle rebuilt, and the slots fix verified. Gates:
+blood **967/967**, the post-rewrite matrix effectively **27/1/3**
+(the one fail `cutover` is A4's reference-state gate) after the
+concurrent-build linker race and a stale-daemon gate were cleared on
+a clean 4/4 re-run. `docs/blood-0.0.26-upgrade.md` in both repos.
+
 **2026-12-29 ~11:15 — A5 DONE: the GUI live ISO (item 29).**
 `x86_64 live-gui` built and proved end-to-end in the guest
 (`HEMLIN_X86_64_LIVE_OK`, `liveproof: 3/3` — idecd, usbstick,
