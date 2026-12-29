@@ -1,0 +1,222 @@
+namespace hemlin.tools
+
+// The native-restore suite — converted from tests/native-restore.sh (the
+// scripts close-out): exercise the packaged role selector, real first setup
+// and both restore paths. Six QEMU boots of the packaged runtime, each with
+// its guest script on stdin and per-phase evidence checked from the serial
+// log; the served portal wasm must hash to the exact module the host checks.
+
+// The guest script (docs: the runtime's role selector + first setup). It
+// arrives on stdin, so nothing inside it may read stdin. The leading
+// "phase=<name>" line the bash suite echoed is part of the input — it sets
+// $phase for the guest and prints the phase marker in one go.
+const RESTORE_GUEST: str = r#"
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+/etc/init.d/S96host start
+url=http://127.0.0.1:8199
+wget -qO /tmp/portal "$url/"
+asset=$(grep -o '/portal/assets/live\.[a-f0-9]*\.wasm' /tmp/portal | head -1)
+if [ -n "$asset" ] && wget -qO /tmp/live.wasm "$url$asset"; then
+    echo "PORTAL_WASM $(sha256sum /tmp/live.wasm | cut -d ' ' -f 1)"
+fi
+if [ "$phase" = sbc-minimal ] || [ "$phase" = cloud-base ]; then
+    wget -S -O /dev/null --post-data='{"name":"admin"}' "$url/api/users" 2>&1 | grep -q '403' && echo PORTAL_WRITE_DENIED
+    ! pidof dockerd k3s && [ ! -d /run/hemlin-data ] && echo NO_NAS_SERVICES
+    ! pidof dropbear && echo NO_SSH
+    wget -qO- http://127.0.0.1:8199/portal/inventory/ | grep -q '/portal/assets/live.' && echo PORTAL_PAGE_OK
+elif [ -s /run/hemlin-nasd.pid ]; then
+    wget -qO- http://127.0.0.1:8199/api/onboarding; echo
+    if [ "$phase" = fresh ]; then
+        api=http://127.0.0.1:8199/api
+        wget -qO- "$api/system"; echo
+        wget -qO- --post-data='{"name":"admin"}' "$api/users"; echo
+        wget -qO- "$api/onboarding"; echo
+        wget -qO- --post-data='{"name":"state","source":"state"}' "$api/disks"; echo
+        wget -qO- "$api/onboarding"; echo
+        wget -qO- --post-data='{"name":"photos","disk":"state"}' "$api/shares"; echo
+        wget -qO- "$api/onboarding"; echo
+    fi
+    if [ -d /run/state/portal-data/photos ]; then echo LOCAL_SHARE; fi
+    if [ -f /run/hemlin-loop1 ]; then cat /sys/block/loop1/loop/backing_file /run/hemlin-loop1; fi
+    wget -qO- http://127.0.0.1:8199/api/users; echo
+    wget -qO- http://127.0.0.1:8199/api/disks; echo
+    grep '^Uid:' /proc/$(cat /run/hemlin-nasd.pid)/status
+else
+    ! pidof hemlin-nasd dockerd k3s && echo NO_NAS_SERVICES
+    ! pidof dropbear && echo NO_SSH
+fi
+/etc/init.d/S96host stop
+sync
+poweroff -f
+"#
+
+// The host-side wasm check: the served module must instantiate and carry
+// the Blood magic, and its sha256 is the evidence the guest must echo.
+const RESTORE_WASM_SHA: str = r#"
+    const html = await Bun.file("../web/portal/index.html").text();
+    const path = html.match(/src="(\/portal\/assets\/live\.[a-f0-9]+\.wasm)"/)[1];
+    const bytes = await Bun.file("../web" + path).arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    if (instance.exports.bw_root(0) !== 0x42574f50) process.exit(1);
+    console.log(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
+"#
+
+// grep against a serial log: -Fxq an exact evidence line, -Eq a regex,
+// -Fq a substring — the bash suite's assertions, process-for-process.
+priv fn restore_grep(log: str, flag: str, pattern: str) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
+    let out = run(["grep", flag.clone(), pattern.clone(), log.clone()], "..", Vec.new())?
+    exit_ok(out)
+}
+
+@tag("native-restore")
+@timeout(ms: 1500000) // Six QEMU boots of the packaged runtime.
+test "the role selector, first setup and both restore paths qualify natively" {
+    provide { std.sys.Host } {
+        let runtime_name = env_value("RESTORE_RUNTIME", "bin/nas-full")
+        // The qemu child's cwd is the checkout root, so the runtime paths
+        // are root-relative — the bash suite's `bin/nas-full`.
+        let runtime = runtime_name
+        let tmp = hemlin.boot.scratch()?
+        defer hemlin.boot.clean(tmp)
+        hemlin.boot.say("restore: work $tmp")?
+
+        // Compare what the guest serves over HTTP to the exact module the
+        // host executes here.
+        let sha = hemlin.boot.capture(["bun", "-e", RESTORE_WASM_SHA])?
+        let wasm = sha.split_whitespace()[0].clone()
+        hemlin.boot.say("restore: the served wasm is hashed")?
+
+        // The seed fixture: format marker, client key, state, data disk.
+        for dir in ["$tmp/seed/lib/hemlin/disks", "$tmp/seed/lib/hemlin/mnt",
+                    "$tmp/data0/data", "$tmp/data0/team"] {
+            hemlin.boot.capture(["mkdir", "-p", dir.clone()])?
+        }
+        hemlin.boot.save("$tmp/seed/format", "hemlin-host-v1\n")?
+        let _ = execute(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "$tmp/client"], "..", Vec.new(), 0)?
+        hemlin.boot.capture(["cp", "$tmp/client.pub", "$tmp/seed/client.pub"])?
+        let _ = execute([hemlin.boot.e2tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", "$tmp/seed", "$tmp/empty.ext4", "128M"], "..", Vec.new(), 0)?
+        hemlin.boot.save("$tmp/seed/lib/hemlin/state.json",
+            "{\"users\":[\"admin\"],\"disks\":[{\"name\":\"data0\",\"file\":\"/var/lib/hemlin/disks/data0.img\",\"size\":268435456,\"loop\":\"/dev/loop1\",\"fs\":\"ext4\",\"mountpoint\":\"/var/lib/hemlin/mnt/data0\"}],\"shares\":[{\"name\":\"data\",\"disk\":\"data0\"},{\"name\":\"team\",\"disk\":\"data0\"}]}\n")?
+        // The daemon runs as nobody and must read the state: the blood
+        // writers land 600, the shell redirects landed 644 — mirror the
+        // shell's mode so the restore path sees what it always saw.
+        hemlin.boot.capture(["chmod", "644", "$tmp/seed/format", "$tmp/seed/client.pub",
+            "$tmp/seed/lib/hemlin/state.json"])?
+        let _ = execute([hemlin.boot.e2tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", "$tmp/data0", "$tmp/seed/lib/hemlin/disks/data0.img", "256M"], "..", Vec.new(), 0)?
+        let _ = execute([hemlin.boot.e2tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", "$tmp/seed", "$tmp/state", "512M"], "..", Vec.new(), 0)?
+        hemlin.boot.say("restore: the fixture is built")?
+
+        for phase in ["sbc-minimal", "cloud-base", "fresh", "restart", "WRITTEN", "VERIFIED"] {
+            let state = "$tmp/state"
+            let args = "hemlin_selftest=1"
+            if phase == "sbc-minimal" || phase == "cloud-base" {
+                state = "$tmp/fresh"
+                args = "hemlin_role=$phase"
+            }
+            if phase == "fresh" || phase == "restart" { state = "$tmp/local" }
+            // Each role boot and the fresh local setup start from the empty
+            // state; the restart leg reuses what the fresh leg wrote.
+            if state == "$tmp/fresh" { hemlin.boot.capture(["cp", "$tmp/empty.ext4", "$tmp/fresh"])? }
+            if phase == "fresh" { hemlin.boot.capture(["cp", "$tmp/empty.ext4", "$tmp/local"])? }
+
+            let log = "$tmp/$phase.log"
+            let qemu: Vec<str> = ["timeout", "100", "qemu-system-aarch64",
+                "-machine", "virt,accel=tcg", "-cpu", "max", "-m", "1024", "-smp", "2",
+                "-nodefaults", "-display", "none", "-monitor", "none", "-no-reboot",
+                "-serial", "stdio", "-nic", "user,model=virtio-net-pci,restrict=on",
+                "-kernel", "$runtime/Image",
+                "-append", "console=ttyAMA0 root=/dev/vda ro rootwait panic=-1 init=/bin/sh hemlin_host=1 $args",
+                "-drive", "if=virtio,format=raw,readonly=on,file=$runtime/rootfs.ext2",
+                "-drive", "if=virtio,format=raw,file=$state",
+                "-device", "virtio-rng-pci"]
+            let qcmd = hemlin.boot.command_at("..", qemu)
+            qcmd.stderr = .MergeStdout
+            qcmd.timeout_ns = 0u64
+            let qopts = std.sys.SpawnOptions.piped()
+            qopts.own_group = true
+            qopts.stderr = .Inherit
+            qopts.stdin = .Pipe
+            qopts.stdout = .File { path: "$log.raw", append: false }
+            let child = std.sys.spawn_io(qcmd, qopts)?
+            defer std.sys.IoChild.abort(move child)
+            // The bash suite fed the script three seconds in — qemu's stdin
+            // chardev must be attached before the pipe data and EOF land,
+            // or the guest sh never sees the script.
+            let _ = run(["sleep", "3"], "..", Vec.new())?
+            let input = std.text.concat("phase=$phase\n", RESTORE_GUEST)
+            let _ = child.write_all(std.bytes.of_str(input).view_of())?
+            child.close_stdin()
+            let _ = wait_child(mut child)?
+            // The serial log loses its carriage returns, as the bash pipe did.
+            let _ = run(["sh", "-c", "tr -d '\\r' < '$log.raw' > '$log'"], "..", Vec.new())?
+            hemlin.boot.say("restore: phase $phase booted")?
+
+            // The served wasm must be the exact module the host hashed.
+            expect(restore_grep(log, "-Fxq", "PORTAL_WASM $wasm"),
+                "phase $phase: the served wasm must match the host's (log: $log)")?
+            if phase == "sbc-minimal" || phase == "cloud-base" {
+                expect(restore_grep(log, "-Fxq", "HEMLIN_ROLE $phase"), "phase $phase: the role marker is missing (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "NO_NAS_SERVICES"), "phase $phase: the role must keep the NAS services off (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "HEMLIN_PORTAL_READY"), "phase $phase: the portal must be ready (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "PORTAL_PAGE_OK"), "phase $phase: the portal page must carry the live assets (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "PORTAL_WRITE_DENIED"), "phase $phase: the portal writes must be denied (log: $log)")?
+                if phase == "cloud-base" {
+                    expect(restore_grep(log, "-Eq", "^HEMLIN_SSH_READY "), "cloud-base must bring SSH up (log: $log)")?
+                } else {
+                    expect(restore_grep(log, "-Fxq", "NO_SSH"), "sbc-minimal must keep dropbear off (log: $log)")?
+                    expect(restore_grep(log, "-Fxq", "HEMLIN_STATE_READY"), "sbc-minimal must ready the state (log: $log)")?
+                }
+                hemlin.boot.say("HEMLIN_ROLE $phase")?
+            } else if phase == "fresh" || phase == "restart" {
+                expect(restore_grep(log, "-Fxq", "HEMLIN_ROLE nas-full"), "phase $phase: the runtime must be nas-full (log: $log)")?
+                expect(restore_grep(log, "-Eq", "^HEMLIN_HOST_READY "), "phase $phase: the host must be ready (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "LOCAL_SHARE"), "phase $phase: the local share must exist (log: $log)")?
+                expect(restore_grep(log, "-Eq", "^Uid:[[:space:]]+65534[[:space:]]+65534[[:space:]]"),
+                    "phase $phase: the daemon must run as nobody (log: $log)")?
+                if phase == "fresh" {
+                    expect(restore_grep(log, "-Fq", "\"local_setup\":true,\"services\":{\"docker\":\"disabled\",\"k3s\":\"disabled\"}"),
+                        "the fresh setup must disable docker and k3s (log: $log)")?
+                }
+                // The onboarding states, in order, exactly as the walk ran.
+                let report = hemlin.boot.load(log)?
+                let states = ""
+                for line in report.lines() {
+                    if line.starts_with("{\"complete\":") { states = std.text.concat(states, "$line\n") }
+                }
+                hemlin.boot.save("$tmp/states.json", states)?
+                let script_lines: Vec<str> = [
+                    "const states = (await Bun.file(\"$tmp/states.json\").text()).trim().split(\"\\n\").map(JSON.parse);",
+                    "const next = process.env.PHASE === \"fresh\" ? [\"user\",\"disk\",\"share\",null] : [null];",
+                    "if (states.length !== next.length) process.exit(1);",
+                    "states.forEach((s,i) => {",
+                    "    const done = next[i] === null ? 3 : i;",
+                    "    if (s.next !== next[i] || s.complete !== (done === 3) || s.publication !== \"disabled\" ||",
+                    "        s.steps.map(step => step.name).join(\",\") !== \"user,disk,share\" ||",
+                    "        s.steps.some((step,j) => step.done !== (j < done))) process.exit(1);",
+                    "});",
+                ]
+                let script = std.text.join(script_lines, "\n")
+                let phase_words = env_minus(["PHASE"])
+                phase_words.push("PHASE=$phase")
+                let checked = run(["bun", "-e", script], "..", phase_words)?
+                expect(exit_ok(checked), "phase $phase: the onboarding states must match the walk\n${checked.stdout}${checked.stderr}")?
+                hemlin.boot.say("HEMLIN_LOCAL_SETUP $phase")?
+            } else {
+                expect(restore_grep(log, "-Fxq", "HEMLIN_ROLE nas-full"), "phase $phase: the runtime must be nas-full (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "HEMLIN_STATE_$phase"), "phase $phase: the state marker is missing (log: $log)")?
+                expect(restore_grep(log, "-Fxq", "HEMLIN_NAS_RESTORED"), "phase $phase: the restore must complete (log: $log)")?
+                expect(restore_grep(log, "-Eq", "^Uid:[[:space:]]+65534[[:space:]]+65534[[:space:]]"),
+                    "phase $phase: the daemon must run as nobody (log: $log)")?
+                expect(restore_grep(log, "-Eq", "^\\{\"users\":\\[\\{\"name\":\"admin\",\"uid\":2000,.*\"exists\":true"),
+                    "phase $phase: the users view must carry admin (log: $log)")?
+                expect(restore_grep(log, "-Eq", "^\\{\"disks\":\\[\\{\"name\":\"data0\",.*\"mounted\":true"),
+                    "phase $phase: the disks view must carry the mounted disk (log: $log)")?
+                hemlin.boot.say("HEMLIN_STATE_$phase")?
+            }
+        }
+    }
+}

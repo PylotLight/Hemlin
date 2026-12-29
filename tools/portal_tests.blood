@@ -1,0 +1,66 @@
+namespace hemlin.tools
+
+// The portal contract suite — converted from tests/portal.sh (the scripts
+// close-out): the served file must keep its screens, its API calls and the
+// fishkit design tokens it ports (docs/ui-plan.md). The behaviour tests stay
+// the bun suite (tests/portal.test.js); this proves the contract the bash
+// runner's greps proved, and runs the bun suite when bun is present.
+
+struct PortalWant { desc: str, pattern: str }
+
+@tag("portal")
+@timeout(ms: 300000) // Thirty-two content checks plus the bun behaviour suite.
+test "the portal keeps its screens, API calls and fishkit tokens" {
+    provide { std.sys.Host } {
+        let html = hemlin.boot.load("../web/index.html")?
+        let wants: [PortalWant; 32] = [
+            PortalWant { desc: "Hemlin page title", pattern: "<title>Hemlin — Blood NAS</title>" },
+            PortalWant { desc: "Hemlin portal heading", pattern: "<h1>Hemlin</h1>" },
+            PortalWant { desc: "overview screen", pattern: "id=\"s-overview\"" },
+            PortalWant { desc: "inventory screen", pattern: "id=\"s-inventory\"" },
+            PortalWant { desc: "disks screen", pattern: "id=\"s-disks\"" },
+            PortalWant { desc: "shares screen", pattern: "id=\"s-shares\"" },
+            PortalWant { desc: "users screen", pattern: "id=\"s-users\"" },
+            PortalWant { desc: "jobs screen", pattern: "id=\"s-jobs\"" },
+            PortalWant { desc: "health route", pattern: "\"/api/health\"" },
+            PortalWant { desc: "inventory route", pattern: "\"/api/inventory\"" },
+            PortalWant { desc: "system route", pattern: "\"/api/system\"" },
+            PortalWant { desc: "jobs route", pattern: "\"/api/jobs\"" },
+            PortalWant { desc: "users route", pattern: "\"/api/users\"" },
+            PortalWant { desc: "disks route", pattern: "\"/api/disks\"" },
+            PortalWant { desc: "shares route", pattern: "\"/api/shares\"" },
+            PortalWant { desc: "onboarding route", pattern: "\"/api/onboarding\"" },
+            PortalWant { desc: "fishkit text token", pattern: "--text:   rgba(244, 248, 252, 0.96)" },
+            PortalWant { desc: "fishkit accent token", pattern: "--accent:     #7ee8da" },
+            PortalWant { desc: "fishkit danger token", pattern: "--danger:     #f87171" },
+            PortalWant { desc: "fishkit warn token", pattern: "--warn:       #fbbf24" },
+            PortalWant { desc: "whisper hover tint", pattern: "--hover-bg:    rgba(255, 255, 255, 0.05)" },
+            PortalWant { desc: "hairline token", pattern: "--hairline:" },
+            PortalWant { desc: "16px glass radius", pattern: "--r-panel: 16px" },
+            PortalWant { desc: "borderless pill button", pattern: ".pill.primary" },
+            PortalWant { desc: "ghost pill button", pattern: ".pill.ghost" },
+            PortalWant { desc: "status banner", pattern: "class=\"banner" },
+            PortalWant { desc: "monogram badge", pattern: "class=\"badge\"" },
+            PortalWant { desc: "section label", pattern: "class=\"section-label\"" },
+            PortalWant { desc: "audit reason chips", pattern: "REASON_TONE" },
+            PortalWant { desc: "onboarding fallback", pattern: "onboardData" },
+            PortalWant { desc: "reduce transparency", pattern: "prefers-reduced-transparency" },
+            PortalWant { desc: "monogram hue palette", pattern: "#3b82f6" },
+        ]
+        // Report every miss at once, as the bash runner's fail accumulation did.
+        let missing: Vec<str> = Vec.new()
+        for want in wants {
+            if !html.contains(want.pattern) { missing.push(want.desc.clone()) }
+        }
+        hemlin.boot.require(missing.is_empty(),
+            "portal contract missing: ${std.text.join(missing, ", ")}")?
+
+        // The behaviour tests stay the bun suite; bun-less checkouts skip
+        // them exactly like the bash runner did.
+        if have("bun") {
+            let _ = hemlin.boot.capture(["bun", "test", "../tests/portal.test.js"])?
+        } else {
+            hemlin.boot.say("SKIP portal behavior tests (Bun unavailable)")?
+        }
+    }
+}

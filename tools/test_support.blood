@@ -1,0 +1,44 @@
+namespace hemlin.tools
+
+// Shared integration-test support for the tools package's test batches
+// (the scripts close-out): the process-runner, assertion and manifest-line
+// idioms every converted suite needs. One definition, every batch includes
+// this — the same role boot/test_support.blood plays for the boot package.
+
+priv fn expect(value: bool, message: str) fails { std.sys.IoError } {
+    if !value { fail std.sys.io(.Invalid, message) }
+}
+
+// Run argv in dir with env (empty env = inherit the parent's), asserting the
+// exit code. The failure message carries the command and both streams, as
+// the bash suites' set -e output did.
+priv fn execute(argv: Vec<str>, dir: str, env: Vec<str>, code: u8) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = hemlin.boot.command_at(dir, argv)
+    if !env.is_empty() { cmd.env = .Some(env.clone()) }
+    cmd.timeout_ns = 900000000000u64
+    let out = std.sys.Process.run_status(cmd)?
+    let line = std.text.join(argv, " ")
+    let errors = out.stderr
+    let report = out.stdout
+    expect(!out.timed_out && out.status == .Code { code: code }, "$line expected exit $code\n$errors\n$report")?
+    out
+}
+
+// Run argv in dir with env whatever the exit code — the caller asserts.
+priv fn run(argv: Vec<str>, dir: str, env: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = hemlin.boot.command_at(dir, argv)
+    if !env.is_empty() { cmd.env = .Some(env.clone()) }
+    cmd.timeout_ns = 900000000000u64
+    std.sys.Process.run_status(cmd)?
+}
+
+// The bash grep -Fxq idiom: an exact line must be present.
+priv fn text_has_line(text: str, line: str) -> bool {
+    let found = false
+    for row in text.lines() { if row == line { found = true } }
+    found
+}
+
+priv fn line_in(path: str, line: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    text_has_line(hemlin.boot.load(path)?, line)
+}

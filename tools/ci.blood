@@ -91,8 +91,11 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     }
     // ------------------------------------------------------------------ portal --
     if name == "portal" {
-        if !std.sys.Fs.exists("$root/tests/portal.sh")? { return skip_plan("no portal test in this checkout") }
-        return plan_of([step(["bash", "tests/portal.sh"], root)])
+        if !std.sys.Fs.exists("$root/tools/portal_tests.blood")? { return skip_plan("no portal test in this checkout") }
+        // The portal suite lives in the tools package's test batch (it
+        // proves the served contract; the bun behaviour suite stays bun's).
+        return plan_of([step_env(["blood", "test", "hemlin.tools", "--tag", "portal"],
+            "$root/tools", ["BLOOD_NO_VERDICT_CACHE=1"])])
     }
     // ------------------------------------------------------- blood package legs --
     if name == "blood-cli" {
@@ -106,7 +109,7 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     if name == "blood-boot" {
         if !blood_ok()? { return skip_plan("no blood or toolchain 0.0.26 not installed") }
         return plan_of([verb(tools, ["build", "boot"]),
-            step(["blood", "test", "hemlin.boot", "--skip-tag", "slots"], "$root/boot"),
+            step(["blood", "test", "hemlin.boot", "--skip-tag", "slots", "--skip-tag", "in-hemlin"], "$root/boot"),
             step(["blood", "lint"], "$root/boot")])
     }
     if name == "blood-reconcile" {
@@ -143,7 +146,10 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     if name == "lima-offline" {
         let steps: Vec<Step> = Vec.new()
         if std.sys.Fs.exists("$root/tests/lima-offline.sh")? { steps.push(step(["bash", "tests/lima-offline.sh"], root)) }
-        if std.sys.Fs.exists("$root/tests/x86_64-artifacts.sh")? { steps.push(step(["bash", "tests/x86_64-artifacts.sh"], root)) }
+        if std.sys.Fs.exists("$root/tools/x86_64_artifacts_tests.blood")? {
+            steps.push(step_env(["blood", "test", "hemlin.tools", "--tag", "x86_64-artifacts"],
+                "$root/tools", ["BLOOD_NO_VERDICT_CACHE=1"]))
+        }
         if steps.is_empty() { return skip_plan("no lima offline tests in this checkout") }
         return Plan { skip: .None, steps: steps, persist: true }
     }
@@ -166,7 +172,8 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
                 && !mke2fs_path()?.is_empty() && images_ok("$root/bin/nas-full")?) {
             return skip_plan("need bun + timeout + qemu + ssh-keygen + e2fsprogs + bin/nas-full")
         }
-        return plan_of([step(["bash", "tests/native-restore.sh", "bin/nas-full"], root)])
+        return plan_of([step_env(["blood", "test", "hemlin.tools", "--tag", "native-restore"],
+            "$root/tools", ["BLOOD_NO_VERDICT_CACHE=1"])])
     }
     if name == "cli-lifecycle" {
         if !std.sys.Fs.exists("$root/cli")? { return skip_plan("no lifecycle CLI in this checkout") }
@@ -195,7 +202,10 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
         if !(blood_ok()? && have("cc") && have("bun") && std.sys.Fs.exists("$root/nasd")?) {
             return skip_plan("need blood + cc + bun + the daemon package")
         }
-        return plan_of([step(["bash", "tests/onboard.sh"], root)])
+        // The onboarding suite lives in the tools package's test batch (it
+        // drives the real daemon over HTTP with the fixture stand-ins).
+        return plan_of([step_env(["blood", "test", "hemlin.tools", "--tag", "onboard"],
+            "$root/tools", ["BLOOD_NO_VERDICT_CACHE=1"])])
     }
     // -------------------------------------------------------------------- boots --
     if name == "boot-seed" {
@@ -261,7 +271,8 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
         if !guest_image_present(root)? {
             return skip_plan("no x86-64 image in the guest — run x86_64 build first")
         }
-        return plan_of([step(["bash", "tests/x86_64.sh"], root)])
+        return plan_of([step_env(["blood", "test", "hemlin.tools", "--tag", "x86_64"],
+            "$root/tools", ["BLOOD_NO_VERDICT_CACHE=1"])])
     }
     if name == "minimal-base" {
         // The producer leg: builds and publishes the minimal-base image
@@ -287,7 +298,7 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
             return skip_plan("need running guest + bin/nas-full images")
         }
         return plan_of([verb(tools, ["build", "cli"]),
-            step(["bash", "tests/hemlin-in-hemlin.sh"], root)])
+            step(["blood", "test", "hemlin.boot", "--tag", "in-hemlin"], "$root/boot")])
     }
     if name == "guestagent-vz" {
         if !guest_up()? { return skip_plan("guest hemlin not running") }

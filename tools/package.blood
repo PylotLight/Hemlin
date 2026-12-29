@@ -16,6 +16,11 @@ Package {
         // Linux, streamed into the Fedora guest) — same package, own
         // namespace, own self-contained contract twin.
         Batch { name: "guestbuilder", marks: [.Leaf], include: ["tools/guestbuilder.blood"] },
-        Batch { name: "tests", marks: [.Test, .Leaf], include: ["tools/main_tests.blood", "tools/guestbuilder.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: [
+            "tools/main_tests.blood", "tools/guestbuilder.blood",
+            "tools/test_support.blood", "tools/portal_tests.blood",
+            "tools/x86_64_artifacts_tests.blood", "tools/onboard_tests.blood",
+            "tools/native_restore_tests.blood", "tools/x86_64_tests.blood"
+        ] }
     ]
 }

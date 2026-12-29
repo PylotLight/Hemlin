@@ -1,26 +1,18 @@
-#!/usr/bin/env bash
-# Boot the nested x86-64 image three ways: whole, short a data disk, then
-# persist. The second boot shows the embedded init check can actually fail;
-# the third proves the S98storage token written by the first survives the
-# poweroff (docs/x86_64.md).
-set -euo pipefail
-cd "$(dirname "$0")/.."
-export LIMA_HOME="$HOME/.hemlin-lima-hemlin"
-[[ $# == 0 ]] || { echo "usage: bash tests/x86_64.sh" >&2; exit 2; }
-cmp vm/lima.yaml "$LIMA_HOME/hemlin/lima.yaml"
-[[ $(limactl list --format '{{.Status}}' hemlin) == Running ]] || { echo "Hemlin is not running" >&2; exit 1; }
-pin=$(sed -n 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="\([0-9.]*\)"$/\1/p' os/x86_64/configs/hemlin_x86_64_defconfig)
-[[ -n $pin ]]
+namespace hemlin.tools
 
-# The guest script arrives on stdin, so nothing inside it may read stdin:
-# QEMU's -serial stdio would otherwise swallow the rest of the script.
-rc=0
-output=$(limactl shell --workdir=/ hemlin nice -n 10 bash -s -- "$pin" "${HEMLIN_CI_STRICT:-0}" 2>&1 <<'CHECK'
+// The nested x86-64 suite — converted from tests/x86_64.sh (the scripts
+// close-out): boot the nested x86-64 image three ways: whole, short a data
+// disk, then persist. The second boot shows the embedded init check can
+// actually fail; the third proves the S98storage token written by the first
+// survives the poweroff (docs/x86_64.md). The guest-side check stays the
+// bash it always was — the guest twins are sh by design — while the host
+// side gains the pins, the transport and the evidence check.
+
+const X86_CHECK: str = r#"
 set -euo pipefail
 source /etc/os-release
 [[ $ID == fedora && $VERSION_ID == 45 && $(uname -m) == aarch64 ]]
-expected="$1 x86_64 UEFI64 pid1=init"
-strict=$2
+expected="$pin x86_64 UEFI64 pid1=init"
 cd "$HOME/hemlin-x86_64"
 exec 9>.lock
 flock -w 600 9
@@ -143,8 +135,77 @@ fi
 
 # Proves the script ran to the end rather than being swallowed by a child.
 echo HEMLIN_X86_64_TEST_COMPLETE
-CHECK
-) || rc=$?
-printf '%s\n' "$output"
-test "$rc" = 0
-grep -qx HEMLIN_X86_64_TEST_COMPLETE <<< "$output"
+"#
+
+// The x86-64 defconfig pin — the guest check names it in its banner.
+priv fn x86_pin() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let text = hemlin.boot.capture(["cat", "../os/x86_64/configs/hemlin_x86_64_defconfig"])?
+    let pin = ""
+    for line in text.lines() {
+        let prefix = "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=\""
+        if line.starts_with(prefix) {
+            let parts = line.split("\"")
+            if parts.len() >= 2u64 { pin = parts[1].clone() }
+        }
+    }
+    expect(!pin.is_empty(), "the x86_64 defconfig pin is empty")?
+    return pin
+}
+
+// The guest transport, the tool's own guest_script shape plus the nice
+// wrapper the bash suite used (the guest boots are perf evidence).
+priv fn x86_guest_script(script: str) -> std.sys.Output needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let work = hemlin.boot.scratch()?
+    defer hemlin.boot.clean(work)
+    let payload = "$work/script"
+    hemlin.boot.save(payload, script)?
+    let cmd = hemlin.boot.command_at("", ["limactl", "shell", "--workdir=/", "hemlin", "nice", "-n", "10", "bash", "-s"])
+    cmd.env = .Some(guest_env())
+    cmd.stderr = .Inherit
+    cmd.timeout_ns = 720000000000u64
+    let child = std.sys.spawn_io(cmd, .piped())?
+    defer std.sys.IoChild.abort(move child)
+    let data = std.sys.Fs.read(payload)?
+    child.write_all(data.view_of())?
+    child.close_stdin()
+    let log = ""
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = try { child.read_stdout_within(mut chunk, 300000000u64)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => continue,
+            _ => ?,
+        }
+        if n == 0u64 { break }
+        log = std.text.concat(log, std.bytes.Bytes.into_str_lossy(move chunk))
+    }
+    let status = wait_child(mut child)?
+    std.sys.Output { status: status, stdout: log, stderr: "", timed_out: false }
+}
+
+@tag("x86_64")
+@timeout(ms: 1800000) // Up to four nested QEMU boots inside the guest.
+test "the nested x86-64 image boots whole, short and persistent" {
+    provide { std.sys.Host } {
+        // The guest must be the pinned one and running. guest_home() is the
+        // dedicated LIMA_HOME; the instance's config sits under its hemlin/
+        // directory — the bash suite's $LIMA_HOME/hemlin/lima.yaml.
+        let guest = guest_home()
+        let _ = hemlin.boot.capture(["cmp", "../vm/lima.yaml", "$guest/hemlin/lima.yaml"])?
+        hemlin.boot.say("x86: the guest pin matches")?
+        expect(guest_up(), "the hemlin guest must be running")?
+        hemlin.boot.say("x86: the guest is up")?
+
+        let pin = x86_pin()?
+        hemlin.boot.say("x86: the pin is $pin")?
+        let strict = std.sys.Env.var("HEMLIN_CI_STRICT").unwrap_or("0")
+        // The guest script arrives on stdin, so the pins travel as its
+        // first two assignments; nothing inside it may read stdin.
+        let header = std.text.concat("pin=\"$pin\"\nstrict=\"$strict\"\n", "")
+        let script = std.text.concat(header, X86_CHECK)
+        let out = x86_guest_script(script)?
+        hemlin.boot.say(out.stdout)?
+        expect(exit_ok(out), "the guest check must pass (see the evidence above)")?
+        expect(text_has_line(out.stdout, "HEMLIN_X86_64_TEST_COMPLETE"),
+            "the suite must prove it ran to the end")?
+    }
+}

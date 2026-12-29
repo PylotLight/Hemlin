@@ -1,0 +1,80 @@
+namespace hemlin.boot
+
+// The nested-boot integration suite — converted from tests/hemlin-in-hemlin.sh
+// (the scripts close-out): the Hemlin OS image inside the Fedora guest, with
+// and without EFI, requiring the serial and SSH evidence between summaries so
+// the first boot cannot satisfy the second. It runs from the package directory
+// (blood test), so the checkout, the tool and the images are its ../ siblings.
+// expect/execute live in boot/test_support.blood (shared by the batches).
+
+// The kernel pin the defconfig carries — the serial evidence names it.
+// Read through capture (Process): the suite's Host layer covers it, the
+// same wiring every slots trial runs under.
+priv fn kernel_pin() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let text = capture(["cat", "../os/configs/hemlin_virt_defconfig"])?
+    let pin = ""
+    for line in text.lines() {
+        let prefix = "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=\""
+        if line.starts_with(prefix) {
+            let parts = line.split("\"")
+            if parts.len() >= 2u64 { pin = parts[1].clone() }
+        }
+    }
+    expect(!pin.is_empty(), "the defconfig pin is empty")?
+    return pin
+}
+
+fn in_hemlin() needs { std.sys.Process } fails { std.sys.IoError } {
+    let pin = kernel_pin()?
+    // --efi runs both boots; the summaries must carry fresh kernel, init,
+    // startup and (for the EFI phase) SSH evidence between them.
+    let out = execute(["blood", "run", "../tools", "--", "in-hemlin", "--efi"], [], 0)?
+    let report = out.stdout
+    let kernel = false
+    let init = false
+    let blood = false
+    let boot = false
+    let ssh = false
+    let phase = 0u64
+    for line in report.lines() {
+        // The kernel line carries a timestamp prefix — the awk index() the
+        // bash suite used, not a prefix match.
+        if line.contains("Linux version $pin ") { kernel = true }
+        if line.contains("Run /sbin/init as init process") { init = true }
+        if line == "HEMLIN_BLOOD_OK" { blood = true }
+        if line == "HEMLIN_BOOT_OK" { boot = true }
+        if line == "HEMLIN_EFI_SSH_OK" { ssh = true }
+        let fields = line.split_whitespace()
+        if fields.len() >= 2u64 && (fields[0] == "base" || fields[0] == "efi") && fields[1] == "markers" {
+            let efi = fields[0] == "efi"
+            expect(kernel && init && blood && boot && (!efi || ssh),
+                "the $line summary lacks its evidence")?
+            expect(phase == (if efi { 1u64 } else { 0u64 }), "the summaries arrive base then efi")?
+            phase += 1u64
+            kernel = false
+            init = false
+            blood = false
+            boot = false
+            ssh = false
+        }
+    }
+    expect(phase == 2u64, "expected two boot summaries")?
+    // The SSH client runs in the Fedora guest and lands inside the inner OS.
+    expect(report.contains("ssh\tprobe"), "no ssh probe evidence")?
+    expect(report.contains("ssh\themlin"), "no ssh hemlin evidence")?
+    expect(report.contains("ssh\tLinux $pin aarch64 "), "no ssh kernel evidence")?
+    expect(report.contains("HEMLIN_NESTED_COMPLETE"), "no nested-complete marker")?
+    // A missing artifact must fail before any guest work starts. The env
+    // prefix keeps the parent environment (cmd.env replaces, it does not
+    // merge) — the same contract the bash runner's `IMAGES=... blood run` had.
+    let bad = execute(["env", "IMAGES=/dev/null", "blood", "run", "../tools", "--", "in-hemlin"], [], 1)?
+    expect(bad.stderr.contains("Missing Image rootfs.ext2 "), "a missing image must be named")?
+}
+
+@tag("in-hemlin")
+@timeout(ms: 900000) // Two nested guest boots, EFI included.
+test "the OS image boots nested inside the guest, with and without EFI" {
+    provide { std.sys.Host } {
+        in_hemlin()?
+    }
+}

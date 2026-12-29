@@ -1,0 +1,182 @@
+namespace hemlin.tools
+
+// The first-boot onboarding suite — converted from tests/onboard.sh (the
+// scripts close-out): the real Blood daemon over HTTP with synthetic
+// loop-file disks. This is the sequence the portal banner and the VM CLI's
+// onboard verb drive: user -> data disk -> share -> done. Every write verb
+// is a stand-in that records its argv array, so the suite proves what the
+// allowlist executed, not just what answered.
+
+// One GET/POST through the fixture's curl contract (-f fails the request).
+priv fn onboard_get(path: str, url: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    hemlin.boot.capture(["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", "-f", "$url$path"])?
+}
+
+priv fn onboard_post(path: str, body: str, url: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    hemlin.boot.capture(["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5",
+        "-f", "-X", "POST", "-H", "content-type: application/json", "-d", body.clone(), "$url$path"])?
+}
+
+// The bun JSON-state checks, as file reads (the bash suites piped stdin).
+priv fn onboard_state(tmp: str, name: str, body: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let script = "const state = await Bun.file(\"$tmp/$name\").json(); $body"
+    let out = run(["bun", "-e", script], "..", Vec.new())?
+    expect(exit_ok(out), "the onboarding JSON state must hold\n${out.stdout}${out.stderr}")?
+    let _ = out
+}
+
+// The fixture log the allowlist records into — empty until the first write.
+priv fn onboard_log(tmp: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    hemlin.boot.load("$tmp/log") ?? ""
+}
+
+@tag("onboard")
+@timeout(ms: 900000) // The daemon release build plus the full onboarding walk.
+test "onboarding walks user, disk, share and complete against the real daemon" {
+    provide { std.sys.Host } {
+        // The public Hemlin setting, the tools' env policy: HEMLIN_<suffix>
+        // when present, else the fallback.
+        let flags = env_value("BLOOD_BUILD_FLAGS", "--opt z --lto full")
+        let build: Vec<str> = ["blood", "build", "--release"]
+        for flag in flags.split_whitespace() { build.push(flag.clone()) }
+        build.push("-o")
+        build.push("../bin/hemlin-nasd-native")
+        let _ = execute(build, "../nasd", Vec.new(), 0)?
+        hemlin.boot.say("onboard: the daemon is built")?
+
+        let tmp = hemlin.boot.scratch()?
+        defer hemlin.boot.clean(tmp)
+        // The child's cwd is the checkout root, so the fixture source is
+        // root-relative here — the bash suite's `tests/host.c`.
+        let _ = execute(["cc", "-Wall", "-Wextra", "-Werror", "tests/host.c", "-o", "$tmp/lsblk"], "..", Vec.new(), 0)?
+        hemlin.boot.say("onboard: the fixture is compiled")?
+        for tool in ["chown", "losetup", "mkfs.ext4", "mount", "umount",
+                     "useradd", "userdel", "exportfs", "nsenter", "setfacl", "smbcontrol"] {
+            std.sys.Fs.symlink("lsblk", "$tmp/$tool")?
+        }
+        hemlin.boot.say("onboard: the stand-ins are linked")?
+        for dir in ["$tmp/state", "$tmp/dev", "$tmp/publish", "$tmp/samba"] {
+            hemlin.boot.capture(["mkdir", "-p", dir.clone()])?
+        }
+        hemlin.boot.capture(["touch", "$tmp/dev/loop9"])?
+        hemlin.boot.save("$tmp/passwd", "root:x:0:0:root:/root:/bin/sh\n")?
+        hemlin.boot.save("$tmp/mounts", "/dev/sda1 / ext4 rw 0 0\n")?
+        hemlin.boot.say("onboard: the fixture files are written")?
+
+        // The daemon's environment: the HEMLIN_* fixture settings and a
+        // PATH whose every entry resolves through the lsblk stand-ins.
+        let port = env_value("TEST_PORT", "18299")
+        let url = "http://127.0.0.1:$port"
+        let words = env_minus(["HEMLIN_CONTAINER", "HEMLIN_WEB", "PATH"])
+        words.push("HEMLIN_STATE=$tmp/state")
+        words.push("HEMLIN_PASSWD=$tmp/passwd")
+        words.push("HEMLIN_LOSETUP_BACKING=$tmp/state/disks/data0.img")
+        words.push("HEMLIN_MOUNTS=$tmp/mounts")
+        words.push("HEMLIN_DEVS=$tmp")
+        words.push("HEMLIN_FIXTURE_LOG=$tmp/log")
+        words.push("FIXTURE=ok")
+        // Publication is opt-in (docs/shares.md): mirror the guest drop-in
+        // so the share step exercises the real exportfs/smbcontrol/ACL reload.
+        words.push("HEMLIN_NFS_DIR=$tmp/publish")
+        words.push("HEMLIN_SAMBA_DIR=$tmp/samba")
+        words.push("HEMLIN_ACL_GROUP=staff")
+        // The onboarding stage starts its own daemon; the fleet's portal
+        // serve owns :8199, so the suite takes its own port.
+        words.push("HEMLIN_PORT=$port")
+        words.push("PATH=$tmp")
+        hemlin.boot.say("onboard: the environment is set")?
+
+        let dcmd = hemlin.boot.command_at("..", ["bin/hemlin-nasd-native"])
+        dcmd.env = .Some(words)
+        dcmd.timeout_ns = 0u64
+        let dopts = std.sys.SpawnOptions.piped()
+        dopts.own_group = true
+        dopts.stderr = .Inherit
+        dopts.stdin = .Null
+        dopts.stdout = .File { path: "$tmp/daemon.log", append: false }
+        let daemon = std.sys.spawn_io(dcmd, dopts)?
+        defer std.sys.IoChild.abort(move daemon)
+        hemlin.boot.say("onboard: the daemon is spawned")?
+
+        // Wait for the health endpoint, as the bash suite's poll loop did.
+        let healthy = false
+        for attempt in 0..20u64 {
+            let probe = run(["curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5",
+                "-f", "$url/api/health"], "..", Vec.new())?
+            if exit_ok(probe) { healthy = true; break }
+            let _ = attempt
+            let _ = run(["sleep", "0.1"], "..", Vec.new())?
+        }
+        expect(healthy, "the daemon never answered /api/health\n${hemlin.boot.load("$tmp/daemon.log") ?? ""}")?
+        hemlin.boot.say("onboard: the daemon is healthy")?
+
+        let health = onboard_get("/api/health", url)?
+        expect(health.contains("\"name\":\"hemlin\""), "health must name hemlin\n$health")?
+
+        // step 1 — onboarding points at the first user
+        hemlin.boot.save("$tmp/onb1.json", onboard_get("/api/onboarding", url)?)?
+        onboard_state(tmp, "onb1.json",
+            "if (state.complete !== false || state.next !== \"user\" || state.steps.length !== 3) process.exit(1);")?
+        let onb1 = hemlin.boot.load("$tmp/onb1.json")?
+        expect(onb1.contains("{\"name\":\"user\",\"done\":false"), "the first step must be the open user step\n$onb1")?
+
+        // step 2 — create the first user
+        let user = onboard_post("/api/users", "{\"name\":\"admin\"}", url)?
+        expect(user.contains("\"state\":\"done\""), "the user step must complete\n$user")?
+        let user_log = onboard_log(tmp)?
+        expect(user_log.contains("useradd -m admin"), "the allowlist must have run useradd\n$user_log")?
+        hemlin.boot.say("onboard: the user step is done")?
+        let users = onboard_get("/api/users", url)?
+        expect(users.contains("\"name\":\"admin\",\"exists\":false"), "the new user must not exist yet\n$users")?
+        hemlin.boot.save("$tmp/passwd", "${hemlin.boot.load("$tmp/passwd")?}admin:x:1001:1001::/home/admin:/bin/sh\n")?
+        let onb2 = onboard_get("/api/onboarding", url)?
+        expect(onb2.contains("\"next\":\"disk\""), "onboarding must advance to the disk step\n$onb2")?
+
+        // step 3 — create, format and mount a data disk
+        let disk = onboard_post("/api/disks", "{\"name\":\"data0\",\"size_mb\":64}", url)?
+        expect(disk.contains("\"state\":\"done\""), "the disk step must complete\n$disk")?
+        let disk_log = onboard_log(tmp)?
+        for recorded in ["losetup --find --show", "mkfs.ext4 -q /dev/loop9", "mount /dev/loop9"] {
+            expect(disk_log.contains(recorded), "the allowlist must have run $recorded\n$disk_log")?
+        }
+        // The kernel records the mount in the (synthetic) mount table.
+        hemlin.boot.save("$tmp/mounts", "${hemlin.boot.load("$tmp/mounts")?}/dev/loop9 $tmp/state/mnt/data0 ext4 rw 0 0\n")?
+        let disks = onboard_get("/api/disks", url)?
+        expect(disks.contains("\"name\":\"data0\"") && disks.contains("\"mounted\":true"),
+            "the data disk must be mounted\n$disks")?
+        hemlin.boot.say("onboard: the disk step is done")?
+        let onb3 = onboard_get("/api/onboarding", url)?
+        expect(onb3.contains("\"next\":\"share\""), "onboarding must advance to the share step\n$onb3")?
+
+        // step 4 — export a share on the disk
+        let share = onboard_post("/api/shares", "{\"name\":\"data\",\"disk\":\"data0\"}", url)?
+        expect(share.contains("\"state\":\"done\""), "the share step must complete\n$share")?
+        let share_log = onboard_log(tmp)?
+        expect(share_log.contains("exportfs -r"), "the allowlist must have run exportfs\n$share_log")?
+        expect(share_log.contains("smbcontrol smbd reload-config"), "the allowlist must have reloaded smb\n$share_log")?
+        expect(share_log.contains("setfacl -m g:staff:rwx,d:g:staff:rwx"), "the allowlist must have set the ACL\n$share_log")?
+        let exports = hemlin.boot.load("$tmp/state/exports/hemlin.exports")?
+        expect(exports.contains("mnt/data0/data *(rw,sync,no_subtree_check)"),
+            "the exports file must carry the share\n$exports")?
+        let samba = hemlin.boot.load("$tmp/samba/hemlin.conf")?
+        expect(samba.contains("[data]"), "the smb config must carry the share\n$samba")?
+        hemlin.boot.save("$tmp/onb4.json", onboard_get("/api/onboarding", url)?)?
+        onboard_state(tmp, "onb4.json",
+            "if (state.complete !== true || state.next !== null || state.steps.some(s => !s.done)) process.exit(1);")?
+        hemlin.boot.say("onboard: the share step is done")?
+
+        // step 5 — the portal's views agree, and the job ring shows the sequence
+        let users2 = onboard_get("/api/users", url)?
+        expect(users2.contains("\"name\":\"admin\""), "the users view must list admin\n$users2")?
+        let disks2 = onboard_get("/api/disks", url)?
+        expect(disks2.contains("\"name\":\"data0\"") && disks2.contains("\"mounted\":true"),
+            "the disks view must list the mounted disk\n$disks2")?
+        let shares = onboard_get("/api/shares", url)?
+        expect(shares.contains("\"name\":\"data\",\"disk\":\"data0\""), "the shares view must list the share\n$shares")?
+        let jobs = onboard_get("/api/jobs", url)?
+        expect(jobs.contains("\"verb\":\"user-add\"") && jobs.contains("\"verb\":\"disk-create\"")
+            && jobs.contains("\"verb\":\"share-add\""), "the job ring must show the sequence\n$jobs")?
+
+        hemlin.boot.say("Onboarding sequence passed: user -> disk -> share -> complete")?
+    }
+}

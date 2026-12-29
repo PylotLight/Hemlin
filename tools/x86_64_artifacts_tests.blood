@@ -1,0 +1,111 @@
+namespace hemlin.tools
+
+// The x86-64 publication suite — converted from tests/x86_64-artifacts.sh
+// (the scripts close-out): exercise publication and manifest verification
+// without Lima, the tools' guest transport against a fake limactl on PATH.
+// The fixture checkout stands in for the real one (the tool streams its os/
+// tree and publishes into its bin/); the fake guest answers the transport's
+// two limactl shapes — the nice-wrapped send and the positional-arg fetch.
+
+const FAKE_LIMACTL: str = r#"#!/usr/bin/env bash
+[[ $1 == shell && $2 == --workdir=/ && $3 == hemlin ]] || exit 1
+shift 3
+if [[ $1 == nice ]]; then
+  # The guest build leg: the tree travels on stdin; listing proves it.
+  tar -tf - >/dev/null
+else
+  [[ $1 == bash && $2 == -ec ]] || exit 1
+  if [[ $4 == bash ]]; then
+    # The fetch leg: bash -ec <script> bash <guest-out> <stem>.
+    tar -C "$HOME/guest/$5/images" -cf - "$6.img" "$6.iso"
+  else
+    # A bare script leg (the send leg's mkdir + extract): run it.
+    bash -ec "$3"
+  fi
+fi
+"#
+
+@tag("x86_64-artifacts")
+@timeout(ms: 900000) // The tool build plus four publication legs.
+test "x86-64 publication and manifest checks pass against the fake guest" {
+    provide { std.sys.Host } {
+        // Internal toolchains verify the same source as two Buildroot packages.
+        let linux = hemlin.boot.capture(["grep", "^sha256 ", "../os/x86_64/patches/linux/linux.hash"])?
+        let headers = hemlin.boot.capture(["grep", "^sha256 ", "../os/x86_64/patches/linux-headers/linux-headers.hash"])?
+        expect(linux == headers, "the linux and linux-headers hashes disagree")?
+
+        let root = hemlin.boot.scratch()?
+        defer hemlin.boot.clean(root)
+        for dir in ["$root/checkout/boot", "$root/checkout/os/x86_64",
+                    "$root/checkout/os/identity", "$root/checkout/vm",
+                    "$root/checkout/bin", "$root/bin",
+                    "$root/guest/out/images", "$root/guest/out-live/images",
+                    "$root/guest/gui/out-live/images",
+                    "$root/.hemlin-lima-hemlin/hemlin"] {
+            hemlin.boot.capture(["mkdir", "-p", dir.clone()])?
+        }
+        hemlin.boot.capture(["cp", "../boot/contract.blood", "$root/checkout/boot/"])?
+        hemlin.boot.capture(["cp", "-R", "../os/x86_64/configs", "$root/checkout/os/x86_64/"])?
+        hemlin.boot.capture(["cp", "../VERSION", "$root/checkout/"])?
+        hemlin.boot.capture(["cp", "../vm/lima.yaml", "$root/checkout/vm/"])?
+        hemlin.boot.capture(["cp", "../vm/lima.yaml", "$root/.hemlin-lima-hemlin/hemlin/"])?
+
+        // The tool execs limactl, so the fake must be a PATH binary — an
+        // exported function cannot answer for it.
+        hemlin.boot.save("$root/bin/limactl", FAKE_LIMACTL)?
+        hemlin.boot.capture(["chmod", "755", "$root/bin/limactl"])?
+
+        // The tool itself, built the way the bash runner built it.
+        execute(["blood", "build", "-o", "$root/bin/hemlin-tools"], ".", [], 0)?
+
+        let parent_path = std.sys.Env.var("PATH").unwrap_or("/usr/bin:/bin")
+        let words = env_minus(["HOME", "LIMA_HOME", "PATH", "HEMLIN_CHECKOUT"])
+        words.push("HOME=$root")
+        words.push("LIMA_HOME=$root/.hemlin-lima-hemlin")
+        words.push("PATH=$root/bin:$parent_path")
+        words.push("HEMLIN_CHECKOUT=$root/checkout")
+
+        // The fake guest's published artifacts, three profiles deep.
+        for ext in ["img", "iso"] {
+            hemlin.boot.save("$root/guest/out/images/hemlin-x86_64.$ext", "minimal $ext\n")?
+            hemlin.boot.save("$root/guest/out-live/images/hemlin-x86_64-live.$ext", "live $ext\n")?
+            hemlin.boot.save("$root/guest/gui/out-live/images/hemlin-x86_64-live.$ext", "gui $ext\n")?
+        }
+
+        let tool = "$root/bin/hemlin-tools"
+        let version = project_version("..")?
+
+        // The live leg publishes the live profile and leaves no minimal img.
+        let _ = execute([tool.clone(), "x86_64", "live"], "..", words.clone(), 0)?
+        expect(!std.sys.Fs.exists("$root/checkout/bin/hemlin-x86_64.img")?,
+            "the live publish must not leave the minimal img behind")?
+        let live = "$root/checkout/bin/hemlin-os-$version-x86_64-live"
+        expect(line_in("$live.MANIFEST", "profile=live"), "the live manifest lacks profile=live")?
+
+        // The gui leg publishes beside it and the bytes are the guest's.
+        let _ = execute([tool.clone(), "x86_64", "live-gui"], "..", words.clone(), 0)?
+        let gui = "$root/checkout/bin/gui/hemlin-os-$version-x86_64-live"
+        expect(line_in("$gui.MANIFEST", "profile=live"), "the gui manifest lacks profile=live")?
+        let _ = hemlin.boot.capture(["cmp", "$gui.iso", "$root/guest/gui/out-live/images/hemlin-x86_64-live.iso"])?
+        let _ = hemlin.boot.capture(["cmp", "$gui.img", "$root/guest/gui/out-live/images/hemlin-x86_64-live.img"])?
+        let _ = hemlin.boot.capture(["cmp", "$live.iso", "$root/guest/out-live/images/hemlin-x86_64-live.iso"])?
+
+        // The iso leg publishes the minimal-base profile, and the check
+        // verifies the manifest — until a corrupt image disagrees with it.
+        let _ = execute([tool.clone(), "x86_64", "iso"], "..", words.clone(), 0)?
+        let minimal = "$root/checkout/bin/hemlin-os-$version-x86_64-minimal-base"
+        expect(line_in("$minimal.MANIFEST", "profile=minimal-base"),
+            "the minimal manifest lacks profile=minimal-base")?
+        let checked = execute([tool.clone(), "minimal", "check"], "..", words.clone(), 0)?
+        expect(text_has_line(checked.stdout, "manifest: verified"),
+            "minimal check must verify the manifest\n${checked.stdout}")?
+        hemlin.boot.save("$minimal.img", "corrupt\n")?
+        let rejected = run([tool.clone(), "minimal", "check"], "..", words.clone())?
+        expect(!exit_ok(rejected), "a corrupt published image must be rejected")?
+        expect(rejected.stdout.contains("disagrees with the artifact")
+            || rejected.stderr.contains("disagrees with the artifact"),
+            "the rejection must name the disagreeing artifact\n${rejected.stdout}${rejected.stderr}")?
+
+        hemlin.boot.say("Hemlin x86-64 publication and manifest checks passed")?
+    }
+}

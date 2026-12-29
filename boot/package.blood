@@ -7,6 +7,8 @@ Package {
         Batch { name: "hemlin.boot", marks: [.Leaf], include: [
             "boot/contract.blood", "boot/boot.blood", "boot/slots.blood", "boot/main.blood"
         ] },
-        Batch { name: "tests", marks: [.Test, .Leaf], include: ["boot/slots_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: [
+            "boot/test_support.blood", "boot/slots_tests.blood", "boot/in_hemlin_tests.blood"
+        ] }
     ]
 }
