@@ -85,7 +85,7 @@ Images you `docker pull` or `docker build` on your Mac share the same image stor
 
 ### Interactive management
 
-Run `hemvm interactive` from a current source build, or use `hemvm -p dev interactive --no-activate` to keep your existing context selections. Opening the menu leaves the VM unchanged. The prompt identifies the selected instance throughout the session.
+Run `hemvm i` from the current HemVM source build, or use `hemvm -p dev i --no-activate` to keep your existing context selections. Use ↑/↓ to move, ←/→ to switch columns and Enter to run the highlighted command. Opening the menu leaves the VM unchanged. The full `hemvm interactive` command and numbered input also work on Homebrew 0.4.0_1.
 
 | Task | Enter |
 |---|---|
@@ -144,10 +144,13 @@ hemvm cluster forward GUEST HOST        # Forward an extra guest port (e.g. Serv
 Default forwarded ports on the managed instance:
 | Localhost endpoint | Guest target |
 |---|---|
-| `127.0.0.1:18199` | Hemlin Web Portal (`hemlin-nasd`) |
+| `127.0.0.1:18199` | Hemlin Web Portal when `hemlin-nasd` is deployed |
 | `127.0.0.1:16443` | k3s Kubernetes API (`6443`) |
-| `127.0.0.1:18081`–`18083` | ServiceLB LoadBalancer ports (`8081`–`8083`) |
+| `127.0.0.1:PORT` | TCP LoadBalancer Service `port` on a current HemVM source build |
+| `127.0.0.1:18081`–`18083` | Compatibility forwards to `8081`–`8083` |
 | `127.0.0.1:18080` | Docker smoke / app loopback (`8080`) |
+
+For example, open [localhost:3080](http://localhost:3080/) for an HTTP LoadBalancer on port 3080. Allow a few seconds for the listener to appear or disappear. See [k3s forwarding](k3s.md#start-and-inspect) for conflicts and older versions.
 
 ### Multiple Isolated Instances (`-p NAME`)
 Every lifecycle and cluster verb accepts `-p NAME` (or `--profile NAME`, or `HEMVM_INSTANCE=NAME`):
@@ -340,6 +343,34 @@ bin/hemvm-tools artifact acquire https://example.org/releases/v0.4.0 /path/to/re
 ---
 
 ## 7. Web Portal & NAS Onboarding
+
+### Try a separate ARM64 NAS on a Mac
+
+The managed Docker guest uses a SHA-256-pinned Fedora Cloud Base 45 ARM64
+QCOW2 downloaded from Fedora. For a NAS-only trial, Hemlin's `nas-full`
+bundle supplies its own kernel and root filesystem. From a Hemlin checkout
+with `bin/nas-full` built, run the disposable two-boot test first.
+
+```sh
+hemvm native test --images "$PWD/bin/nas-full"
+```
+
+For a persistent trial, check that Mac port 28199 is free. If an older
+native instance already owns it, inspect that portal first. A different
+instance directory isolates state but still uses the same port.
+
+```sh
+hemvm load native --images "$PWD/bin/nas-full" --instance "$HOME/.hemlin-vm/nas-lab"
+```
+
+Leave the command running. Open [the portal](http://127.0.0.1:28199/),
+inspect Inventory and Jobs, then press Ctrl-C and rerun the same command
+to check persistence. The VM uses a private 32 GiB state disk. Keep this
+trial on virtual storage. See [NAS capabilities and limits](nas.md)
+before testing writes. For Docker and k3s alongside the portal in one VM,
+use the signed `reference` preset in section 5.
+
+### Inspect a running portal
 
 When running a portal-enabled instance (managed VM on `http://127.0.0.1:18199`, native v1 on `http://127.0.0.1:28199`, or native v2 `reference` on `http://127.0.0.1:48199`):
 

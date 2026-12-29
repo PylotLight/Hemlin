@@ -32,9 +32,9 @@ use `docker --context hemlin` and the explicit kubeconfig above. `hemvm stop` re
 | Mac loopback | Destination |
 | --- | --- |
 | 16443 | k3s HTTPS API on guest loopback 6443 |
-| 18081 | Guest node TCP 8081 |
-| 18082 | Guest node TCP 8082 |
-| 18199 | Hemlin portal |
+| Same TCP port as each LoadBalancer | Service port, e.g. 3080 or 8081 (current HemVM source build) |
+| 18081–18083 | Compatibility forwards to guest TCP 8081–8083 |
+| 18199 | Hemlin portal when deployed |
 | 18080 | Docker smoke test |
 
 Connection setup stages the kubeconfig until node readiness succeeds.
@@ -42,12 +42,18 @@ A failed check closes only the SSH master created by that attempt and
 keeps any earlier kubeconfig. VM stop and deletion close the managed
 tunnel. No global SSH or Lima processes are terminated.
 
-The first three ports use a dedicated OpenSSH connection with Lima's
+The managed k3s tunnel uses a dedicated OpenSSH connection with Lima's
 identity and host-key verification. ServiceLB publishes via netfilter,
-which can be invisible to Lima's automatic socket discovery. For another
-ServiceLB port, run `hemvm cluster forward 9000 19000` and leave
-it in the foreground. Stop it with Ctrl-C. Ports are TCP on 127.0.0.1.
-Use `hemvm cluster disconnect` to close the three standard tunnels.
+which can be invisible to automatic socket discovery. Current HemVM source
+builds check TCP LoadBalancer ports in all namespaces every five seconds.
+For nginx with `port: 8081` and `targetPort: 80`, open
+[localhost:8081](http://localhost:8081/). Homebrew 0.4.0_1 only provides
+the older [localhost:18081](http://localhost:18081/) mapping by default.
+
+If a Mac port is busy, choose an explicit alternative with
+`hemvm cluster forward 9000 19000` and leave it in the foreground.
+Stop it with Ctrl-C. Ports are TCP on 127.0.0.1.
+Use `hemvm cluster disconnect` to close managed listeners.
 After VM restart, run `hemvm cluster connect` to reopen them
 and refresh the kubeconfig. Disconnecting leaves the workloads running.
 
