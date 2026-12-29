@@ -18,6 +18,11 @@ priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { st
             }
         }
     }
+    check_release(images, pin)?
+    say("Verified $images/Image Linux $pin")?
+}
+
+priv fn check_release(images: str, pin: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     require(!pin.is_empty(), "Missing kernel pin")?
     let image = std.sys.Fs.read("$images/Image")?
     let prefix = std.bytes.of_str("Linux version ")
@@ -36,7 +41,6 @@ priv fn check_kernel(images: str) needs { std.sys.Fs, std.sys.Stdio } fails { st
         }
     }
     require(found, "Missing Linux $pin in $images/Image")?
-    say("Verified $images/Image Linux $pin")?
 }
 
 test "serial markers require complete ordered lines" {
@@ -45,7 +49,7 @@ test "serial markers require complete ordered lines" {
     assert ready("HEMLIN_DOCKER_READY\nHEMLIN_K3S_READY\nHEMLIN_ABI_OK\nHEMLIN_INVENTORY_OK\nHEMLIN_BLOOD_OK\nHEMLIN_BOOT_OK\n", BOOT_OK, true, true)?
 }
 
-priv fn image_boot(images: str, daemon: str, blood: bool) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn image_boot(images: str, daemon: str, blood: bool, release: str) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let work = scratch()?
     defer clean(work)
     let root = "$images/rootfs.ext2"
@@ -63,7 +67,8 @@ priv fn image_boot(images: str, daemon: str, blood: bool) needs { std.sys.Signal
         "-device", "virtio-blk-pci,drive=system",
         "-append", "console=ttyAMA0 root=/dev/vda rootwait ro panic=1"], true)?
     defer std.sys.IoChild.abort(move guest)
-    let _ = console(mut guest, BOOT_OK, blood || !daemon.is_empty(), false, "BOOTTIMING")?
+    let log = console(mut guest, BOOT_OK, blood || !daemon.is_empty(), false, "BOOTTIMING")?
+    require(release.is_empty() || log.contains("Linux version $release "), "Booted kernel release mismatch")?
 }
 
 priv fn seed_boot(archive: str, daemon: str, blood: bool) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
@@ -143,7 +148,7 @@ pub fn boot_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pro
         return
     }
     require(images.is_empty() != archive.is_empty(), "boot requires --images DIR or --seed ARCHIVE")?
-    if archive.is_empty() { image_boot(images, daemon, blood)? }
+    if archive.is_empty() { image_boot(images, daemon, blood, "")? }
     else { seed_boot(archive, daemon, blood)? }
 }
 

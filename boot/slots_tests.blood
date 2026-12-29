@@ -65,3 +65,74 @@ test "A/B promotion, rollback and corruption fallback" {
         slots(dir)?
     }
 }
+
+test "slots reject unsafe entry names and invalid or missing trial metadata" {
+    provide { std.sys.Host } {
+        let dir = scratch()?
+        defer clean(dir)
+        let path = "$dir/slots.json"
+        assert !kernel_id("../other") && !kernel_id("abc")
+        assert read_slots(path)?.active is .None
+        for bad in ["{", "{}", "{\"active\":\"A\",\"pending\":null,\"tries\":0,\"slots\":{}}",
+                    "{\"active\":null,\"pending\":null,\"tries\":1,\"slots\":{}}"] {
+            save(path, bad)?
+            let refused = try { let _ = read_slots(path)?; false } catch { std.sys.IoError { .. } => true }
+            assert refused
+        }
+    }
+}
+
+// Real ext2 metadata, with a tiny synthetic kernel banner. No VM needed.
+test "kernel entries bind the release, module tree and both asset digests" {
+    provide { std.sys.Host } {
+        let dir = scratch()?
+        defer clean(dir)
+        save("$dir/Image", "Linux version 7.3.11 test")?
+        let _ = capture([e2tool("mke2fs"), "-q", "-F", "-t", "ext2", "$dir/rootfs.ext2", "4M"])?
+        for name in ["/lib", "/lib/modules", "/lib/modules/other", "/lib/modules/7.3.11"] {
+            debug(dir, "mkdir $name", true)?
+        }
+        for step in ["missing", "matched", "wrong", "corrupt"] {
+            if step == "matched" { debug(dir, "write Image /lib/modules/7.3.11/modules.dep", true)? }
+            let release = if step == "wrong" { "7.3.12" } else { "7.3.11" }
+            let entry = kernel_fixture(dir, release)?
+            let expected = hashes(dir)?
+            expected.insert("MANIFEST", entry)
+            if step == "corrupt" { save("$dir/MANIFEST", "broken")? }
+            let accepted = try { verify_slot(dir, expected)? == "7.3.11" } catch { std.sys.IoError { .. } => false }
+            assert accepted == (step == "matched")
+        }
+    }
+}
+
+priv fn kernel_fixture(dir: str, release: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let image = file_hash("$dir/Image")?
+    let root = file_hash("$dir/rootfs.ext2")?
+    save("$dir/MANIFEST", "kernel=$release\nsha256 Image $image\nsha256 rootfs.ext2 $root\n")?
+    file_hash("$dir/MANIFEST")?
+}
+
+@tag("slots")
+@timeout(ms: 300000)
+test "kernel slot confirms after readiness and recovers immediately from a damaged trial" {
+    provide { std.sys.Host } {
+        let dir = scratch()?
+        defer clean(dir)
+        let source = "$dir/source"
+        std.sys.Fs.make_dir_all("$dir/kernels")?
+        std.sys.Fs.create_dir(source)?
+        for name in ["Image", "rootfs.ext2"] { std.sys.Fs.copy_file("../bin/nas-full/$name", "$source/$name")? }
+        for name in ["/lib/modules", "/lib/modules/7.3.11"] { debug(source, "mkdir $name", true)? }
+        save("$source/modules.dep", "\n")?
+        debug(source, "write modules.dep /lib/modules/7.3.11/modules.dep", true)?
+        let id = kernel_fixture(source, "7.3.11")?
+        std.sys.Fs.rename(source, "$dir/kernels/$id")?
+        for attempt in [1u64, 2u64] {
+            execute(["../bin/hemlin-boot", "slots", dir.clone(), "stage", "--kernel", id.clone()], [], 0)?
+            if attempt == 2 { std.sys.Fs.remove("$dir/B/MANIFEST")? }
+            let state = slot(dir, "boot", "")?
+            assert state.active == .Some("A") && state.pending is .None && state.tries == 0
+            assert !state.slots.contains("B")
+        }
+    }
+}

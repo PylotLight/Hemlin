@@ -24,7 +24,8 @@ priv fn read_slots(path: str) -> Slots needs { std.sys.Fs } fails { std.sys.IoEr
             .None => {},
         }
     }
-    require(state.tries <= 2 && (state.pending is .None || state.pending != state.active), "Invalid trial")?
+    require(state.tries <= 2 && (state.pending is .None || state.pending != state.active) &&
+            (state.pending is .Some || state.tries == 0), "Invalid trial")?
     state
 }
 
@@ -39,10 +40,61 @@ priv fn hashes(dir: str) -> Map<str, str> needs { std.sys.Fs, std.sys.Process } 
     result
 }
 
-priv fn stage_images(source: str, dest: str, expected: Map<str, str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn kernel_id(id: str) -> bool {
+    if id.len() != 64 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !digit(c) && !(c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
+// v1 slots retain their two image digests. A kernel entry adds the
+// supervisor-pinned MANIFEST digest, binding both images and the release.
+priv fn verify_slot(dir: str, expected: Map<str, str>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let actual = hashes(dir)?
+    let entry = expected.get_cloned("MANIFEST") ?? ""
+    if entry.is_empty() {
+        require(actual == expected, "Slot integrity check failed")?
+        return ""
+    }
+    let path = "$dir/MANIFEST"
+    require(kernel_id(entry) && std.sys.Fs.stat(path)?.len <= 16384 && file_hash(path)? == entry, "Invalid kernel entry")?
+    actual.insert("MANIFEST", entry.clone())
+    require(actual == expected, "Slot integrity check failed")?
+    let release = ""
+    let image = false
+    let root = false
+    for line in load(path)?.lines() {
+        if line.starts_with("kernel=") {
+            require(release.is_empty() && line.len() > 7, "Invalid kernel release")?
+            release = line[7..line.len()].clone()
+        } else if line.starts_with("sha256 ") {
+            let fields = line.split_whitespace()
+            require(fields.len() == 3 && actual.get_cloned(fields[1]) == .Some(fields[2].clone()), "Bad kernel asset digest")?
+            if fields[1] == "Image" && !image { image = true }
+            else if fields[1] == "rootfs.ext2" && !root { root = true }
+            else { fail invalid("Unexpected kernel asset") }
+        }
+    }
+    require(image && root && !release.is_empty() && release.len() <= 64 && digit(release.byte(0)), "Incomplete kernel entry")?
+    for i in 0..release.len() {
+        let c = release.byte(i)
+        require(digit(c) || letter(c) || (c >= 65 && c <= 90) || c == 43 || c == 45 || c == 46 || c == 95, "Unsafe kernel release")?
+    }
+    check_release(dir, release)?
+    let tree = "/lib/modules/$release"
+    require(debug(dir, "stat $tree", false)?.contains("Type: directory") &&
+            debug(dir, "stat $tree/modules.dep", false)?.contains("Type: regular"), "Missing module tree for Linux $release")?
+    release
+}
+
+priv fn stage_images(source: str, dest: str, expected: Map<str, str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let temp = capture(["mktemp", "-d", "$dest/.stage.XXXXXXXX"])?.trim()
     defer clean(temp)
-    for name in ["Image", "rootfs.ext2"] {
+    for name in ["Image", "rootfs.ext2", "MANIFEST"] {
+        if !expected.contains(name) { continue }
         let copy = "$temp/$name"
         std.sys.Fs.copy_file("$source/$name", copy)?
         let fd = std.sys.Fs.open(copy, .Read)?
@@ -51,15 +103,20 @@ priv fn stage_images(source: str, dest: str, expected: Map<str, str>) needs { st
         std.sys.Fs.rename(copy, "$dest/$name")?
     }
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dest))?
-    require(hashes(dest)? == expected, "Slot readback failed")?
+    let _ = verify_slot(dest, expected)?
 }
 
 pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
-    require(args.len() == 3 || (args.len() == 5 && args[3] == "--images"),
-            "slots ROOT stage|boot|rollback|status [--images DIR]")?
+    let kernel = args.len() == 5 && args[2] == "stage" && args[3] == "--kernel"
+    require(args.len() == 3 || (args.len() == 5 && args[3] == "--images") || kernel,
+            "slots ROOT stage|boot|rollback|status [--images DIR | --kernel MANIFEST_SHA256]")?
     let root = args[1]
     let op = args[2]
-    let source = if args.len() == 5 { args[4].clone() } else { "bin/nas-full" }
+    let source = if kernel {
+        let id = args[4]
+        require(kernel_id(id), "Expected kernel entry SHA-256")?
+        "$root/kernels/$id"
+    } else if args.len() == 5 { args[4].clone() } else { "bin/nas-full" }
     require(!root.is_empty() && !root.starts_with("-"), "Invalid slot root")?
     std.sys.Fs.make_dir_all(root)?
     let lock = std.sys.Fs.lock_path("$root/.lock")?
@@ -71,6 +128,10 @@ pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pr
         require(state.pending is .None, "Finish the pending trial first")?
         if op == "stage" {
             let expected = hashes(source)?
+            if kernel {
+                expected.insert("MANIFEST", args[4].clone())
+                let _ = verify_slot(source, expected)?
+            }
             let dest = "$root/$other"
             capture(["/bin/test", "!", "-L", dest.clone()])?
             std.sys.Fs.make_dir_all(dest)?
@@ -108,10 +169,23 @@ pub fn slots_cmd(args: Vec<str>) needs { std.sys.Signals, std.sys.Fs, std.sys.Pr
             state.tries -= 1
             commit_slots(path, state)?
         }
+        let expected = state.slots.get_cloned(slot) ?? Map.new()
+        let release = try { verify_slot("$root/$slot", expected)? } catch {
+            err => {
+                if !expected.contains("MANIFEST") || state.pending is .None || state.active is .None { fail err }
+                std.sys.Stdio.eprintln("Invalid trial kernel or modules. Booting the confirmed slot.")
+                let _ = state.slots.remove(slot)
+                state.pending = .None
+                state.tries = 0
+                commit_slots(path, state)?
+                slot = state.active.clone() ?? ""
+                expected = state.slots.get_cloned(slot) ?? Map.new()
+                verify_slot("$root/$slot", expected)?
+            },
+        }
         let dir = "$root/$slot"
-        require(state.slots.get_cloned(slot) == .Some(hashes(dir)?), "Slot integrity check failed")?
-        image_boot(dir, "", true)?
-        require(state.slots.get_cloned(slot) == .Some(hashes(dir)?), "Slot changed during qualification")?
+        image_boot(dir, "", true, release)?
+        require(verify_slot(dir, expected)? == release, "Slot changed during qualification")?
         state.active = .Some(slot)
         state.pending = .None
         state.tries = 0
