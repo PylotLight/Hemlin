@@ -44,7 +44,11 @@ export HEMLIN_NFS_DIR="$tmp/publish"
 export HEMLIN_SAMBA_DIR="$tmp/samba"
 export HEMLIN_ACL_GROUP="staff"
 
-url=http://127.0.0.1:8199
+# The onboarding stage starts its own daemon; the fleet's portal serve
+# owns :8199, so the test takes its own port (HEMLIN_TEST_PORT overrides).
+port="${HEMLIN_TEST_PORT:-18299}"
+export HEMLIN_PORT="$port"
+url="http://127.0.0.1:$port"
 request() { curl -q --noproxy '*' -sS --max-time 5 "$@"; }
 post() { request -f -X POST -H 'content-type: application/json' -d "$2" "$url$1"; }
 
