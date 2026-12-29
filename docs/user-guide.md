@@ -48,11 +48,15 @@ brew tap pylotlight/tap
 brew install hemvm
 ```
 
-Check `hemvm start --help` before using `-k` or `--no-activate`. The 0.3.5 release predates automatic context switching. For the workflow below, build from source and put the resulting binary first on your PATH.
+Check `hemvm start --help` before using `-k` or `--no-activate`. Releases before 0.4.0 predate automatic context switching. For the workflow below, build from source and put the resulting binary first on your PATH.
 
 ### Build from Source (latest `main`)
-From a `hemvm` checkout:
+From a clean `hemvm` checkout (the SDK staging is required there — `workspace.blood` lists `thorn/sdk/*` as members, so `blood run` fails until they exist):
 ```bash
+export BLOOD_TOOLCHAIN=0.0.26
+(cd thorn && ./build.sh --library "$PWD/sdk")
+sed -n 's/.*toolchain: *"\([0-9.]*\)".*/\1/p' workspace.blood | head -1 > thorn/sdk/BLOOD_VERSION
+uname -sm > thorn/sdk/.stamp
 blood run bootstrap.blood
 blood run tools -- build cli
 export PATH="$PWD/bin:$PATH"
