@@ -7,7 +7,9 @@ config=/var/lib/hemlin-seed
 [ ! -L "$config" ] || exit 1
 [ -f "$config" ] || exit 0  # Console installation
 umask 077
-[ "$(stat -c '%u:%a' "$config")" = 0:600 ] || exit 1
+# BusyBox-safe owner/mode check (this BusyBox has no stat applet): the
+# seed runs as root, so -O pins uid 0; ls -ld pins exactly mode 0600.
+{ [ -O "$config" ] && [ "$(ls -ld "$config" | cut -c1-10)" = '-rw-------' ]; } || exit 1
 [ ! -L /var/lib/hemlin-setup-complete ] || exit 1
 {
     IFS= read -r host

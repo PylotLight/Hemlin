@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
   renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -429,6 +429,10 @@ test("USB boot checks the initrd hash and only accepts the expected manifest", (
   const scan=section(init,"for attempt in $(seq 1 20)",'    ram_copy\n');
   assert(!scan.includes('cat "$d/ro"'));
   assert(scan.includes("ro,nodev,nosuid,noexec"));
+  // The guest BusyBox has no stat applet (proven against the release
+  // initramfs): media sizing must stay on wc -c or the boot retries fail.
+  assert(!scan.includes("stat -c"));
+  assert(scan.includes("wc -c < /media/root.sfs"));
   const hash="b".repeat(64);
   const check=section(scan,'awk -v hash='," /media/SHA256SUMS; then");
   const manifest=["root.sfs","esp.img","system.conf"].map(f=>hash+"  "+f+"\n").join("");
@@ -666,13 +670,16 @@ test("installed seed restores volatile settings, enrols SSH once and refuses mal
   const hash = "$y$fixture$0123456789abcdef0123456789abcdef";
   const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey";
   const raw = ["cedar","UTC","pool.ntp.org","alice",hash,key,"static","eth0","192.168.1.5/24","192.168.1.1","192.168.1.1",""].join("\n");
+  // No stat stub: the guest BusyBox lacks the stat applet, so the seed
+  // checks owner/mode with test -O + ls -ld against the real fixture file.
+  assert(!script.includes("stat -c"));
+  const writeSeed = (data: string) => { write("state/hemlin-seed",data); chmodSync(file("state/hemlin-seed"),0o600); };
   const run = () => shell(`
-stat() { echo 0:600; }
 hostname() { echo "hostname $*" >>calls; }
 ip() { echo "ip $*" >>calls; }
 chown() { echo "chown $*" >>calls; }
 ` + script, "start");
-  write("state/hemlin-seed",raw);
+  writeSeed(raw);
   for (const boot of ["live","install","recovery"]) {
     write("run/hemlin-mode",boot);
     assert.equal(run().code,0);
@@ -681,11 +688,11 @@ chown() { echo "chown $*" >>calls; }
   write("run/hemlin-mode","system");
   for (const bad of [raw.replace("UTC","../UTC"),raw.replace("UTC","zone-table"),raw.replace(hash,"plaintext"),
     raw.replace(hash,"$y$short"),raw.replace(key,"command=bad"),raw+"extra\n",raw+"partial",raw.slice(0,30)]) {
-    write("state/hemlin-seed",bad);
+    writeSeed(bad);
     assert.notEqual(run().code,0);
     assert(!exists("state/hemlin-setup-complete") && !exists("run/hemlin-admin"));
   }
-  write("state/hemlin-seed",raw);
+  writeSeed(raw);
   const first=run();
   assert.equal(first.code,0,first.err);
   assert.match(read("calls"),/hostname cedar\nip link set lo up\nip link set eth0 up\nip addr add 192.168.1.5\/24 dev eth0\nip route add default via 192.168.1.1 dev eth0/);
@@ -699,7 +706,7 @@ chown() { echo "chown $*" >>calls; }
   remove("run/hemlin-admin");
   remove("run/hemlin-static");
   write("calls");
-  write("state/hemlin-seed",raw.split("static")[0]+"dhcp\n\n\n\n\n");
+  writeSeed(raw.split("static")[0]+"dhcp\n\n\n\n\n");
   assert.equal(run().code,0);
   assert(exists("run/hemlin-admin") && !exists("state/dropbear/keys/authorized_keys"));
   assert(!read("calls").includes("ip ") && !exists("run/hemlin-static"));

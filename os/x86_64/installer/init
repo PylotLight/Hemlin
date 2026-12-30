@@ -79,7 +79,7 @@ live|install)
             [ -f "$d/ro" ] || continue
             source=/dev/${d##*/}
             mount -t iso9660 -o ro,nodev,nosuid,noexec "$source" /media 2>/dev/null || continue
-            if [ -f /media/root.sfs ] && [ "$(stat -c %s /media/root.sfs)" = "$bytes" ] &&
+            if [ -f /media/root.sfs ] && [ "$(wc -c < /media/root.sfs | tr -d ' ')" = "$bytes" ] &&
                 check_root /media/root.sfs &&
                 awk -v hash="$hash" '
                     NF != 2 || length($1)!=64 || $1 ~ /[^a-f0-9]/ { exit 1 }
