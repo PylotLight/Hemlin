@@ -21,7 +21,7 @@ select_generation() {
 
 load_generation() {
     read -r generation role trial previous < "$selection"
-    case "$role" in runtime|reference) ;; *) exit 1 ;; esac
+    case "$role" in runtime|reference|docker-only|containerd) ;; *) exit 1 ;; esac
     generation_root=/var/lib/thorn/system/generations/$generation
     engine_bin=$generation_root/docker
     nas_bin=$generation_root/nas/bin

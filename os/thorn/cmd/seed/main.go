@@ -27,7 +27,7 @@ type index struct {
 	}
 }
 
-func export(dir string, out output) ([]thorn.File, error) {
+func export(dir, platform string, out output) ([]thorn.File, error) {
 	var files []thorn.File
 	err := filepath.WalkDir(out.Path, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -61,7 +61,7 @@ func export(dir string, out output) ([]thorn.File, error) {
 		if err != nil {
 			return err
 		}
-		f, err := thorn.InspectOutput(src, mode, tmp, filepath.Join(out.Name, rel))
+		f, err := thorn.InspectTarget(src, mode, tmp, filepath.Join(out.Name, rel), platform)
 		err = errors.Join(err, tmp.Close())
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
@@ -77,7 +77,11 @@ func export(dir string, out output) ([]thorn.File, error) {
 }
 
 func publish(project, base, registry, build, indexPath, dest string) error {
-	lock := thorn.Lock{Schema: 1, Platform: "linux-arm64", Registry: registry}
+	platform := os.Getenv("HEMLIN_SEED_PLATFORM")
+	if platform == "" {
+		platform = "linux-arm64"
+	}
+	lock := thorn.Lock{Schema: 1, Platform: platform, Registry: registry}
 	for path, dst := range map[string]*string{
 		filepath.Join(project, "project.js"): &lock.Project, filepath.Join(project, "thorn.lock"): &lock.ThornLock, base: &lock.Base,
 	} {
@@ -147,7 +151,7 @@ func publish(project, base, registry, build, indexPath, dest string) error {
 		for _, dep := range r.Runtime {
 			p.Requires = append(p.Requires, strings.TrimSuffix(dep, "-"+outputs[dep].Name))
 		}
-		p.Files, err = export(dest, o)
+		p.Files, err = export(dest, lock.Platform, o)
 		if err != nil {
 			return err
 		}

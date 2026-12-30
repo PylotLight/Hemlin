@@ -55,7 +55,7 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 	}
 	if !strings.HasPrefix(string(client), "ssh-ed25519 ") || strings.Count(string(client), "\n") != 1 ||
 		!strings.HasSuffix(string(client), "\n") || e.Device != SHA(client) || !digest.MatchString(e.Generation) ||
-		(e.Preset != "runtime" && e.Preset != "reference") ||
+		(e.Preset != "runtime" && e.Preset != "reference" && e.Preset != "docker-only" && e.Preset != "containerd") ||
 		e.Previous == e.Generation ||
 		(string(record) != e.record(e.Generation) && (e.Previous == "" || string(record) != e.record(e.Previous))) {
 		return e, errors.New("state enrollment does not match supervisor")
@@ -63,10 +63,14 @@ func EnrollmentFor(cmdline string, client, record []byte) (Enrollment, error) {
 	return e, nil
 }
 
-// ABI 1 has one supported engine pair. The signed generation pins the
+// ABI 1 has pinned engine versions. The signed generation pins the
 // adapters, nasd and portal build together. No independent NAS worker.
 func (l Lock) Services(preset string) error {
 	switch preset {
+	case "docker-only":
+		return l.checkFiles("docker", "runtime")
+	case "containerd":
+		return l.checkFiles("k3s", "runtime")
 	case "runtime":
 		return l.ServiceSet("docker", "k3s", "runtime")
 	case "reference":
@@ -103,12 +107,21 @@ func (l Lock) ServiceSet(services ...string) error {
 	if err := validateServices(services); err != nil {
 		return err
 	}
+	return l.checkFiles(services...)
+}
+
+// Single-engine presets require matching enrollment. The older catalog
+// schema retains its original service closure rules.
+func (l Lock) checkFiles(services ...string) error {
 	want := make(map[string][]string)
 	for _, service := range services {
 		want[service] = abiFiles[service]
 	}
 	for _, p := range l.Packages {
 		files, ok := want[p.Name]
+		if l.Platform == "linux-amd64" && (p.Name == "docker" || p.Name == "k3s") {
+			return errors.New("AMD64 engine pins have not been qualified")
+		}
 		if !ok || (p.Name == "docker" && p.Version != "29.10.1") ||
 			(p.Name == "k3s" && p.Version != "1.37.4+k3s1") {
 			return fmt.Errorf("unexpected service %s@%s", p.Name, p.Version)

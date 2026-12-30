@@ -134,7 +134,7 @@ func (s Store) verify(dir, id string) error {
 			return err
 		}
 		defer file.Close()
-		actual, err := InspectOutput(file, f.Mode, io.Discard, rel)
+		actual, err := InspectTarget(file, f.Mode, io.Discard, rel, l.Platform)
 		if err != nil {
 			return err
 		}

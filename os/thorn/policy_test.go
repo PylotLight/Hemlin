@@ -37,6 +37,12 @@ func TestServices(t *testing.T) {
 	if l.Services("runtime") != nil || l.Services("reference") == nil {
 		t.Fatal("runtime capabilities")
 	}
+	for i, preset := range []string{"docker-only", "containerd"} {
+		single := Lock{Packages: []Package{l.Packages[i], l.Packages[2]}}
+		if single.Services(preset) != nil || single.Services("runtime") == nil || l.Services(preset) == nil {
+			t.Fatal("invalid single-engine closure", preset)
+		}
+	}
 	l.Packages = append(l.Packages, Package{Name: "nas", Files: []File{
 		{"bin/hemlin-nasd", "", 1, 0555}, {"restore-nas", "", 1, 0444}, {"web/portal/index.html", "", 1, 0444},
 	}})

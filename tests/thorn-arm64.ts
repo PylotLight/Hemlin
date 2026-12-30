@@ -80,7 +80,12 @@ function recipe(tmp: string, version: string) {
   cpSync(join(source, engine ? "docker" : "k3s"), project, { recursive: true });
   const path = join(project, "project.js");
   let script = readFileSync(path, "utf8");
-  if (version.startsWith("docker+k3s")) {
+  if (version === "docker+runtime" || version === "k3s+runtime") {
+    const name = version.split("+")[0];
+    script = readFileSync(join(source, name, "project.js"), "utf8").replace("export default", "const " + name + " =") +
+      adapter(tmp, "runtime", { "package/workloads": join(virt, "workloads") }) +
+      "export default [" + name + ", runtime]\n";
+  } else if (version.startsWith("docker+k3s")) {
     script = script.replace("export default", "const docker =") +
       readFileSync(join(source, "k3s/project.js"), "utf8").replace("export default", "const k3s =");
     if (version.includes("+runtime")) script += adapter(tmp, "runtime", { "package/workloads": join(virt, "workloads") });
@@ -130,6 +135,8 @@ function fixture(tmp: string, version: string, header: string, key: string) {
   const byName = new Map(packages.map(p => [p.Name, p]));
   if (engine) {
     assert.deepEqual(packages.map(p => p.Name).sort(), version.split("+").sort());
+  }
+  if (byName.has("docker")) {
     const bundle = byName.get("docker")!;
     assert.equal(bundle.Version, "29.10.1");
     assert.deepEqual(bundle.Files.map(f => f.Path).sort(), [...engineFiles].sort());
@@ -174,6 +181,15 @@ function nativeServices(tmp: string, header: string, key: string) {
       assert(!existsSync(join(opts.publish, path)), "Output already exists: " + path);
     for (const [preset, name] of presets)
       cpSync(join(tmp, "seed-" + name), join(opts.publish, preset + "-seed"), { recursive: true });
+    if (process.env.HEMLIN_EXPERIMENTAL_SEEDS === "1") {
+      for (const [preset, name] of [["docker-only", "docker+runtime"], ["containerd", "k3s+runtime"]]) {
+        const { seed, generation } = fixture(tmp, name, header, key);
+        const dest = join(opts.publish, preset + "-seed");
+        assert(!existsSync(dest), "Refusing to replace " + dest);
+        cpSync(seed, dest, { recursive: true });
+        published += `${preset} ${generation}\n`;
+      }
+    }
     cpSync(join(tmp, "cache"), join(opts.publish, "cache"), { recursive: true });
     writeFileSync(join(opts.publish, "generations.txt"), published, { flag: "wx" });
   }

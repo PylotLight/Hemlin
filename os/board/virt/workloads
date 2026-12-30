@@ -26,19 +26,29 @@ echo 1 >/proc/sys/net/ipv4/ip_forward
 echo 1 >/proc/sys/net/bridge/bridge-nf-call-iptables
 export HOME=/run/root
 mkdir -p "$HOME"
-dockerd --group probe --pidfile /run/dockerd.pid \
-    --exec-opt native.cgroupdriver=cgroupfs >/run/dockerd.log 2>&1 &
-docker_pid=$!
-for attempt in $(seq 1 90); do
-    kill -0 "$docker_pid" || { tail /run/dockerd.log; exit 1; }
-    if docker info >/dev/null 2>&1; then break; fi
-    sleep 1
-done
-docker info >/dev/null
-if [ -f /run/hemlin-selection ]; then
-    test "$(curl -qfsS --max-time 5 --unix-socket /var/run/docker.sock http://localhost/_ping)" = OK
+# The immutable supervisor sets the preset from authenticated enrollment.
+preset=${HEMLIN_WORKLOAD_PRESET:-runtime}
+case "$preset" in
+    runtime|reference) ;;
+    docker-only) [ "$mode" = on ] || [ "$mode" = off ] || exit 1; mode=off ;;
+    containerd) [ "$mode" = on ] || exit 1 ;;
+    *) exit 1 ;;
+esac
+if [ "$preset" != containerd ]; then
+    dockerd --group probe --pidfile /run/dockerd.pid \
+        --exec-opt native.cgroupdriver=cgroupfs >/run/dockerd.log 2>&1 &
+    docker_pid=$!
+    for attempt in $(seq 1 90); do
+        kill -0 "$docker_pid" || { tail /run/dockerd.log; exit 1; }
+        if docker info >/dev/null 2>&1; then break; fi
+        sleep 1
+    done
+    docker info >/dev/null
+    if [ -f /run/hemlin-selection ]; then
+        test "$(curl -qfsS --max-time 5 --unix-socket /var/run/docker.sock http://localhost/_ping)" = OK
+    fi
+    echo HEMLIN_DOCKER_READY
 fi
-echo HEMLIN_DOCKER_READY
 # This runs before kubelet can mount any pod volumes. Retain local-path data
 # separately from the cluster database. Never prune Docker images or volumes.
 clear_cluster() {
@@ -73,7 +83,9 @@ mount -o bind /var/lib/rancher/node /etc/rancher/node
     trap 'echo "hemlin-workloads: supervisor INT (child $child)" >>/run/k3s.log; kill -TERM "$child" 2>/dev/null; exit 0' INT
     trap 'echo "hemlin-workloads: supervisor HUP (child $child)" >>/run/k3s.log; kill -TERM "$child" 2>/dev/null; exit 0' HUP
     while :; do
-        k3s server --docker --node-name=hemlin --flannel-iface=eth0 \
+        set -- --docker
+        if [ "$preset" = containerd ]; then set --; fi
+        k3s server "$@" --node-name=hemlin --flannel-iface=eth0 \
             --disable=traefik --prefer-bundled-bin --kubelet-arg=cgroup-driver=cgroupfs \
             --write-kubeconfig-mode=0600 >>/run/k3s.log 2>&1 &
         child=$!
@@ -94,8 +106,8 @@ for attempt in $(seq 1 180); do
     if k3s kubectl --request-timeout=5s get node hemlin \
        -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null | grep -qx True; then
         if [ -f /run/hemlin-selection ]; then
-            case "$(k3s kubectl --request-timeout=5s get node hemlin -o 'jsonpath={.status.nodeInfo.containerRuntimeVersion}' 2>/dev/null)" in
-                docker://*) stable=$((stable + 1)) ;;
+            case "$preset:$(k3s kubectl --request-timeout=5s get node hemlin -o 'jsonpath={.status.nodeInfo.containerRuntimeVersion}' 2>/dev/null)" in
+                containerd:containerd://*|runtime:docker://*|reference:docker://*) stable=$((stable + 1)) ;;
                 *) stable=0 ;;
             esac
             if [ "$stable" -lt 3 ]; then sleep 2; continue; fi

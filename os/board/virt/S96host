@@ -42,7 +42,7 @@ if [ "$1" = stop ]; then
         fi
     done
     sync
-    if [ "$role" = runtime ] || [ "$role" = reference ]; then
+    if [ "$role" = runtime ] || [ "$role" = reference ] || [ "$role" = docker-only ] || [ "$role" = containerd ]; then
         if [ "$role" = reference ] && grep -q ' /run/hemlin-data ' /proc/mounts; then
             umount /run/hemlin-data
         fi
@@ -215,7 +215,7 @@ if "$v2"; then
         echo HEMLIN_WORKLOADS_FAILED
         exit 1
     fi
-    /bin/sh "$generation_root/runtime/workloads" || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
+    HEMLIN_WORKLOAD_PRESET="$role" /bin/sh "$generation_root/runtime/workloads" || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
     echo "$generation" >/run/hemlin-services-ready
 elif [ "$role" = runtime ]; then
     /usr/libexec/hemlin-workloads || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }

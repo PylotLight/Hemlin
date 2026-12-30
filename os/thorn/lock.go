@@ -63,7 +63,7 @@ func decode(data []byte, v any) error {
 }
 
 func (l Lock) Validate() error {
-	if l.Schema != 1 || l.Platform != "linux-arm64" || !commit.MatchString(l.Registry) || len(l.Packages) == 0 {
+	if l.Schema != 1 || (l.Platform != "linux-arm64" && l.Platform != "linux-amd64") || !commit.MatchString(l.Registry) || len(l.Packages) == 0 {
 		return errors.New("unsupported system package set")
 	}
 	for _, d := range []string{l.Base, l.Project, l.ThornLock, l.CacheIndex} {
@@ -103,6 +103,15 @@ func (l Lock) Validate() error {
 type Trust struct {
 	Base string
 	Key  ed25519.PublicKey
+	// Platform is selected by the trusted importer, never the downloaded lock.
+	Platform string
+}
+
+func (t Trust) platform() string {
+	if t.Platform == "" {
+		return "linux-arm64"
+	}
+	return t.Platform
 }
 
 func (t Trust) authenticate(id string, data, sig []byte) (Lock, error) {
@@ -112,6 +121,9 @@ func (t Trust) authenticate(id string, data, sig []byte) (Lock, error) {
 	}
 	if err := decode(data, &l); err != nil {
 		return l, err
+	}
+	if l.Platform != t.platform() {
+		return l, errors.New("wrong deployment platform")
 	}
 	if l.Base != t.Base {
 		return l, errors.New("wrong base manifest")
@@ -124,7 +136,7 @@ func (t Trust) authenticate(id string, data, sig []byte) (Lock, error) {
 // never arbitrary shared objects or programs requiring an interpreter.
 const staticRunc = "a10943ce47bc222424a675b90a215ca9fbba240c1043b4bbbf230ad6ba52f3de"
 
-// No loader overlays: accept only static AArch64 executables. Data assets
+// No loader overlays: accept only static target executables. Data assets
 // (including kernel images) are non-executable here, never boot-authorized.
 func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
 	return InspectOutput(file, mode, dst, "")
@@ -133,7 +145,19 @@ func Inspect(file *os.File, mode fs.FileMode, dst io.Writer) (File, error) {
 // The signed NAS daemon is the only dynamic program in ABI 1. It runs
 // unprivileged against the immutable base's loader and libc.
 func InspectOutput(file *os.File, mode fs.FileMode, dst io.Writer, path string) (File, error) {
+	return InspectTarget(file, mode, dst, path, "linux-arm64")
+}
+
+func InspectTarget(file *os.File, mode fs.FileMode, dst io.Writer, path, platform string) (File, error) {
 	var result File
+	machine := elf.EM_AARCH64
+	switch platform {
+	case "linux-amd64":
+		machine = elf.EM_X86_64
+	case "linux-arm64":
+	default:
+		return result, errors.New("unsupported target")
+	}
 	st, err := file.Stat()
 	if err != nil {
 		return result, err
@@ -149,11 +173,11 @@ func InspectOutput(file *os.File, mode fs.FileMode, dst io.Writer, path string) 
 		}
 		defer bin.Close()
 		pie = bin.Type == elf.ET_DYN
-		if bin.Machine != elf.EM_AARCH64 || bin.Class != elf.ELFCLASS64 || bin.Data != elf.ELFDATA2LSB || (!pie && bin.Type != elf.ET_EXEC) {
-			return result, errors.New("expected ARM64 ELF executable")
+		if bin.Machine != machine || bin.Class != elf.ELFCLASS64 || bin.Data != elf.ELFDATA2LSB || (!pie && bin.Type != elf.ET_EXEC) {
+			return result, fmt.Errorf("expected %s ELF executable", platform)
 		}
 		load := false
-		nasd := path == "nas/bin/hemlin-nasd" && !pie
+		nasd := platform == "linux-arm64" && path == "nas/bin/hemlin-nasd" && !pie
 		interp, dynamic := false, false
 		for _, ph := range bin.Progs {
 			if nasd && ph.Type == elf.PT_INTERP {
@@ -205,6 +229,9 @@ func InspectOutput(file *os.File, mode fs.FileMode, dst io.Writer, path string) 
 		return result, errors.New("file changed during copy")
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
+	if pie && platform != "linux-arm64" {
+		return result, errors.New("unqualified AMD64 PIE")
+	}
 	if pie && sum != staticRunc {
 		return result, errors.New("unqualified ARM64 PIE")
 	}

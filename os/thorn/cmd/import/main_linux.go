@@ -1,3 +1,5 @@
+//go:build amd64 || arm64
+
 // The virt bootstrap installs only this command. No private key, network,
 // shell, recipe engine, filesystem initialization or arbitrary destination.
 package main
@@ -10,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -111,7 +114,7 @@ func prepare() error {
 	}
 	defer dir.Close()
 	a, b := [2]byte{'a'}, [2]byte{'b'}
-	_, _, errno := syscall.Syscall6(syscall.SYS_RENAMEAT2, dir.Fd(), uintptr(unsafe.Pointer(&a[0])), dir.Fd(), uintptr(unsafe.Pointer(&b[0])), 2, 0)
+	_, _, errno := syscall.Syscall6(renameat2, dir.Fd(), uintptr(unsafe.Pointer(&a[0])), dir.Fd(), uintptr(unsafe.Pointer(&b[0])), 2, 0)
 	if errno != 0 {
 		return fmt.Errorf("profile exchange: %w", errno)
 	}
@@ -144,7 +147,7 @@ func run(verb, id string) error {
 	if err != nil {
 		return err
 	}
-	store := thorn.Store{Root: root, Trust: thorn.Trust{Key: key, Base: thorn.SHA(base)}}
+	store := thorn.Store{Root: root, Trust: thorn.Trust{Key: key, Base: thorn.SHA(base), Platform: "linux-" + runtime.GOARCH}}
 	if verb == "boot" || verb == "finish" {
 		args, err := os.ReadFile("/proc/cmdline")
 		if err != nil {

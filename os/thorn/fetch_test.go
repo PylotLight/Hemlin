@@ -37,7 +37,7 @@ func releaseFixture(t *testing.T) (Trust, ed25519.PrivateKey, Lock) {
 	l := Lock{1, "linux-arm64", base, strings.Repeat("a", 40), base, base, base, []Package{
 		{"portal", "1", f.SHA256, []string{}, []File{f, {"copy.html", f.SHA256, 5, 0444}}},
 	}}
-	return Trust{base, pub}, key, l
+	return Trust{Base: base, Key: pub}, key, l
 }
 
 func TestFetchAndStage(t *testing.T) {

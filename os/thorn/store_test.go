@@ -71,7 +71,7 @@ func TestPrivateStageAndRollback(t *testing.T) {
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	must(err)
 	base := SHA([]byte("base"))
-	s := Store{root, Trust{base, pub}}
+	s := Store{root, Trust{Base: base, Key: pub}}
 	seed := t.TempDir()
 	put := func(name string, b []byte) { must(os.WriteFile(filepath.Join(seed, name), b, 0600)) }
 	sign := func(b []byte) string {

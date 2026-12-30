@@ -23,6 +23,7 @@ type Deployment struct {
 // VerifiedCatalog keeps the signed allowlists private after authentication.
 type VerifiedCatalog struct {
 	base     string
+	platform string
 	services map[string][]string
 }
 
@@ -46,10 +47,10 @@ func (t Trust) VerifyCatalog(pin string, data, sig []byte) (*VerifiedCatalog, er
 	if err := decode(data, &c); err != nil {
 		return nil, err
 	}
-	if c.Schema != 1 || c.Platform != "linux-arm64" || !digest.MatchString(c.Base) || c.Base != t.Base || len(c.Deployments) == 0 {
+	if c.Schema != 1 || c.Platform != t.platform() || (c.Platform != "linux-arm64" && c.Platform != "linux-amd64") || !digest.MatchString(c.Base) || c.Base != t.Base || len(c.Deployments) == 0 {
 		return nil, errors.New("incompatible or empty catalog")
 	}
-	v := &VerifiedCatalog{base: c.Base, services: make(map[string][]string)}
+	v := &VerifiedCatalog{base: c.Base, platform: c.Platform, services: make(map[string][]string)}
 	for _, d := range c.Deployments {
 		if !digest.MatchString(d.Generation) || v.services[d.Generation] != nil {
 			return nil, errors.New("invalid or duplicate catalog generation")
@@ -65,7 +66,7 @@ func (t Trust) VerifyCatalog(pin string, data, sig []byte) (*VerifiedCatalog, er
 // Authorize checks the exact lock bytes and the permitted service closure.
 // Callers also authenticate the deployment's own signature independently.
 func (v *VerifiedCatalog) Authorize(l Lock) error {
-	if v == nil || l.Base != v.base {
+	if v == nil || l.Base != v.base || l.Platform != v.platform {
 		return errors.New("catalog base mismatch")
 	}
 	if err := l.Validate(); err != nil {

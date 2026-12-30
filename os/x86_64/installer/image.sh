@@ -61,7 +61,7 @@ ln -s busybox init/bin/sh
 install -m755 os/x86_64/installer/init init/init
 sha256sum tree/root.sfs | cut -d' ' -f1 > init/hash
 stat -c%s tree/root.sfs > init/bytes
-for mod in virtio_pci virtio_blk virtio_net ahci sd_mod sr_mod nvme xhci_pci usb_storage usbhid \
+for mod in virtio_pci virtio_blk virtio_net igc vmd ahci sd_mod sr_mod nvme xhci_pci usb_storage usbhid \
            loop isofs squashfs vfat nls_cp437 nls_iso8859_1 nls_utf8 af_packet ext4 zfs; do
     modprobe -d "$PWD/hw" -S "$kernel_ver" --show-depends "$mod" >> deps
 done
@@ -116,6 +116,14 @@ awk '
     END { exit !(efi == 1 && gpt_esp == 1) }
 ' <<<"$map" || { echo "unexpected ISO boot map" >&2; exit 1; }
 
+# Record modules present in the initrd. Built-ins need separate evidence.
+zfs_version=$(modinfo -F version init/modules/zfs.ko)
+[[ "$zfs_version" =~ ^[0-9a-zA-Z.+_-]+$ && "$kernel_ver" =~ ^[0-9a-zA-Z.+_-]+$ ]]
+{
+    printf '{"architecture":"x86_64","kernel":"%s","zfs":"%s","modules":[' "$kernel_ver" "$zfs_version"
+    awk -F/ '{sub(/[.]ko$/, "", $NF); printf "%s\"%s\"", NR==1?"":",", $NF}' init/load
+    printf ']}\n'
+} > out/capabilities.json
 iso_sha=$(sha256sum "out/$iso_name" | awk '{print $1}')
 cat > out/MANIFEST <<EOF
 product=hemlin-os
@@ -127,5 +135,5 @@ kernel=$kernel_ver
 bootloader=limine-v10
 sha256 $iso_name $iso_sha
 EOF
-(cd out && sha256sum "$iso_name" MANIFEST > SHA256SUMS)
+(cd out && sha256sum "$iso_name" capabilities.json MANIFEST > SHA256SUMS)
 tar -C out -cf - . >&3
