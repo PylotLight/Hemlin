@@ -230,3 +230,22 @@ inventory, disks, shares, users and jobs become blood-web pages, their
 forms, confirmations and job verbs become islands (the todo/crud
 pattern), with the overview island as the template. Tiers stay honest:
 chrome is Tier 0/1, live data Tier 2.
+
+## Addendum — SPA routing, OMV nav & queued glass overhaul (2026-12-30)
+
+Owner feedback after booting the x86_64 live portal:
+
+- **No-flash navigation:** replace per-page full document reloads (which
+  re-instantiate `live.wasm` on every sidebar click) with a persistent shell +
+  client-side router (`pushState`/`popstate`) sharing one WASM instance and
+  state cache.
+- **Navigation hierarchy:** align with OMV (`Dashboard`, `System` [replacing
+  "Host controls"], `Network`, `Storage`, `Services`, `Users`, `Diagnostics`
+  [including `Jobs`], bottom `Account`).
+- **Setup-first sequencing:** implement the browser-based first-boot installer
+  (RAM `copytoram` + privileged installer worker + reboot into `nas-full`)
+  before visual polish. See [nas-backlog.md](nas-backlog.md) Phases A–D.
+- **Queued visual overhaul (Phase D):** glassy dark dashboard inspired by
+  ZimaOS/CasaOS paired with the existing Surffish `fishkit_ui` tokens, a clean
+  two-column System/Settings panel, and a centered frosted-glass login /
+  first-boot setup wizard card with `prefers-reduced-transparency` fallback.

@@ -10,7 +10,8 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/PylotLight/hemlin/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/PylotLight/hemlin/actions/workflows/ci.yml)
 [![Native](https://img.shields.io/badge/built%20on-Buildroot%20%2B%20Blood-47848F?style=flat-square)](#how-it-works)
 
-[![Download for x86_64](https://img.shields.io/badge/Download-x86_64%20ISO%20%2F%20IMG-0A84FF?style=for-the-badge)](https://github.com/PylotLight/hemlin/releases/latest)
+[![Download x86_64 ISO](https://img.shields.io/badge/Download-x86__64%20ISO%20%2F%20IMG%20(v0.3.0)-0A84FF?style=for-the-badge)](https://github.com/PylotLight/hemlin/releases/tag/v0.3.0)
+[![ARM64 Bootstrap](https://img.shields.io/badge/ARM64-Bootstrap%20(latest)-47848F?style=for-the-badge)](https://github.com/PylotLight/hemlin/releases/latest)
 [![Run it with HemVM](https://img.shields.io/badge/Run%20it%20with-HemVM-FBB040?style=for-the-badge)](https://github.com/PylotLight/hemvm)
 
 [Quick start](#quick-start) · [What it does](#what-it-does) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Get it](#get-it) · [FAQ](#faq) · [Documentation](#documentation)
@@ -31,7 +32,7 @@ The `nas-full` image and the `reference` deployment include a local portal for m
 
 ## Quick start
 
-**On a Mac** download the x86_64 live ISO and matching MANIFEST from the [release](https://github.com/PylotLight/hemlin/releases/latest). Keep them together and run this from the download directory with HemVM and QEMU installed.
+**On a Mac** download the x86_64 live ISO and matching MANIFEST from the [v0.3.0 release](https://github.com/PylotLight/hemlin/releases/tag/v0.3.0). Keep them together and run this from the download directory with HemVM and QEMU installed.
 
 ```bash
 hemvm load iso --iso hemlin-os-0.3.0-x86_64-live.iso --check
@@ -79,7 +80,10 @@ Hemlin OS with the NAS portal enabled
 
 ## Get it
 
-Downloads are on [GitHub Releases](https://github.com/PylotLight/hemlin/releases/latest) — a versioned image set per architecture/profile with a MANIFEST, for example `hemlin-os-<version>-x86_64-live.{iso,img,MANIFEST}`.
+Downloads are on [GitHub Releases](https://github.com/PylotLight/hemlin/releases) — split by target:
+
+- **ARM64 bootstrap + Thorn seeds (latest, `v0.4.1`)** — on the [latest release](https://github.com/PylotLight/hemlin/releases/latest), fetched and verified automatically by [HemVM](https://github.com/PylotLight/hemvm).
+- **x86_64 live ISO / IMG (`v0.3.0`)** — on the [v0.3.0 release](https://github.com/PylotLight/hemlin/releases/tag/v0.3.0) (`hemlin-os-0.3.0-x86_64-live.{iso,img,MANIFEST}`).
 
 - **Mac** — use `hemvm load iso` for x86_64 or [enroll a signed ARM64 bootstrap](docs/user-guide.md#5-dynamic-os-customization-minimal-base--thorn-presets).
 - **PC / NAS / USB:** download the x86_64 live ISO, verify it against the release MANIFEST (`sha256sum` against the `.MANIFEST` file), write it to USB or boot it in your hypervisor of choice, and follow the [hardware install runbook](docs/nas-hardware-install.md).
