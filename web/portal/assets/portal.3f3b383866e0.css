@@ -21,14 +21,15 @@
   --hover-bg:    rgba(255, 255, 255, 0.04);
   --press-bg:    rgba(255, 255, 255, 0.09);
   --selected-bg: rgba(255, 255, 255, 0.08);
-  /* liquid glass material */
-  --glass:      blur(26px) saturate(145%);
-  --chrome:     rgba(13, 22, 33, 0.82);
-  --panel:      rgba(183, 211, 238, 0.058);
-  --well:       rgba(8, 13, 21, 0.34);
-  --scrim:      rgba(7, 11, 17, 0.68);
-  --hairline:   rgba(255, 255, 255, 0.10);
-  --rim:        rgba(255, 255, 255, 0.13);
+  /* liquid glass material — CasaOS / ZimaOS frosted translucency */
+  --glass:      blur(32px) saturate(185%);
+  --chrome:     rgba(20, 31, 46, 0.44);
+  --panel:      rgba(220, 236, 255, 0.085);
+  --well:       rgba(6, 12, 22, 0.36);
+  --scrim:      rgba(5, 10, 18, 0.56);
+  --hairline:   rgba(255, 255, 255, 0.14);
+  --rim:        rgba(255, 255, 255, 0.22);
+  --spec:       inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 1px 0 0 rgba(255, 255, 255, 0.08);
   /* geometry */
   --r-panel: 16px;
   --r-card:  14px;
@@ -85,11 +86,13 @@ body {
   font: 14px/1.48 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
-  background-color: #0b121c;
+  background-color: #07111e;
   background-image:
-    radial-gradient(64% 48% at 18% -6%, rgba(74, 152, 186, 0.26), transparent 68%),
-    radial-gradient(52% 42% at 88% 8%, rgba(92, 128, 190, 0.18), transparent 70%),
-    radial-gradient(58% 40% at 50% 105%, rgba(44, 96, 124, 0.14), transparent 72%);
+    radial-gradient(58% 48% at 14% 12%, rgba(56, 189, 218, 0.34), transparent 64%),
+    radial-gradient(52% 46% at 86% 18%, rgba(99, 130, 246, 0.28), transparent 66%),
+    radial-gradient(46% 42% at 62% 88%, rgba(45, 212, 191, 0.22), transparent 64%),
+    radial-gradient(44% 38% at 20% 92%, rgba(59, 91, 168, 0.24), transparent 66%),
+    linear-gradient(160deg, #0b1929 0%, #07101c 55%, #0c1726 100%);
   background-attachment: fixed;
 }
 
@@ -883,9 +886,11 @@ select.field option { background: #121924; color: var(--text); font-family: inhe
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(58% 48% at 64% 42%, rgba(68, 138, 178, 0.28), transparent 68%),
-    radial-gradient(45% 40% at 22% 58%, rgba(72, 108, 160, 0.18), transparent 70%),
-    #0a1019;
+    radial-gradient(52% 46% at 24% 26%, rgba(56, 189, 218, 0.42), transparent 62%),
+    radial-gradient(48% 44% at 78% 24%, rgba(108, 122, 244, 0.34), transparent 64%),
+    radial-gradient(52% 46% at 64% 82%, rgba(45, 212, 191, 0.28), transparent 64%),
+    radial-gradient(42% 38% at 18% 84%, rgba(37, 99, 175, 0.30), transparent 65%),
+    linear-gradient(155deg, #0b1b2c 0%, #07111e 52%, #0e1a2c 100%);
 }
 .login-platter-svg {
   width: 100%;
@@ -918,12 +923,47 @@ select.field option { background: #121924; color: var(--text); font-family: inhe
 }
 
 main.nas-login, .setup > section {
-  background: var(--chrome);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(16, 27, 42, 0.46) 100%);
   backdrop-filter: var(--glass);
   -webkit-backdrop-filter: var(--glass);
-  border-color: var(--rim);
-  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  box-shadow: var(--spec), 0 32px 84px rgba(0, 0, 0, 0.44);
 }
+.setup .field, .login-input {
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.setup .field:focus-visible, .login-input:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.10);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(126, 232, 218, 0.22);
+}
+.ssh-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.disk-row { cursor: pointer; transition: background 120ms ease; }
+.disk-row:hover { background: rgba(255, 255, 255, 0.06); }
+.disk-row.selected { background: rgba(126, 232, 218, 0.14); box-shadow: inset 3px 0 0 var(--accent); }
+.disk-row.disabled { cursor: not-allowed; opacity: 0.68; }
+.preview-banner {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 10px 14px;
+  border-radius: var(--r-card);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+  font-size: 13px; color: var(--text);
+}
+.preview-banner .pill { margin-left: auto; }
+.log-help {
+  margin-top: 10px; padding: 10px 12px; border-radius: var(--r-ctl);
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--hairline);
+  font-size: 12.5px; color: var(--muted); line-height: 1.5;
+}
+.log-help code { font-family: var(--mono); color: var(--accent); }
 main.nas-login { width: min(400px, 100%); margin: 0; padding: 28px; }
 main.nas-login h2 {
   margin: 0 0 18px;

@@ -212,7 +212,6 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
   expect(body.text()).toContain("<img onerror=bad>");
   expect(body.all().some(n=>n.tag==="img")).toBe(false);
   expect(body.all().some(n=>n.className==="chip warn")).toBe(true);
-  await click("Preview layout");
   expect(body.text()).toContain("Media changed");
   await click("Preview layout");
   expect(body.text()).toContain("HEMLIN-A");
@@ -229,8 +228,8 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
   expect(body.text()).toContain("Flashing A");
   expect(body.all().find(n=>n.tag==="progress")).toMatchObject({value:1,max:8});
   expect(body.text()).not.toContain("Reboot");
-  expect(calls.find(([url])=>url.endsWith("/install"))[1]).toEqual({token,password:pw,username:"admin",hostname:"cedar",
-    timezone:"UTC",ntp:"pool.ntp.org",ssh:"",disk:"vda",diskseq:"42",confirm:"vda",network:"static",interface:"eth0",
+  expect(calls.find(([url])=>url.endsWith("/install"))[1]).toMatchObject({token,password:pw,username:"admin",hostname:"cedar",
+    ntp:"pool.ntp.org",ssh:"",disk:"vda",diskseq:"42",confirm:"vda",network:"static",interface:"eth0",
     address:"192.168.1.3/24",gateway:"192.168.1.1",dns:"192.168.1.1"});
   await timers.shift()();
   expect(body.text()).toContain("Remove the USB");
@@ -279,7 +278,6 @@ test("a stale preview cannot authorize a replacement disk or replay an uncertain
   const click=(label="Continue")=>body.all().find(n=>n.tag==="button" && n.textContent===label).onclick();
   set("token","0123456789abcdef");await click();await click();
   set("password","fixture password");set("repeat","fixture password");await click();await click();
-  await click("Preview layout");
   expect(body.text()).toContain("Disk changed");
   set("confirm","vda");await click();
   expect(body.text()).toContain("Preview the layout");

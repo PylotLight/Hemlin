@@ -1149,6 +1149,105 @@ function setupError(key,v,plan) {
   return "";
 }
 
+function defaultTimeZones() {
+  const fallback = [
+    "UTC", "Australia/Melbourne", "Australia/Sydney", "Australia/Brisbane",
+    "Australia/Perth", "Australia/Adelaide", "Pacific/Auckland",
+    "Asia/Tokyo", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Seoul",
+    "Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Berlin",
+    "Europe/Amsterdam", "Europe/Stockholm", "Europe/Zurich",
+    "America/New_York", "America/Chicago", "America/Denver",
+    "America/Los_Angeles", "America/Toronto", "America/Vancouver",
+  ];
+  try {
+    const supported = Intl.supportedValuesOf?.("timeZone");
+    if (Array.isArray(supported) && supported.length) return supported.includes("UTC") ? supported : ["UTC", ...supported];
+  } catch {}
+  return fallback;
+}
+
+function browserTimeZone() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && /^[\w+-]+(\/[\w+-]+)*$/.test(tz)) return tz;
+  } catch {}
+  return "UTC";
+}
+
+function sshBytes(bytes) {
+  const out = new Uint8Array(4 + bytes.length);
+  new DataView(out.buffer).setUint32(0, bytes.length, false);
+  out.set(bytes, 4);
+  return out;
+}
+
+function concatBytes(...parts) {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return out;
+}
+
+function encodeOpenSshEd25519Public(rawPub, comment) {
+  const enc = new TextEncoder();
+  const body = concatBytes(sshBytes(enc.encode("ssh-ed25519")), sshBytes(rawPub));
+  let bin = "";
+  for (const byte of body) bin += String.fromCharCode(byte);
+  const safeComment = comment ? " " + comment.replace(/[^\x21-\x7e]/g, "-") : "";
+  return "ssh-ed25519 " + btoa(bin) + safeComment;
+}
+
+function encodeOpenSshEd25519Private(rawPub, pkcs8, comment) {
+  if (rawPub.length !== 32 || pkcs8.length < 48 || pkcs8[14] !== 0x04 || pkcs8[15] !== 0x20) {
+    throw Error("Unsupported Ed25519 key encoding");
+  }
+  const seed = pkcs8.slice(16, 48);
+  const enc = new TextEncoder();
+  const keyType = enc.encode("ssh-ed25519");
+  const safeComment = enc.encode((comment || "").replace(/[^\x20-\x7e]/g, "-"));
+  const pubBlob = concatBytes(sshBytes(keyType), sshBytes(rawPub));
+  const check = new Uint8Array(4);
+  crypto.getRandomValues(check);
+  const privRaw = concatBytes(
+    check, check,
+    sshBytes(keyType),
+    sshBytes(rawPub),
+    sshBytes(concatBytes(seed, rawPub)),
+    sshBytes(safeComment),
+  );
+  const padLen = (8 - (privRaw.length % 8)) % 8;
+  const pad = new Uint8Array(padLen);
+  for (let i = 0; i < padLen; i++) pad[i] = i + 1;
+  const count = new Uint8Array([0, 0, 0, 1]);
+  const magic = enc.encode("openssh-key-v1\0");
+  const body = concatBytes(
+    magic,
+    sshBytes(enc.encode("none")),
+    sshBytes(enc.encode("none")),
+    sshBytes(new Uint8Array(0)),
+    count,
+    sshBytes(pubBlob),
+    sshBytes(concatBytes(privRaw, pad)),
+  );
+  let bin = "";
+  for (const byte of body) bin += String.fromCharCode(byte);
+  const b64 = btoa(bin).match(/.{1,70}/g)?.join("\n") || "";
+  return "-----BEGIN OPENSSH PRIVATE KEY-----\n" + b64 + "\n-----END OPENSSH PRIVATE KEY-----\n";
+}
+
+function downloadTextFile(name, text) {
+  const blob = new Blob([text], {type: "application/octet-stream"});
+  const url = URL.createObjectURL(blob);
+  const a = el("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // Setup secrets live only in this closure. No URL, local storage or job
 // payload carries them. Refreshing a running installation resumes its job.
 function setupWizard(boot) {
@@ -1157,7 +1256,7 @@ function setupWizard(boot) {
   document.body.replaceChildren(box);
   const titles=["Welcome to Hemlin","System identity","Admin account","Network",
     "Install disk","Data storage","Review and install","Finish and reboot"];
-  const data={hostname:"hemlin",timezone:"UTC",ntp:"pool.ntp.org",username:"admin",network:"dhcp"};
+  const data={hostname:"hemlin",timezone:browserTimeZone(),ntp:"pool.ntp.org",username:"admin",network:"dhcp"};
   let step=0, plan=null, busy=false, generation=0;
   function page(title) {
     generation++;
@@ -1218,7 +1317,21 @@ function setupWizard(boot) {
         if (job.state==="done") {finish();return;}
         if (job.state!=="running") {
           delete data.token;
-          status.textContent="Installation stopped. Inspect the console and disk before trying again.";
+          const help=el("div",null,"log-help");
+          help.append(
+            el("strong","Where to find full logs: "),
+            el("span","On HemVM, check "),
+            el("code","~/.hemvm/<vm>/serial.log"),
+            el("span"," (or "),
+            el("code","hemvm logs"),
+            el("span","). On a bare-metal NAS, check the attached monitor or serial console ("),
+            el("code","ttyS0"),
+            el("span",")."),
+          );
+          status.textContent="Installation stopped. Review the error above and disk state before trying again.";
+          const back=button("Back to setup",()=>{step=4;draw();},"pill ghost");
+          panel.append(help,el("div",null,"nas-nav"));
+          panel.lastChild.append(back);
           return;
         }
         status.textContent="Keep the system powered on.";
@@ -1266,23 +1379,85 @@ function setupWizard(boot) {
       return f;
     }
     if (step===0) {
-      content.append(note((boot.copytoram?"Running from RAM":"Boot media still in use")+" · "+(boot.boot_source || "Source unknown")));
+      content.append(note((boot.copytoram?"Running from RAM — boot media can be safely removed":"Boot media still in use")+" · "+(boot.boot_source || "Source unknown")));
       if (!boot.worker_connected || !window.isSecureContext) {
-        content.append(note(!boot.worker_connected?"Installer worker unavailable. Check the console.":"Use HTTPS or a localhost port forward to protect setup credentials."),
+        content.append(note(!boot.worker_connected?"Installer worker unavailable. Check ~/.hemvm/<vm>/serial.log (HemVM) or the NAS console (ttyS0).":"Use HTTPS or a localhost port forward to protect setup credentials."),
           button("Check again",()=>location.reload()));
+        const preview=button("Explore live preview",()=>{try{sessionStorage.setItem("hemlin.live_preview","1");}catch{}location.reload();},"pill ghost");
+        actions.append(preview);
         return;
       }
-      add("token","Setup token","16 characters from the boot console","password");
+      add("token","Setup token","16 characters from serial.log or boot console","password");
+      content.append(note("Tip: on HemVM, find it in ~/.hemvm/<vm>/serial.log. On bare metal, check the attached screen or ttyS0."));
+      const preview=button("Explore live preview",()=>{try{sessionStorage.setItem("hemlin.live_preview","1");}catch{}location.reload();},"pill ghost");
+      actions.append(preview);
     } else if (step===1) {
       add("hostname","Hostname");
-      add("timezone","Time zone","Australia/Melbourne");
+      const tz=add("timezone","Time zone","Australia/Melbourne");
+      const listId="hemlin-tz-list";
+      const dl=el("datalist");
+      dl.id=listId;
+      for (const z of defaultTimeZones()) {
+        const opt=el("option");
+        opt.value=z;
+        dl.append(opt);
+      }
+      tz.input.setAttribute("list",listId);
+      content.append(dl);
       add("ntp","NTP server");
     } else if (step===2) {
       add("username","Portal administrator");
       add("password","Password","At least 12 printable characters","password");
       add("repeat","Confirm password","","password");
-      add("ssh","SSH public key (optional)","ssh-ed25519 …").input.required=false;
-      content.append(note("The SSH key grants shell access through this image’s shared Dropbear operator file. Leave blank for portal access only."));
+      const sshField=add("ssh","SSH public key (optional)","ssh-ed25519 …");
+      sshField.input.required=false;
+      const tools=el("div",null,"ssh-tools");
+      const sshNote=note("Leave blank for portal-only access, or paste / generate / upload an OpenSSH public key.");
+      const genBtn=button("Generate Ed25519 key",async()=>{
+        if (!window.crypto?.subtle?.generateKey) {
+          sshNote.textContent="Browser cannot generate Ed25519 keys here. Use the ssh-keygen command button or upload a .pub file.";
+          return;
+        }
+        try {
+          const pair=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]);
+          const rawPub=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
+          const pkcs8=new Uint8Array(await crypto.subtle.exportKey("pkcs8",pair.privateKey));
+          const comment=(fields.username?.value || data.username || "admin")+"@"+(data.hostname || "hemlin");
+          const pubLine=encodeOpenSshEd25519Public(rawPub,comment);
+          sshField.input.value=pubLine;
+          checks.ssh();
+          const fname="hemlin-"+(data.hostname || "nas")+"-ed25519";
+          downloadTextFile(fname,encodeOpenSshEd25519Private(rawPub,pkcs8,comment));
+          sshNote.textContent="Generated key pair and downloaded "+fname+" (run chmod 600 "+fname+" before ssh -i).";
+        } catch (err) {
+          sshNote.textContent="Ed25519 generation unavailable in this browser ("+err.message+"). Use Copy ssh-keygen command or Upload .pub.";
+        }
+      },"pill sm ghost");
+      const fileInput=el("input");
+      fileInput.type="file";
+      fileInput.accept=".pub,text/plain";
+      fileInput.hidden=true;
+      fileInput.onchange=async()=>{
+        const file=fileInput.files?.[0];
+        if (!file) return;
+        const text=(await file.text()).trim().split(/\r?\n/)[0] || "";
+        sshField.input.value=text;
+        checks.ssh();
+        sshNote.textContent="Loaded "+file.name+".";
+        fileInput.value="";
+      };
+      const upBtn=button("Upload .pub",()=>fileInput.click(),"pill sm ghost");
+      const copyBtn=button("Copy ssh-keygen",async()=>{
+        const cmd='ssh-keygen -t ed25519 -C "'+(fields.username?.value || data.username || "admin")+'@'+(data.hostname || "hemlin")+'"';
+        try {
+          await navigator.clipboard.writeText(cmd);
+          sshNote.textContent="Copied: "+cmd;
+        } catch {
+          sshNote.textContent="Run: "+cmd;
+        }
+      },"pill sm ghost");
+      tools.append(genBtn,upBtn,copyBtn,fileInput);
+      content.append(tools,sshNote);
     } else if (step===3) {
       content.append(table(["Interface","Current IPv4"],boot.interfaces.map(i=>[i.name,i.address || "No lease"])));
       const mode=add("network","Address assignment",["dhcp","static"]).input;
@@ -1298,30 +1473,42 @@ function setupWizard(boot) {
         const disks=await api("installer/disks");
         if (generation!==epoch) return;
         status.textContent="";
-        content.append(table(["Disk","Size","Model","Serial / ID","Transport","Eligibility"],disks.map(d=>
-          [d.name,bytes(d.size_bytes),d.model,d.serial || d.by_id,d.transport,d.eligible?"Candidate":(d.reason || "unavailable").replaceAll("_"," ")]),disks.length,
-          reason=>reason==="Candidate"?"ok":"warn"));
         const eligible=disks.filter(d=>d.eligible).map(d=>d.name);
-        if (!eligible.length) throw Error("No eligible blank disk. Existing data cannot be wiped here.");
-        if (!eligible.includes(data.disk)) delete data.disk;
+        if (!eligible.length) {
+          content.append(table(["Disk","Size","Model","Transport","Status"],disks.map(d=>
+            [d.name,bytes(d.size_bytes),d.model || d.serial || "—",d.transport || "—",(d.reason || "unavailable").replaceAll("_"," ")]),disks.length,()=>"warn"));
+          throw Error("No eligible blank disk. Existing data cannot be wiped here.");
+        }
+        if (!eligible.includes(data.disk)) data.disk=eligible[0];
+        const tbl=table(["Disk","Size","Model / ID","Transport","Status"],disks.map(d=>
+          [d.name,bytes(d.size_bytes),[d.model,d.serial || d.by_id].filter(Boolean).join(" · ") || "—",d.transport || "—",d.eligible?"Ready":(d.reason || "unavailable").replaceAll("_"," ")]),disks.length,
+          reason=>reason==="Ready"?"ok":"warn");
         const disk=add("disk","Target disk",eligible).input;
+        disk.closest?.("label")?.setAttribute("hidden","");
         const preview=el("div");
-        content.append(preview);
-        const confirm=add("confirm","Type the exact disk name to partition it").input;
+        const confirmField=add("confirm","Type the exact disk name to confirm","");
+        const confirm=confirmField.input;
         let attempt=0;
-        disk.onchange=()=>{
-          attempt++; plan=null; confirm.value=""; preview.replaceChildren();
-          status.textContent="";
-          confirm.setAttribute("aria-invalid","false");
-          confirm.closest?.("label")?.classList.remove("valid","invalid");
-          const error=confirm.closest?.("label")?.querySelector(".login-field-err");
-          if (error) error.textContent="";
+        const tbody=tbl.querySelector?.("tbody") || tbl.children?.find(c=>(c.tag || c.tagName)?.toUpperCase()==="TBODY");
+        const rows=tbl.querySelectorAll?[...tbl.querySelectorAll("tbody tr")]:(tbody?.children || []);
+        const markSelected=()=>{
+          rows.forEach((tr,i)=>{
+            const d=disks[i];
+            if (!d) return;
+            tr.classList?.add("disk-row");
+            if (!d.eligible) tr.classList?.add("disabled");
+            tr.classList?.toggle("selected",d.name===disk.value);
+          });
         };
-        const previewButton=button("Preview layout",async()=>{
+        const loadPreview=async()=>{
           const target=disk.value;
-          disk.onchange();
-          const request=attempt;
-          status.textContent="Verifying media…";
+          plan=null;
+          confirm.value="";
+          confirm.placeholder=target;
+          preview.replaceChildren();
+          const request=++attempt;
+          markSelected();
+          status.textContent="Loading GPT layout for "+target+"…";
           try {
             const result=await sessionPost("installer/plan",{disk:target});
             if (generation!==epoch || request!==attempt) return;
@@ -1340,14 +1527,31 @@ function setupWizard(boot) {
               segment.style.flexGrow=String(p.size_bytes);
               layout.append(segment);
             }
-            preview.replaceChildren(note("SHA-256 verified · GPT on "+target),layout,
+            preview.replaceChildren(note("SHA-256 verified · GPT layout for "+target),layout,
               table(["Partition","Start","Size"],result.partitions.map(p=>[p.name,bytes(p.start_byte),bytes(p.size_bytes)])));
             plan=result;
             status.textContent="";
-            confirm.focus?.();
           } catch (e) {if (generation===epoch && request===attempt) status.textContent=e.message;}
+        };
+        rows.forEach((tr,i)=>{
+          const d=disks[i];
+          if (!d?.eligible) return;
+          tr.tabIndex=0;
+          const choose=()=>{
+            if (disk.value===d.name && plan) return;
+            disk.value=d.name;
+            loadPreview();
+          };
+          tr.onclick=choose;
+          tr.onkeydown=e=>{
+            if (e.key==="Enter" || e.key===" ") { e.preventDefault(); choose(); }
+          };
         });
-        content.append(previewButton,button("Refresh disks",draw,"pill sm ghost"));
+        disk.onchange=loadPreview;
+        const rowTools=el("div",null,"ssh-tools");
+        rowTools.append(button("Preview layout",loadPreview,"pill sm ghost"),button("Refresh disks",draw,"pill sm ghost"));
+        content.replaceChildren(tbl,preview,disk.closest?.("label") || disk,confirmField.wrap,rowTools);
+        await loadPreview();
       } catch (e) {
         status.textContent=e.message;
         actions.append(button("Back",()=>{step--;draw();}),button("Refresh disks",draw));
@@ -1530,7 +1734,17 @@ function shareSystemReads() {
 async function init() {
   document.documentElement?.classList.add("js");
   const boot=await api("installer/status").catch(()=>api("health").catch(()=>null));
-  if (boot?.mode==="installer" && boot.installed===false) {setupWizard(boot);return;}
+  let previewMode=false;
+  try { previewMode=sessionStorage.getItem("hemlin.live_preview")==="1"; } catch {}
+  if (boot?.mode==="installer" && boot.installed===false) {
+    if (!previewMode) {setupWizard(boot);return;}
+    const banner=el("div",null,"preview-banner");
+    banner.append(
+      el("span","Live preview — running from "+(boot.copytoram?"RAM":"boot media")+"; changes are not saved."),
+      button("Resume setup",()=>{try{sessionStorage.removeItem("hemlin.live_preview");}catch{}location.reload();},"pill sm primary"),
+    );
+    document.querySelector("main.stage")?.prepend(banner);
+  }
   session=await api("session");
   if (screen==="login") {signIn(!session.required);return;}
   if (session.required) {

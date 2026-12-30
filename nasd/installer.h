@@ -13,7 +13,16 @@ typedef struct {
 
 static int installer_fd=-1;
 static Job *install_job;
-static bool install_done;
+static bool install_done, install_writing;
+enum { INSTALL_DETAIL_MAX=1024 };
+/* X, two big-endian length bytes, one diagnostic, then E. A partial
+ * frame must never block the server's HTTP event loop. */
+static struct {
+    unsigned char header[3];
+    char text[INSTALL_DETAIL_MAX+1];
+    size_t used, length;
+    char last_step;
+} install_progress;
 
 static bool live_boot(void) {
     char mode[32];
@@ -155,41 +164,132 @@ static bool install_reply(int fd,unsigned status,const char *body) {
     return send_bytes(fd,(char *)&frame,sizeof frame) && send_bytes(fd,body,frame.length);
 }
 
-/* Child output is untrusted (e.g. device model). Forward only known steps.
+static void sanitize_err_text(char *dst,size_t cap,const char *src,size_t n) {
+    if (!cap) return;
+    size_t out=0;
+    for (size_t i=0;i<n && out+1<cap;) {
+        unsigned char c=(unsigned char)src[i];
+        if (c=='\n' || c=='\r') {
+            if (out && dst[out-1]!='\n') dst[out++]='\n';
+            i++;
+            continue;
+        }
+        bool hash=n-i>=3 && !memcmp(src+i,"$y$",3);
+        size_t end=i;
+        if (!hash) while (end<n && isxdigit((unsigned char)src[end])) end++;
+        if (hash || end-i>=16) {
+            const char *tag="[redacted]";
+            while (*tag && out+1<cap) dst[out++]=*tag++;
+            if (hash) while (i<n && src[i]!='\n' && src[i]!='\r') i++;
+            else i=end;
+        } else if (end>i) {
+            while (i<end && out+1<cap) dst[out++]=src[i++];
+        } else {
+            dst[out++]=c>=32 && c<=126?(char)c:' ';
+            i++;
+        }
+    }
+    while (out && (dst[out-1]=='\n' || dst[out-1]==' ')) out--;
+    dst[out]=0;
+}
+
+static bool send_err_detail(int fd,const char *text) {
+    size_t n=strlen(text);
+    if (!n) return true;
+    if (n>INSTALL_DETAIL_MAX) n=INSTALL_DETAIL_MAX;
+    uint8_t hdr[3]={'X',(uint8_t)((n>>8)&0xff),(uint8_t)(n&0xff)};
+    return send_bytes(fd,(const char *)hdr,3) && send_bytes(fd,text,n);
+}
+
+/* Child stdout carries known progress steps; stderr is sanitized (never
+ * forwarding hashes/secrets) and sent on 'X' before final 'E' so the
+ * portal shows the real failure reason instead of only "Check the console."
  * Continue to drain and reap the helper if HTTP disconnects mid-install. */
 static bool run_install(int fd,const InstallOps *ops,const char *disk,const char *seq,const JBuf *seed) {
-    int input[2],output[2];
+    int input[2],output[2],errp[2];
     if (pipe(input)) return false;
     if (pipe(output)) { close(input[0]); close(input[1]); return false; }
+    if (pipe(errp)) { close(input[0]); close(input[1]); close(output[0]); close(output[1]); return false; }
     pid_t pid=fork();
     if (!pid) {
+        signal(SIGPIPE,SIG_DFL);
         close(fd);
-        close(input[1]); close(output[0]);
-        if (dup2(input[0],STDIN_FILENO)<0 || dup2(output[1],STDOUT_FILENO)<0) _exit(126);
-        close(input[0]); close(output[1]);
+        close(input[1]); close(output[0]); close(errp[0]);
+        if (dup2(input[0],STDIN_FILENO)<0 || dup2(output[1],STDOUT_FILENO)<0 ||
+            dup2(errp[1],STDERR_FILENO)<0) _exit(126);
+        close(input[0]); close(output[1]); close(errp[1]);
         execl(ops->helper,ops->helper,"--seed",disk,seq,(char *)NULL);
         _exit(127);
     }
-    close(input[0]); close(output[1]);
-    bool ok=pid>0 && send_bytes(input[1],seed->buf,seed->len);
-    close(input[1]);
-    FILE *out=fdopen(output[0],"r");
-    if (out) {
-        char line[256];
-        char last='0'-1;
-        while (fgets(line,sizeof line,out))
-            if (!strncmp(line,"HEMLIN_STEP ",12) && strlen(line)==14 &&
-                line[12]>last && line[12]<='6' && line[13]=='\n') {
-                last=line[12];
-                (void)send_bytes(fd,line+12,1);
+    close(input[0]); close(output[1]); close(errp[1]);
+    /* The seed is bounded by install_seed (< 2 KiB). Multiplex its
+     * delivery too, so even a helper writing before reading cannot stall. */
+    struct pollfd fds[]={{input[1],POLLOUT,0},{output[0],POLLIN,0},{errp[0],POLLIN,0}};
+    size_t sent=0, llen=0, used=0;
+    bool ok=pid>0, dropped=false;
+    char line[14], raw[4096], last='0'-1;
+    if (fcntl(input[1],F_SETFL,O_NONBLOCK)<0) ok=false;
+    while (ok && (fds[0].fd>=0 || fds[1].fd>=0 || fds[2].fd>=0)) {
+        if (poll(fds,3,-1)<0) {
+            if (errno==EINTR) continue;
+            ok=false;
+            break;
+        }
+        for (int k=0;k<3;k++) {
+            if (!fds[k].revents) continue;
+            char chunk[512];
+            ssize_t n=k ? read(fds[k].fd,chunk,sizeof chunk) :
+                write(fds[k].fd,seed->buf+sent,seed->len-sent);
+            if (n<0 && (errno==EINTR || errno==EAGAIN)) continue;
+            if (!k && n>0) sent+=(size_t)n;
+            if (n<=0 || (!k && sent==seed->len)) {
+                close(fds[k].fd);
+                fds[k].fd=-1;
+                /* Drain both output streams even after an early stdin close. */
+                continue;
             }
-        fclose(out);
-    } else { close(output[0]); ok=false; }
+            if (k==1) for (ssize_t i=0;i<n;i++) {
+                if (chunk[i]=='\n') {
+                    if (llen==13 && !memcmp(line,"HEMLIN_STEP ",12) &&
+                        line[12]>last && line[12]<='6') {
+                        last=line[12];
+                        (void)send_bytes(fd,line+12,1);
+                    }
+                    llen=0;
+                } else if (llen<sizeof line) line[llen++]=chunk[i];
+            }
+            if (k==2) {
+                if (used+(size_t)n>sizeof raw) {
+                    size_t drop=used+(size_t)n-sizeof raw;
+                    dropped=raw[drop-1]!='\n';
+                    used-=drop;
+                    memmove(raw,raw+drop,used);
+                }
+                memcpy(raw+used,chunk,(size_t)n);
+                used+=(size_t)n;
+            }
+        }
+    }
+    for (int k=0;k<3;k++) if (fds[k].fd>=0) close(fds[k].fd);
+    ok=ok && sent==seed->len;
     int status;
     pid_t waited;
     if (pid<=0) return false;
     do { waited=waitpid(pid,&status,0); } while (waited<0 && errno==EINTR);
-    return ok && waited==pid && WIFEXITED(status) && !WEXITSTATUS(status);
+    bool success=ok && waited==pid && WIFEXITED(status) && !WEXITSTATUS(status);
+    if (!success && used) {
+        /* A dropped prefix might include the start of a hash. Discard
+         * that whole line, then redact before truncating to the wire limit. */
+        size_t start=0;
+        if (dropped) while (start<used && raw[start++]!='\n') {}
+        char clean[sizeof raw+1];
+        sanitize_err_text(clean,sizeof clean,raw+start,used-start);
+        size_t len=strlen(clean);
+        (void)send_err_detail(fd,clean+(len>INSTALL_DETAIL_MAX?len-INSTALL_DETAIL_MAX:0));
+        clear_secret(clean,sizeof clean);
+    }
+    clear_secret(raw,sizeof raw);
+    return success;
 }
 
 static bool installer_dispatch(int fd,unsigned op,JV *j,const InstallOps *ops,bool *done) {
@@ -202,6 +302,8 @@ static bool installer_dispatch(int fd,unsigned op,JV *j,const InstallOps *ops,bo
         return install_reply(fd,200,"{\"rebooting\":true}");
     }
     if (*done) return install_reply(fd,409,"Installation already completed");
+    if (op==RUN_INSTALL && (!access("hemlin-install.lock",F_OK) || errno!=ENOENT))
+        return install_reply(fd,409,"Installation locked this boot. Inspect the disk before restarting.");
     const char *disk=jv_str(j,"disk");
     JBuf seed={0};
     if (op==RUN_INSTALL && !install_seed(j,ops,&seed))
@@ -231,6 +333,7 @@ static bool installer_dispatch(int fd,unsigned op,JV *j,const InstallOps *ops,bo
 }
 
 static void installer_loop(int fd,const InstallOps *ops) {
+    signal(SIGPIPE,SIG_IGN);
     InstallFrame frame;
     char body[REQ_BUF];
     bool done=run_exists("hemlin-staged");
@@ -251,9 +354,10 @@ static void installer_loop(int fd,const InstallOps *ops) {
 static void installer_disconnect(void) {
     if (installer_fd>=0) close(installer_fd);
     installer_fd=-1;
+    memset(&install_progress,0,sizeof install_progress);
     if (install_job && !strcmp(install_job->state,"running")) {
         free(install_job->output);
-        job_finish(install_job,strdup("Worker disconnected. Inspect the console before retrying."),false);
+        job_finish(install_job,strdup("Worker disconnected. Check VM serial.log (~/.hemvm/<vm>/serial.log) or the NAS console."),false);
     }
 }
 
@@ -263,19 +367,49 @@ static void installer_poll(void) {
         "Flashing and verifying B", "Writing setup seed", "Verifying EFI", "Syncing"
     };
     if (installer_fd<0) return;
-    char step;
     for (;;) {
-        ssize_t n=recv(installer_fd,&step,1,MSG_DONTWAIT);
+        size_t used=install_progress.used;
+        bool payload=used>=3 && used<3+install_progress.length;
+        char step=0;
+        void *dest=payload ? install_progress.text+used-3 : &step;
+        ssize_t n=recv(installer_fd,dest,payload?3+install_progress.length-used:1,MSG_DONTWAIT);
         if (n<0 && errno==EINTR) continue;
         if (n<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) return;
-        if (n!=1 || !install_job || strcmp(install_job->state,"running") ||
-            ((step<'0' || step>'6') && step!='D' && step!='E')) { installer_disconnect(); return; }
+        if (n<=0 || !install_job || strcmp(install_job->state,"running")) { installer_disconnect(); return; }
+        if (payload) {
+            if (memchr(dest,0,(size_t)n)) { installer_disconnect(); return; }
+            install_progress.used+=(size_t)n;
+            continue;
+        }
+        if ((!used && step=='X') || (used && used<3)) {
+            install_progress.header[install_progress.used++]=(unsigned char)step;
+            if (install_progress.used==3) {
+                size_t len=((size_t)install_progress.header[1]<<8)|install_progress.header[2];
+                if (!len || len>INSTALL_DETAIL_MAX) { installer_disconnect(); return; }
+                install_progress.length=len;
+            }
+            continue;
+        }
+        if ((used && step!='E') || (step!='D' && step!='E' &&
+            (step<'0' || step>'6' || step<=install_progress.last_step))) {
+            installer_disconnect();
+            return;
+        }
         JBuf log={0};
         if (install_job->output) jb_add(&log,"%s\n",install_job->output);
         free(install_job->output);
         bool final=step=='D' || step=='E';
-        jb_add(&log,"%s",step=='D'?"Installation verified":step=='E'?"Installation failed. Check the console.":progress[step-'0']);
+        if (step=='D') jb_add(&log,"Installation verified");
+        else if (step=='E') {
+            if (install_progress.length) jb_add(&log,"Installation failed:\n%s",install_progress.text);
+            else jb_add(&log,"Installation failed (no detail captured from helper).");
+        } else {
+            install_progress.last_step=step;
+            if (step>='1') install_writing=true;
+            jb_add(&log,"%s",progress[step-'0']);
+        }
         if (final) {
+            memset(&install_progress,0,sizeof install_progress);
             install_done=step=='D';
             job_finish(install_job,log.buf,install_done);
         } else install_job->output=log.buf;
@@ -285,6 +419,8 @@ static void installer_poll(void) {
 static void installer_status(Resp *r) {
     jb_add(&r->body,"{\"worker_connected\":%s,\"setup_required\":%s,\"completed\":%s",
            installer_fd>=0?"true":"false",live_boot()&&!install_done?"true":"false",install_done?"true":"false");
+    jb_add(&r->body,",\"locked\":%s,\"write_started\":%s",
+           run_exists("hemlin-install.lock")?"true":"false",install_writing?"true":"false");
     if (install_job) jb_add(&r->body,",\"job_id\":%d",install_job->id);
     boot_metadata(&r->body);
     jb_add(&r->body,",\"interfaces\":[");
@@ -341,6 +477,8 @@ static void installer_route(Resp *r,const char *method,const char *path,const ch
     result[reply.length]=0;
     if (reply.op!=200) nas_error(r,reply.op,result);
     else if (op==RUN_INSTALL) {
+        install_writing=false;
+        memset(&install_progress,0,sizeof install_progress);
         install_job=begin_job(r,"run_install",result);
         if (install_job) job_reply(r,install_job);
     } else jb_add(&r->body,"%s",result);
