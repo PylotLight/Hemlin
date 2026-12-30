@@ -5,11 +5,17 @@ role=live
 if [ -f /run/slot ]; then role=nas-full; fi
 mkdir -p /var/lib/hemlin
 chown nobody /var/lib/hemlin
-export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin
+export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin HEMLIN_BIND=0.0.0.0
 start-stop-daemon -S -b -c nobody -x /usr/bin/hemlin-nasd
 for i in $(seq 1 20); do
     if wget -qO- http://127.0.0.1:8199/api/health 2>/dev/null | grep -q '"name":"hemlin"'; then
         echo "HEMLIN_PORTAL_READY $role"
+        ip=$( (ip -4 addr show eth0 2>/dev/null || ifconfig eth0 2>/dev/null || true) | awk '/inet (addr:)?/ { sub(/^addr:/, "", $2); sub(/\/.*/, "", $2); print $2; exit }' || true )
+        if [ -n "$ip" ]; then
+            echo "Portal: http://$ip:8199/"
+        else
+            echo "Portal: http://0.0.0.0:8199/"
+        fi
         exit 0
     fi
     sleep 1

@@ -4201,7 +4201,10 @@ uint64_t hemlin_srv_start(int port) {
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = hemlin_setting("HEMLIN_CONTAINER") ? INADDR_ANY : htonl(INADDR_LOOPBACK);
+    const char *bind_env = hemlin_setting("HEMLIN_BIND");
+    bool bind_all = hemlin_setting("HEMLIN_CONTAINER") ||
+        (bind_env && (!strcmp(bind_env, "0.0.0.0") || !strcmp(bind_env, "any")));
+    sa.sin_addr.s_addr = bind_all ? INADDR_ANY : htonl(INADDR_LOOPBACK);
     sa.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("bind"); close(fd); return 0; }
     if (listen(fd, 16) < 0) { close(fd); return 0; }
