@@ -66,12 +66,10 @@ echo '91ef81c1f95c4ac8bf77c4393a0b2fcd2628550827d7abf89a43194400e17a85  '"$stage
 
 if [ -n "${HEMLIN_LIVE_ISO:-}" ]; then
     cp "$HEMLIN_LIVE_ISO" "$stage/live.iso"
-elif [ -f bin/gui/hemlin-os-0.3.0-x86_64-live.iso ]; then
-    cp bin/gui/hemlin-os-0.3.0-x86_64-live.iso "$stage/live.iso"
 else
     run_quiet curl -fLsS https://github.com/PylotLight/hemlin/releases/download/v0.3.0/hemlin-os-0.3.0-x86_64-live.iso -o "$stage/live.iso"
 fi
-echo 'a4c9b2b4382dbf813c04b1c586560f955447f7de9953e585b81e9484c52fcd94  '"$stage/live.iso" |
+echo '51d73940cfe265f784339ebb700ac2e7fb2ffa3806056b2cd1bdfeda8787dbbe  '"$stage/live.iso" |
     if command -v sha256sum >/dev/null 2>&1; then sha256sum -c - >/dev/null; else shasum -a 256 -c - >/dev/null; fi
 
 cp nasd/hemlin_host.c "$stage/"

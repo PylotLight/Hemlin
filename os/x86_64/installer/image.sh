@@ -11,7 +11,7 @@ iso_name="hemlin-os-${version}-x86_64-installer.iso"
 mkdir hw tree out
 tar xf hardware.tar -C hw
 echo '91ef81c1f95c4ac8bf77c4393a0b2fcd2628550827d7abf89a43194400e17a85  BOOTX64.EFI' | sha256sum -c -
-echo 'a4c9b2b4382dbf813c04b1c586560f955447f7de9953e585b81e9484c52fcd94  live.iso' | sha256sum -c -
+echo '51d73940cfe265f784339ebb700ac2e7fb2ffa3806056b2cd1bdfeda8787dbbe  live.iso' | sha256sum -c -
 
 xorriso -report_about WARNING -osirrox on -indev live.iso -extract /rootfs.squashfs base.sfs
 unsquashfs -no-progress -q -d root base.sfs
@@ -46,8 +46,10 @@ test "$(stat -c%s tree/root.sfs)" -le 536870912
 
 mkdir -p init/{bin,dev,proc,sys,lib,modules,newroot,media}
 cp root/bin/busybox init/bin/
-cp -L root/lib/ld-musl-x86_64.so.1 init/lib/
-ln -s ld-musl-x86_64.so.1 init/lib/libc.musl-x86_64.so.1
+if [ -e root/lib/ld-musl-x86_64.so.1 ]; then
+    cp -L root/lib/ld-musl-x86_64.so.1 init/lib/
+    ln -s ld-musl-x86_64.so.1 init/lib/libc.musl-x86_64.so.1
+fi
 ln -s busybox init/bin/sh
 install -m755 os/x86_64/installer/init init/init
 sha256sum tree/root.sfs | cut -d' ' -f1 > init/hash
