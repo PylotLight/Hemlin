@@ -38,7 +38,7 @@ hemvm load iso --iso hemlin-os-0.3.0-x86_64-live.iso --check
 hemvm load iso --iso hemlin-os-0.3.0-x86_64-live.iso
 ```
 
-For Docker and k3s on a Mac, see the [managed VM workflow](docs/user-guide.md#3-hemvm-daily-workflow-containers--kubernetes). `hemvm start` uses a Fedora guest through Lima.
+For Docker and k3s on Apple silicon, see the [managed VM workflow](docs/user-guide.md#3-hemvm-daily-workflow-containers--kubernetes). `hemvm start` boots signed Hemlin OS through Apple Virtualization. Use `hemvm start -k` to connect kubectl as well.
 
 **On hardware** review the [hardware trial prerequisites](docs/nas-hardware-install.md) first. Installation and recovery on physical NAS hardware still need qualification.
 
@@ -146,6 +146,12 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 - [HemVM](https://github.com/PylotLight/hemvm) — macOS VM manager and image launcher
 
 <sub>Development requires [Blood 0.0.26](docs/blood-0.0.26-upgrade.md) (`blood toolchain install 0.0.26`) and Bun. Run `cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
+
+### Test harnesses
+
+Use Bun and TypeScript for new test harnesses. Keep the test suite free of Python dependencies.
+Run `bun test tests/boot-guards.test.ts` for the installer, kernel and guest startup checks.
+Run `bun tests/live-media.ts --help` and `bun tests/thorn-arm64.ts --help` for the VM trials.
 
 ## License
 

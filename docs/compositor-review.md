@@ -43,7 +43,7 @@ Measured base, all from this repo:
 - **wayland.app table:** `ext-background-effect-v1` (app-requested blur):
   Hyprland ✓ (0.57.2), KWin ✓ (6.7), Mutter ✓ (51), niri ✓ — **Cage ✗,
   labwc ✗, Sway ✗, Wayfire ✗ (0.9.0), Weston ✗ (15.0.1)**.
-- **live-media.py (the QEMU harness):** the x86_64 guest runs under
+- **live-media.ts (the QEMU harness):** the x86_64 guest runs under
   **TCG** (`q35,accel=tcg`), base command `-display none -monitor none`;
   GUI capture = weston screenshots its own output in-guest, base64 up
   the serial.
@@ -227,12 +227,12 @@ way to setup/connect to graphics for our hemvm image?"*
   (VGA + USB tablet; a33 proved both display modes on the ISO). The VZ
   path is the lima window on the ARM64 guest ([de.md](de.md), with the
   `display-fit.sh` fit dance).
-- **Headless**: serial only. `tests/live-media.py` runs
+- **Headless**: serial only. `tests/live-media.ts` runs
   `tests/live-gui.sh` inside the guest; **weston screenshots its own
   output** and base64s the PNG up the serial — byte-verified evidence,
   no window required.
 - The x86_64 guest runs under **TCG** (`q35,accel=tcg` — the
-  `live-media.py` base command): in-guest CPU is the scarce resource any
+  `live-media.ts` base command): in-guest CPU is the scarce resource any
   encoder pays for. The GUI boots swap `-device VGA` for `virtio-vga` +
   xhci/usb-kbd/usb-tablet; the base command is `-display none`.
 - **weston ships a VNC backend** (weston ≥ 12; upstream default `true`):

@@ -5,12 +5,19 @@ umask 022
 echo "hemlin-workloads: start pid=$$" >/run/workloads.log
 test -f /sys/fs/cgroup/cgroup.controllers
 mount --make-rshared /
-mkdir -p /var/lib/kubelet /var/lib/rancher/k3s /etc/rancher/k3s
-# The node password must survive the temporary /etc overlay. Otherwise
-# the existing node secret can reject this same machine after a reboot.
-mkdir -p /var/lib/rancher/node /etc/rancher/node
-chmod 700 /var/lib/rancher/node
-mount -o bind /var/lib/rancher/node /etc/rancher/node
+cluster_mode() {
+    mode=
+    for arg in $(cat /proc/cmdline); do
+        case "$arg" in
+            hemlin_cluster=off|hemlin_cluster=reset|hemlin_cluster=delete)
+                [ -z "$mode" ] || return 1
+                mode=${arg#*=} ;;
+            hemlin_cluster=*) return 1 ;;
+        esac
+    done
+    echo "${mode:-on}"
+}
+mode=$(cluster_mode)
 if [ ! -s /var/lib/machine-id ]; then
     tr -d '-' </proc/sys/kernel/random/uuid >/var/lib/machine-id
 fi
@@ -32,6 +39,31 @@ if [ -f /run/hemlin-selection ]; then
     test "$(curl -qfsS --max-time 5 --unix-socket /var/run/docker.sock http://localhost/_ping)" = OK
 fi
 echo HEMLIN_DOCKER_READY
+# This runs before kubelet can mount any pod volumes. Retain local-path data
+# separately from the cluster database. Never prune Docker images or volumes.
+clear_cluster() {
+    for dir in /var/lib/rancher /var/lib/rancher/k3s /var/lib/rancher/node /var/lib/kubelet /var/lib/cni; do
+        [ ! -L "$dir" ] || return 1
+    done
+    if grep -Eq ' /var/lib/(rancher|kubelet|cni)(/| )' /proc/mounts; then return 1; fi
+    ids=$(docker ps -aq --filter label=io.kubernetes.pod.uid)
+    for id in $ids; do docker rm -f "$id" >/dev/null; done
+    if [ -d /var/lib/rancher/k3s/storage ]; then
+        [ ! -L /var/lib/rancher/k3s/storage ] || return 1
+        backup=$(mktemp -d /var/lib/retained-k3s.XXXXXXXX)
+        mv /var/lib/rancher/k3s/storage "$backup/storage"
+        echo "HEMLIN_RETAINED_STORAGE $backup/storage"
+    fi
+    rm -rf /var/lib/rancher/k3s /var/lib/rancher/node /var/lib/kubelet /var/lib/cni
+}
+case "$mode" in reset|delete) clear_cluster ;; esac
+echo "HEMLIN_CLUSTER_MODE $mode"
+case "$mode" in off|delete) exit 0 ;; esac
+mkdir -p /var/lib/kubelet /var/lib/rancher/k3s /etc/rancher/k3s
+# Persist the node password across temporary /etc overlays.
+mkdir -p /var/lib/rancher/node /etc/rancher/node
+chmod 700 /var/lib/rancher/node
+mount -o bind /var/lib/rancher/node /etc/rancher/node
 # The warm second boot lost the API seconds after the Ready marker:
 # k3s exited silently and nothing noticed. Supervise it — log every
 # exit status into the k3s log and restart — and shut it down on a

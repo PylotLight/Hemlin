@@ -321,7 +321,7 @@ journalled ext4 (umbrella `389cefe`). The diagnosis and the stage
 tables ride in [ci.md](ci.md).
 
 **The ISO replays five ways; the NAS image validates end to end.**
-`tests/live-media.py` re-verifies the MANIFEST digests and then boots
+`tests/live-media.ts` re-verifies the MANIFEST digests and then boots
 the media paired-raw, through `hemvm load iso` as ide-cd and
 usb-storage, FAT-alone, and optical with a temporary NAS payload —
 every boot reaches `HEMLIN_X86_64_LIVE_OK`, the login prompt and a
@@ -356,7 +356,7 @@ FAT companion from /dev/vda). The new bytes: img
 `05f6db65011186453bb92acef78bd165ac177e502323e405e7f82cb2261d3fd8`,
 iso `51d73940cfe265f784339ebb700ac2e7fb2ffa3806056b2cd1bdfeda8787dbbe`,
 and a MANIFEST the replay re-verifies from the published names.
-`tests/live-media.py` played the new media the same five ways —
+`tests/live-media.ts` played the new media the same five ways —
 every boot to `HEMLIN_X86_64_LIVE_OK`, the login prompt and a clean
 poweroff, the NAS payload boot reporting the 0.3.0 health
 ([the run log](assets/live-media-nas-030-20261228.log)). The 0.2.0

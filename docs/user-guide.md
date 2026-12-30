@@ -6,7 +6,7 @@ Complete usage reference for running **HemVM** (macOS VM & container manager) an
 
 ## 1. How the Stack Fits Together
 
-`hemvm start` manages Fedora through Lima. `hemvm load iso` boots x86_64 media under QEMU. The diagram below describes the separate ARM64 `native enroll-bootstrap` workflow.
+`hemvm start` runs a signed ARM64 Hemlin OS guest through Apple Virtualization. Each named profile keeps its own state disk and SSH keys. `hemvm load iso` boots x86_64 media under QEMU.
 
 ```text
 ┌───────────────────────────────────────────────────────────────────┐
@@ -34,8 +34,8 @@ Complete usage reference for running **HemVM** (macOS VM & container manager) an
 
 ### Prerequisites
 - macOS 15 or later on Apple silicon
-- Lima and the Docker CLI for managed guests (`brew install lima docker`)
-- Kubernetes CLI (`brew install kubectl`) — optional, for k3s
+- Install the Docker CLI, filesystem tools and OpenSSL with `brew install docker e2fsprogs openssl@3`.
+- Install `kubectl` for Kubernetes and `docker-buildx` for cross-platform builds.
 
 ### Install via Homebrew
 ```bash
@@ -44,11 +44,9 @@ hemvm --version
 hemvm interactive --help
 ```
 
-Already installed the original 0.4.0? Run `brew update && brew upgrade hemvm`. Homebrew lists the binary revision as `0.4.0_1`. The CLI still reports `0.4.0`.
+The Homebrew formula currently packages HemVM 0.5.6. Upgrade with `brew update && brew upgrade hemvm`. This CLI version and the signed Hemlin OS version are independent. Updating the CLI keeps existing profiles and their enrolled OS.
 
-The Apple silicon binary package includes the CLI, native launcher, completions and manual. Homebrew verifies its SHA-256. Thorn is already linked. Package recipes and VM images are fetched separately when requested. First boot can take longer than installation.
-
-For managed Docker and k3s, run outside a source checkout. HemVM skips the development NAS build there. For the NAS portal use the native `reference` preset, or provide a development checkout and Linux ARM64 Blood toolchain.
+The package includes the CLI, native launcher, completions and manual. First startup downloads the signed bootstrap and packages. Choose the portal at creation with `hemvm -p storage start --preset reference`.
 
 ### Build from Source (latest `main`)
 Only source builds need SDK staging. From a clean HemVM checkout, run
@@ -85,24 +83,17 @@ Images you `docker pull` or `docker build` on your Mac share the same image stor
 
 ### Interactive management
 
-Run `hemvm i` from the current HemVM source build, or use `hemvm -p dev i --no-activate` to keep your existing context selections. Use ↑/↓ to move, ←/→ to switch columns and Enter to run the highlighted command. Opening the menu leaves the VM unchanged. The full `hemvm interactive` command and numbered input also work on Homebrew 0.4.0_1.
+Run `hemvm i` or `hemvm -p dev i --no-activate`. Use arrows and Enter to choose an action. Press `?` for help or `q` to leave the VM running.
 
-| Task | Enter |
-|---|---|
-| Check the VM or list instances | `1` or `2` |
-| Start Docker, start with k3s, or stop the VM | `3`, `4` or `5` |
-| Inspect k3s, bring it up, connect or disconnect tunnels | `6`, `7`, `8` or `9` |
-| Reset or remove k3s | `10` or `11`, then confirm the action and instance |
-| Run diagnostics, redisplay the menu or quit | `doctor`, `?` or `q` |
+Homebrew 0.5.6 uses a two-column menu and defaults to a 32 GiB sparse disk. Current source builds have Virtual machine, Kubernetes and Profiles tabs and default to 50 GiB. Existing disk capacities stay fixed. Use `hemvm -p builds start --cpu 4 --memory 8 --disk 100` to create a separate 100 GiB profile.
 
-You can also type the displayed commands, such as `cluster status`. Reset and removal erase cluster state. To cancel, press Enter at the confirmation prompt. Quitting leaves the current VM and context selections as they are. To switch profiles, quit and reopen with another `-p NAME`.
+### Context switching
 
-### Context Switching Behaviour
-- **`hemvm start`** creates/verifies the instance’s Docker context and activates it (saving your previous active Docker context). If a k3s kubeconfig is already staged for that instance, it merges it into `~/.kube/config` (backing up to `~/.kube/.hemvm/`) and activates it too.
-- **`hemvm start -k` / `--kubernetes`** does all of the above plus installs/starts k3s and switches `kubectl` to the instance context.
-- **`hemvm stop`** powers off the guest and automatically restores your previous Docker and `kubectl` contexts (falling back to `default` / unset).
-- **`hemvm delete NAME`** restores your previous contexts, deletes the instance’s Docker context, removes its entries from `~/.kube/config`, and deletes the virtual disk.
-- **`--no-activate`** (on `start`, `restart`, `cluster up`, `cluster connect`, `cluster reset`) registers contexts without changing your currently active Docker or `kubectl` context.
+- `hemvm start` connects Docker. With the standard runtime, k3s starts inside the VM too.
+- `hemvm start -k` waits for the Kubernetes node and activates the profile’s kubectl context.
+- `--no-activate` keeps your current context selections. The profile’s socket and kubeconfig live in `~/.hemlin-vm/NAME`.
+- `hemvm stop` shuts down the guest and restores the previous contexts.
+- `hemvm delete NAME` removes a stopped profile, its virtual disk and context entries.
 
 ### Lifecycle Commands
 ```bash
@@ -112,7 +103,6 @@ hemvm restart [-k|--kubernetes] [--no-activate] # Scoped stop + start on the sam
 hemvm status                                    # Show guest state
 hemvm list                                      # Table of all instances (status, CPU/RAM/disk, runtime, address)
 hemvm profiles                                  # List configured instance profiles and homes
-hemvm clone SRC DST [--disk]                    # Copy instance config (add --disk to copy its virtual disk)
 hemvm delete NAME                               # Delete a stopped instance, its disk, and its contexts
 ```
 
@@ -122,8 +112,7 @@ hemvm ssh                  # Open a key-only SSH shell in the running guest
 hemvm shell                # Interactive guest shell
 hemvm ssh-config           # Print ready-to-use OpenSSH config (`ssh -F`)
 hemvm doctor               # Check host prerequisites, daemon health, disks, and k3s
-hemvm smoke                # Run guest portal + Docker end-to-end smoke checks
-hemvm benchmark            # Measure guest Docker engine responsiveness
+hemvm smoke                # Run a Docker container through the profile socket
 hemvm logs                 # List host launch logs and macOS crash reports
 hemvm version              # Print HemVM version
 ```
@@ -132,23 +121,16 @@ Add `-v` / `--verbose` to echo every child command’s argv, or `--very-verbose`
 
 ### Kubernetes (`hemvm cluster`)
 ```bash
-hemvm cluster up [--no-activate]        # Install/start pinned k3s, open tunnels, register & activate kubeconfig
-hemvm cluster status                    # Show k3s nodes, pods, and services
-hemvm cluster connect [--no-activate]   # Re-establish SSH/ServiceLB tunnels and refresh kubeconfig
-hemvm cluster disconnect                # Close the k3s tunnel
-hemvm cluster reset [--no-activate]     # Wipe k3s state and bring up a fresh cluster (keeps cached k3s binary)
-hemvm cluster delete                    # Stop/remove k3s and unregister its kubectl context
-hemvm cluster forward GUEST HOST        # Forward an extra guest port (e.g. ServiceLB) to 127.0.0.1:HOST
+hemvm cluster up [--no-activate]         # Wait for the node and connect kubectl
+hemvm cluster status                    # Show k3s nodes, pods and services
+hemvm cluster connect [--no-activate]    # Refresh the profile kubeconfig
+hemvm cluster disconnect                # Restore the previous kubectl context
+hemvm cluster forward GUEST HOST        # Forward a TCP port to Mac loopback
 ```
 
-Default forwarded ports on the managed instance:
-| Localhost endpoint | Guest target |
-|---|---|
-| `127.0.0.1:18199` | Hemlin Web Portal when `hemlin-nasd` is deployed |
-| `127.0.0.1:16443` | k3s Kubernetes API (`6443`) |
-| `127.0.0.1:PORT` | TCP LoadBalancer Service `port` on a current HemVM source build |
-| `127.0.0.1:18081`–`18083` | Compatibility forwards to `8081`–`8083` |
-| `127.0.0.1:18080` | Docker smoke / app loopback (`8080`) |
+Use `hemvm -p NAME doctor` to check the ports allocated to your profile. The initial loopback API ports are 36443 for runtime and 46443 for reference. The reference portal normally uses 48199. Other profiles can receive different ports.
+
+Development builds with a compatible guest and workload package also support `start --docker-only` for one boot. For a stopped profile, `hemvm -p dev clone dev-copy` copies data, including application secrets, and assigns fresh VM and cluster identities. Use a template instead for an empty disk. To erase Kubernetes state, stop the VM and confirm its name with `hemvm -p dev cluster reset dev` or `hemvm -p dev cluster delete dev`. Reset starts a new cluster. Delete starts Docker alone. Both keep Docker images and volumes and set aside local-path storage. These controls require a guest newer than 0.4.1.
 
 For example, open [localhost:3080](http://localhost:3080/) for an HTTP LoadBalancer on port 3080. Allow a few seconds for the listener to appear or disappear. See [k3s forwarding](k3s.md#start-and-inspect) for conflicts and older versions.
 
@@ -346,10 +328,7 @@ bin/hemvm-tools artifact acquire https://example.org/releases/v0.4.0 /path/to/re
 
 ### Try a separate ARM64 NAS on a Mac
 
-The managed Docker guest uses a SHA-256-pinned Fedora Cloud Base 45 ARM64
-QCOW2 downloaded from Fedora. For a NAS-only trial, Hemlin's `nas-full`
-bundle supplies its own kernel and root filesystem. From a Hemlin checkout
-with `bin/nas-full` built, run the disposable two-boot test first.
+For a managed VM with a portal, use `hemvm -p storage start --preset reference` and open the address it prints. For a NAS-only trial, Hemlin's `nas-full` bundle supplies its own kernel and root filesystem. From a Hemlin checkout with `bin/nas-full` built, run the disposable two-boot test first.
 
 ```sh
 hemvm native test --images "$PWD/bin/nas-full"
@@ -372,7 +351,7 @@ use the signed `reference` preset in section 5.
 
 ### Inspect a running portal
 
-When running a portal-enabled instance (managed VM on `http://127.0.0.1:18199`, native v1 on `http://127.0.0.1:28199`, or native v2 `reference` on `http://127.0.0.1:48199`):
+Open the portal address printed by the selected VM. A standalone native v1 guest normally uses `http://127.0.0.1:28199`.
 
 1. **Overview & Inventory:** Inspect live CPU, memory, uptime, kernel, services, and attached block devices (each disk shows whether it is eligible or blocked and why).
 2. **First-Boot Onboarding:** Guided flow — create the `admin` user → initialize/mount a data disk (`data0`) → create and publish a share (`data`). You can also drive onboarding via CLI:

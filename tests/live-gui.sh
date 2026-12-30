@@ -1,5 +1,5 @@
 #!/bin/sh
-# Disposable live-media.py session. The compositor writes to tmpfs.
+# Disposable live-media.ts session. The compositor writes to tmpfs.
 set -eu
 echo
 command -v hemlin-gui >/dev/null || { echo "Missing live GUI launcher"; exit 1; }

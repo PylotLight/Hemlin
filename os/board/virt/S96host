@@ -46,7 +46,7 @@ if [ "$1" = stop ]; then
         if [ "$role" = reference ] && grep -q ' /run/hemlin-data ' /proc/mounts; then
             umount /run/hemlin-data
         fi
-        umount /etc/rancher/node
+        if grep -q ' /etc/rancher/node ' /proc/mounts; then umount /etc/rancher/node; fi
         umount -R /var/lib
         umount -R /run/state
         echo HEMLIN_STATE_UNMOUNTED
@@ -135,6 +135,31 @@ if [ "$role" = cloud-base ]; then
     exit 0
 fi
 if [ -d /run/hemlin-data ]; then export HEMLIN_LOCAL_SETUP=1; fi
+# HemVM supplies only the mode on the kernel command line. The host path
+# stays on the Mac. Mount before starting any service that can use it.
+mount_project() {
+    mode=
+    for arg in $(cat /proc/cmdline); do
+        case "$arg" in
+            hemlin_project=ro|hemlin_project=rw)
+                [ -z "$mode" ] || return 1
+                mode=${arg#*=} ;;
+            hemlin_project=*) return 1 ;;
+        esac
+    done
+    [ -n "$mode" ] || return 0
+    mkdir /run/project || return 1
+    mount -t virtiofs -o "$mode,nodev,nosuid" hemvm-project /run/project || return 1
+    awk -v mode="$mode" '
+        $1 == "hemvm-project" && $2 == "/run/project" && $3 == "virtiofs" {
+            opts = "," $4 ","
+            if (index(opts, "," mode ",") && index(opts, ",nodev,") && index(opts, ",nosuid,")) ok = 1
+        }
+        END { exit !ok }
+    ' /proc/mounts || return 1
+    echo "HEMLIN_PROJECT_READY $mode"
+}
+mount_project || { echo HEMLIN_PROJECT_FAILED >&2; exit 1; }
 # Register Apple Rosetta for x86_64 ELF containers when the host attaches
 # the `rosetta` virtiofs share and the kernel carries binfmt_misc.
 # The system disk is read-only. Create the mount point on /run (tmpfs).
@@ -184,6 +209,12 @@ fi
     done
 ) </dev/hvc0 &
 if "$v2"; then
+    # Fail closed if the selected signed workload predates cluster controls.
+    if grep -q 'hemlin_cluster=' /proc/cmdline &&
+       ! grep -q 'HEMLIN_CLUSTER_MODE' "$generation_root/runtime/workloads"; then
+        echo HEMLIN_WORKLOADS_FAILED
+        exit 1
+    fi
     /bin/sh "$generation_root/runtime/workloads" || { echo HEMLIN_WORKLOADS_FAILED; exit 1; }
     echo "$generation" >/run/hemlin-services-ready
 elif [ "$role" = runtime ]; then

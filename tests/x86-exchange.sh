@@ -1,5 +1,5 @@
 #!/bin/sh
-# Only inside tests/x86-exchange.py's disposable live guest.
+# Only inside tests/x86-exchange.ts's disposable live guest.
 set -eu
 test "$(cat /sys/block/vdd/serial)" = hemlin-proof
 test "$(cat /sys/block/vdb/serial)" = hemlin-data-a

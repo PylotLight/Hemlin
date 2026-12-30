@@ -2,7 +2,7 @@
 
 **Parked by the [owner decision](compositor-review.md#7-owner-decision).**
 The following is the historical experiment. For the current console
-and portal replay run `uv run tests/live-media.py HEMVM LIVE.iso OVMF_CODE.fd`
+and portal replay run `bun tests/live-media.ts HEMVM LIVE.iso OVMF_CODE.fd`
 from the OS repo. Append `NASD HTML` for the temporary payload test.
 The optional `--gui` path is outside release qualification.
 
@@ -70,7 +70,7 @@ With the checkout paths in `OS` and `VM`, run from the umbrella.
 (cd "$OS" && bash scripts/x86_64.sh live-gui)
 iso="$OS/bin/gui/hemlin-os-$(cat "$OS/VERSION")-x86_64-live.iso"
 fw=/opt/homebrew/share/qemu/edk2-x86_64-code.fd
-uv run tests/live-media.py --gui docs/assets/live-a38 "$VM/bin/hemvm" "$iso" "$fw" "$NASD" "$OS/web/index.html"
+bun "$OS/tests/live-media.ts" --gui docs/assets/live-a38 "$VM/bin/hemvm" "$iso" "$fw" "$NASD" "$OS/web/index.html"
 ```
 
 Only proceed on a successful build. Preserve the build's resolved options,

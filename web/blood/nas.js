@@ -605,6 +605,52 @@ async function access() {
   }
 }
 
+async function logs() {
+  const panel=card("Host logs");
+  const form=el("form",null,"rowform");
+  const labels={system:"System",auth:"Authentication",service:"Service",storage:"Storage"};
+  const source=field("Source",[]);
+  source.input.add(new Option("All sources","all"));
+  for (const [key,label] of Object.entries(labels)) source.input.add(new Option(label,key));
+  const query=field("Search","Text to match","search");
+  query.input.required=false;
+  query.input.maxLength=128;
+  const limit=field("Lines",["50","100","200"]);
+  const submit=el("button","Search logs","pill sm");
+  submit.type="submit";
+  form.append(source.wrap,query.wrap,limit.wrap,submit);
+  const results=el("div");
+  results.setAttribute("aria-live","polite");
+  panel.append(form,note("Search the last 64 KiB of each selected file. Matches ignore case."),results);
+  let request=0;
+  async function search() {
+    const id=++request;
+    const key=source.input.value;
+    const text=query.input.value || "";
+    if (new TextEncoder().encode(text).length>128) {
+      results.replaceChildren(note("Shorten the search to 128 bytes or fewer."));
+      return;
+    }
+    results.replaceChildren(note("Searching logs…"));
+    try {
+      const data=await api("logs?source="+key+"&limit="+limit.input.value+"&q="+encodeURIComponent(text));
+      if (id!==request) return;
+      if (!data.sources || !Array.isArray(data.entries)) throw Error("Unexpected log response");
+      const keys=key==="all" ? Object.keys(labels) : [key];
+      const missing=keys.filter(k=>!data.sources[k]);
+      results.replaceChildren();
+      if (missing.length) results.append(note("Unavailable logs — "+missing.map(k=>labels[k]).join(", ")));
+      if (missing.length===keys.length) return;
+      if (!data.entries.length) { results.append(note("No matching lines.")); return; }
+      results.append(table(["Source","Message"],data.entries.map(row=>[labels[row.source],row.line]),25));
+    } catch (error) {
+      if (id===request) results.replaceChildren(note("Could not read logs. "+error.message));
+    }
+  }
+  form.onsubmit=event=>{event.preventDefault();return search();};
+  await search();
+}
+
 async function generations() {
   const panel=card("System generations","generations");
   panel.append(el("p","Reading generation inventory…","nas-loading"));
@@ -1009,7 +1055,7 @@ async function init() {
   const nav=el("nav",null,"nas-nav nas-tabs");
   nav.setAttribute("aria-label","Host sections");
   root.append(nav);
-  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Generations:generations,Configuration:configuration};
+  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Generations:generations,Logs:logs,Configuration:configuration};
   function show() {
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
     root.replaceChildren(nav);

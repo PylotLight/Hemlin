@@ -70,7 +70,7 @@ test("Blood NAS enrollment and share controls follow host policy", async () => {
 
 // Exercise the shipped module with a small DOM and fixture host. No browser
 // permissions, desktop notifications or system commands are needed.
-async function nasPanel(screen, hash, admin = true, session={required:false}, generations) {
+async function nasPanel(screen, hash, admin = true, session={required:false}, generations, logs) {
   const page = readFileSync(new URL("../web/portal/manage/index.html", import.meta.url), "utf8");
   const path = page.match(/src="(\/portal\/assets\/nas\.[a-f0-9]+\.js)"/)[1];
   const script = readFileSync(new URL("../web" + path, import.meta.url), "utf8");
@@ -122,6 +122,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
     disks:{disks:[{name:"data",mounted:true,used_percent:93}]},
   };
   async function fetch(url,opts) {
+    if (url.startsWith("/api/logs?") && logs) return logs(url,opts);
     if (opts?.method==="POST") {
       actions.push(opts);
       return {ok:true,json:async()=>({state:"done"})};
@@ -135,7 +136,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
   function Option(label,value) {this.label=label;this.value=value;}
   const prefs=new Map();
   const localStorage={getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v)};
-  runInNewContext(script,{document,window,location:{hash},Option,fetch,localStorage,setTimeout(){}});
+  runInNewContext(script,{document,window,location:{hash},Option,fetch,TextEncoder,localStorage,setTimeout(){}});
   await Bun.sleep(0);
   return {root,body,actions,prefs};
 }
@@ -165,6 +166,35 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(overview.root.text()).toContain("37%");
   expect(overview.root.text()).toContain("93% full");
   expect(overview.root.text()).toContain("57 °C");
+});
+
+test("host logs encode searches, respect access errors and distinguish missing files from no matches",async()=>{
+  const requests=[];
+  let reply={sources:{system:true,storage:true},entries:[{source:"system",line:"<disk> ready"}]};
+  const {root,actions}=await nasPanel("manage","#Logs",true,undefined,undefined,async(url,opts)=>{
+    requests.push([url,opts.cache]);
+    return {ok:!reply.error,json:async()=>reply};
+  });
+  expect(requests[0]).toEqual(["/api/logs?source=all&limit=50&q=","no-store"]);
+  expect(root.text()).toContain("Unavailable logs — Authentication, Service");
+  expect(root.all().some(e=>e.tag==="td"&&e.textContent==="<disk> ready")).toBe(true);
+  const form=root.all().find(e=>e.tag==="form");
+  const submit=()=>form.onsubmit({preventDefault(){}});
+  const [source,query,limit]=form.all().filter(e=>["select","input"].includes(e.tag));
+  source.value="auth"; query.value="a +&b"; limit.value="100";
+  reply={sources:{auth:true},entries:[]};
+  await submit();
+  expect(requests[1][0]).toBe("/api/logs?source=auth&limit=100&q=a%20%2B%26b");
+  expect(root.text()).toContain("No matching lines.");
+  reply={error:"NAS administrator authorization required"};
+  await submit();
+  expect(root.text()).toContain(reply.error);
+  expect(root.text()).not.toContain("No matching lines.");
+  query.value="é".repeat(65);
+  await submit();
+  expect(root.text()).toContain("128 bytes");
+  expect(requests).toHaveLength(3);
+  expect(actions).toEqual([]);
 });
 
 test("generation inventory is read-only and distinguishes empty from unavailable",async()=>{

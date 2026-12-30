@@ -113,14 +113,23 @@ superblock and actual directory exchange. It never formats a device.
 ## Reproduction and A39 disposition
 
 ```sh
-# HemVM checkout
-python3 tests/pkg-store.py /absolute/path/to/hemvm
-# Hemlin checkout, Apple silicon; Go, OpenSSL 3, e2fsprogs and QEMU
+# HemVM checkout with Bun
+bun tests/pkg-store.ts /absolute/path/to/hemvm
+# Hemlin checkout on Apple silicon with Bun, Go, OpenSSL 3, e2fsprogs and QEMU
 (cd os/thorn && go test ./... && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go vet ./...)
-python3 tests/thorn-arm64.py /absolute/path/to/hemvm /absolute/path/to/Image
+bun tests/thorn-arm64.ts /absolute/path/to/hemvm /absolute/path/to/Image
 ```
 
-[QEMU proof](../tests/thorn-arm64.py) and [serial transcript](assets/thorn/a2-arm64-20261229.log),
+To exercise both service presets offline, use the extracted 0.4.1 cache
+and a built NAS root filesystem. The harness checks the pinned runtime
+index, builds fresh adapters, and signs both seeds with a disposable key.
+
+```sh
+bun tests/thorn-arm64.ts "$hemvm" bin/bootstrap/Image \
+  --services bin/nas-full/rootfs.ext2 --runtime-cache "$seeds/cache"
+```
+
+[QEMU proof](../tests/thorn-arm64.ts) and [serial transcript](assets/thorn/a2-arm64-20261229.log),
 `fd6c82d`, Linux 7.3.11 Image
 `cd181c8cfab08ac9d2c6f25d0d0001f4927fa8aaf7fa50d1bfe699cb71f8d6e5`.
 Fresh read-only test root with a test PID 1, ephemeral signing key, two
@@ -176,7 +185,7 @@ downloaded Docker archive and the pinned A2 v1.37.4 cache. Omit both
 optional input arguments on a connected, sandbox-capable builder.
 
 ```sh
-uv run --no-project python tests/thorn-arm64.py "$hemvm" "$image" --engine \
+bun tests/thorn-arm64.ts "$hemvm" "$image" --engine \
   --sources "$docker_archive" --a2-cache "$a2_cache"
 ```
 
@@ -226,7 +235,7 @@ share mapping, health, HTML and the WASM magic. No setup POST ran on
 the second boot.
 
 ~~~sh
-uv run --no-project python tests/thorn-arm64.py "$hemvm" "$image" \
+bun tests/thorn-arm64.ts "$hemvm" "$image" \
   --services bin/nas-full/rootfs.ext2 --sources "$docker_archive" --a2-cache "$a2_cache"
 ~~~
 
@@ -260,7 +269,7 @@ every blob. It removes the seed before the second boot. Workload
 image pulls need NAT. Use a test key only.
 
 ~~~sh
-uv run --no-project python tests/thorn-arm64.py "$hemvm" bin/bootstrap/Image \
+bun tests/thorn-arm64.ts "$hemvm" bin/bootstrap/Image \
   --services bin/nas-full/rootfs.ext2 --native-test-key "$test_pem" \
   --sources "$docker_archive" --a2-cache "$a2_cache"
 ~~~

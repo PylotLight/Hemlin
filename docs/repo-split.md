@@ -16,7 +16,7 @@ host-side Thorn integration, instance selection and native launcher.
 The [A4 runner](thorn-delivery.md#run-the-native-gate) builds both seeds
 in Hemlin and invokes HemVM from its own checkout for the workload tests.
 
-The OS repo now owns [serial and portal replay](../tests/live-media.py)
+The OS repo now owns [serial and portal replay](../tests/live-media.ts)
 (restored from the umbrella in `f699e56`). HemVM owns the console and SSH
 path. The [desktop experiment](live-gui.md) is parked.
 

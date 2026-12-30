@@ -581,7 +581,7 @@ conflate the two.
 
 **Step 4 — console vs portal, from inside the live env.**
 Neither live variant includes the portal daemon. The
-[serial replay](../tests/live-media.py) can attach a temporary read-only NAS payload
+[serial replay](../tests/live-media.ts) can attach a temporary read-only NAS payload
 to check loopback health during the session. The deployed portal path
 belongs to the *installed* image (`nasd` serving on the hemvm native
 instance, `http://127.0.0.1:28199` after `hemvm native run`), which

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Only run by live-media.py inside a disposable optical guest.
+# Only run by live-media.ts inside a disposable optical guest.
 set -eu
 test "$(cat /sys/block/vda/ro)" = 1
 test "$(nproc)" = 4

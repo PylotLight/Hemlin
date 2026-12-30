@@ -302,7 +302,7 @@ should record which engine the reference actually runs.
   GitHub DNS (parent pushed), VZ unavailable + builder SSH EPERM +
   loopback (the **native gate now runs on the parent host** —
   disposable key → importer → bootstrap → HemVM build →
-  thorn-arm64.py native presets; --a2-cache omitted, its blob died with
+  thorn-arm64.ts native presets; --a2-cache omitted, its blob died with
   A2's transient session and must be re-staged for the engine trial).
   Release + migration remain gated by M1.6. v1 fleet untouched.
 - **BLOOD 0.0.26 — DONE (12:3x, parent folded the child's tail).**

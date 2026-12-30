@@ -35,7 +35,7 @@ medium boots per rebuild; the post-purge runtime image `3af4bd55`
 qualifies its own two-boot gate before it becomes the release image).
 The a37 rebuild (hemlin-os `555bbc2`) is that re-run for the 0.3.0
 bytes: the single-medium gates inside `scripts/x86_64.sh live` plus
-the five-boot `tests/live-media.py` replay — `liveproof: 3/3` and the
+the five-boot `tests/live-media.ts` replay — `liveproof: 3/3` and the
 replay both green on img `05f6db65…`, iso `51d73940…`.
 
 ## P2 — H1 prerequisites (blockers 2; nas-hardware-install §3)

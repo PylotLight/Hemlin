@@ -847,7 +847,7 @@ session or streamed framebuffer is needed.
 
 - Ship compatible x86-64 nasd and HTML, start unprivileged after the
   read-only root switch and provide a local, authenticated access path.
-- Recheck paired and three single-medium boots with `tests/live-media.py`.
+- Recheck paired and three single-medium boots with `tests/live-media.ts`.
   Verify portal health and HTML, inventory, disk safety, users and key
   enrollment from the host. Preserve the serial and HTTP evidence.
 - The 0.3.0 console release passed the four boots again. Its temporary

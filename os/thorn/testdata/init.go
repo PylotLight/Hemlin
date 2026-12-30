@@ -1,4 +1,4 @@
-// PID 1 for tests/thorn-arm64.py's disposable root only.
+// PID 1 for tests/thorn-arm64.ts's disposable root only.
 package main
 
 import (
