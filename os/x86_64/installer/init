@@ -1,0 +1,110 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+for app in $(/bin/busybox --list); do
+    [ -e "/bin/$app" ] || /bin/busybox ln -s busybox "/bin/$app"
+done
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+fail() {
+    trap - EXIT
+    echo "HEMLIN_BOOT_FAILED $*" >/dev/console
+    sleep 2
+    reboot -f
+    exit 1
+}
+trap 'fail "initramfs error"' EXIT
+while read -r file; do insmod "$file"; done < /load
+mode=
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in hemlin=*) mode=${arg#*=} ;; esac
+done
+hash=$(cat /hash)
+bytes=$(cat /bytes)
+check_root() {
+    [ -b "$1" ] || [ -f "$1" ] || return 1
+    [ "$(head -c "$bytes" "$1" | sha256sum | cut -d' ' -f1)" = "$hash" ]
+}
+find_part() {
+    target=$1
+    for ue in /sys/class/block/*/uevent; do
+        [ -r "$ue" ] || continue
+        grep -qx "PARTNAME=$target" "$ue" || continue
+        dev=/dev/$(basename "$(dirname "$ue")")
+        [ -b "$dev" ] && { echo "$dev"; return 0; }
+    done
+    return 1
+}
+slot=
+case "$mode" in
+live|install)
+    # Match only read-only ISO9660 media carrying a SHA-256-verified root.sfs.
+    for attempt in $(seq 1 20); do
+        for d in /sys/block/sd* /sys/block/sr*; do
+            [ -f "$d/ro" ] && [ "$(cat "$d/ro")" = 1 ] || continue
+            source=/dev/${d##*/}
+            mount -t iso9660 -o ro "$source" /media 2>/dev/null || continue
+            if [ -f /media/root.sfs ] && check_root /media/root.sfs; then
+                echo "$source" > /live-source
+                break 2
+            fi
+            umount /media
+        done
+        sleep 1
+    done
+    [ -f /media/root.sfs ] || fail "missing live media"
+    losetup -r /dev/loop0 /media/root.sfs
+    root=/dev/loop0
+    ;;
+system|recovery)
+    state=
+    for attempt in $(seq 1 15); do
+        state=$(find_part HEMLIN-STATE) && break
+        sleep 1
+    done
+    [ -n "$state" ] || fail "missing HEMLIN-STATE partition"
+    part_a=$(find_part HEMLIN-A) || fail "missing HEMLIN-A partition"
+    part_b=$(find_part HEMLIN-B) || fail "missing HEMLIN-B partition"
+    mount -t ext4 -o nodev,nosuid "$state" /media
+    [ -f /media/hemlin-installed ] || fail "incomplete installation"
+    slot=A
+    if [ "$mode" = system ]; then
+        if [ -f /media/next ]; then
+            slot=$(cat /media/next)
+            rm /media/next
+            sync
+        else
+            slot=$(cat /media/default)
+        fi
+    fi
+    case "$slot" in A) root=$part_a ;; B) root=$part_b ;; *) fail "unknown slot" ;; esac
+    if ! check_root "$root"; then
+        echo "Rejected damaged slot $slot"
+        [ "$slot" = B ] && check_root "$part_a" || fail "no valid recovery root"
+        slot=A
+        root=$part_a
+    fi
+    ;;
+*) fail "no boot mode" ;;
+esac
+mount -t squashfs -o ro "$root" /newroot
+mount -t tmpfs -o mode=0755 tmpfs /newroot/run
+mount -t tmpfs -o mode=1777 tmpfs /newroot/tmp
+mount --make-rprivate /
+if [ -n "$slot" ]; then
+    mount --move /media /newroot/var/lib
+    echo "$slot" >/newroot/run/slot
+    echo "HEMLIN_INSTALLED_ROOT $slot"
+else
+    mount -t tmpfs -o mode=0755 tmpfs /newroot/var/lib
+    [ ! -f /live-source ] || cp /live-source /newroot/run/hemlin-live-source
+    mount --move /media /newroot/mnt
+fi
+echo "$mode" >/newroot/run/hemlin-mode
+mkdir -p /newroot/var/lib/dropbear
+chmod 700 /newroot/var/lib/dropbear
+ln -s /var/lib/dropbear /newroot/run/dropbear
+for fs in sys proc dev; do mount --move "/$fs" "/newroot/$fs"; done
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin
+exec switch_root /newroot /sbin/init

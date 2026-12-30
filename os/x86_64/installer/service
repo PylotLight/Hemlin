@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+[ "$1" = start ] || exit 0
+role=live
+if [ -f /run/slot ]; then role=nas-full; fi
+mkdir -p /var/lib/hemlin
+chown nobody /var/lib/hemlin
+export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin
+start-stop-daemon -S -b -c nobody -x /usr/bin/hemlin-nasd
+for i in $(seq 1 20); do
+    if wget -qO- http://127.0.0.1:8199/api/health 2>/dev/null | grep -q '"name":"hemlin"'; then
+        echo "HEMLIN_PORTAL_READY $role"
+        exit 0
+    fi
+    sleep 1
+done
+echo 'Portal failed to start' >&2
+exit 1

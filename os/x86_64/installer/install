@@ -1,0 +1,155 @@
+#!/bin/sh
+# Generic Hemlin OS x86_64 installer (works on VMs and bare-metal UEFI hardware).
+# Only writes to a user-selected, blank, non-boot whole disk after explicit confirmation.
+set -eu
+die() { echo "Refusing install: $*" >&2; exit 1; }
+mode=$(cat /run/hemlin-mode 2>/dev/null || echo unknown)
+if [ "${1:-}" = --menu ]; then
+    [ "$mode" = install ] || exit 0
+    set --
+fi
+case "$mode" in live|install) ;; *) die "boot from Hemlin installer media first" ;; esac
+
+part_prefix() {
+    case "$1" in
+        /dev/nvme*|/dev/mmcblk*) echo "${1}p" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+disk_ok() {
+    dev=$1
+    case "$dev" in /dev/sd[a-z]*|/dev/vd[a-z]*|/dev/nvme[0-9]*n[0-9]*) ;; *) return 1 ;; esac
+    name=${dev##*/}
+    sys=/sys/block/$name
+    [ -b "$dev" ] && [ -d "$sys" ] || return 1
+    [ "$(cat "$sys/ro")" = 0 ] || return 1
+    [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || return 1
+    [ "$(cat "$sys/size")" -ge 4194304 ] || return 1
+    if [ -f /run/hemlin-live-source ]; then
+        src=$(cat /run/hemlin-live-source)
+        case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) return 1 ;; esac
+    fi
+    for f in "$sys"/holders/* "$sys"/*/partition; do
+        [ ! -e "$f" ] || return 1
+    done
+    if grep -q "^$dev" /proc/mounts /proc/swaps; then return 1; fi
+    if blkid -p "$dev" >/dev/null 2>&1; then
+        return 1
+    else
+        rc=$?
+        [ "$rc" = 2 ] || return 1
+    fi
+    return 0
+}
+
+guard() {
+    dev=$1
+    [ -b "$dev" ] || die "disk not found: $dev"
+    name=${dev##*/}
+    sys=/sys/block/$name
+    [ -d "$sys" ] || die "not a whole disk: $dev"
+    [ "$(cat "$sys/ro")" = 0 ] || die "read-only disk: $dev"
+    [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || die "sector size must be 512: $dev"
+    [ "$(cat "$sys/size")" -ge 4194304 ] || die "minimum disk size is 2 GiB: $dev"
+    if [ -f /run/hemlin-live-source ]; then
+        src=$(cat /run/hemlin-live-source)
+        case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) die "cannot install onto boot media: $dev" ;; esac
+    fi
+    for f in "$sys"/holders/* "$sys"/*/partition; do
+        [ ! -e "$f" ] || die "disk is already in use or partitioned: $dev"
+    done
+    if grep -q "^$dev" /proc/mounts /proc/swaps; then die "disk is mounted or active swap: $dev"; fi
+    if blkid -p "$dev" >/dev/null 2>&1; then
+        die "existing filesystem or partition signature on $dev"
+    else
+        rc=$?
+        [ "$rc" = 2 ] || die "blkid probe failed on $dev"
+    fi
+}
+
+list_eligible() {
+    for sys in /sys/block/vd* /sys/block/sd* /sys/block/nvme*n*; do
+        [ -d "$sys" ] || continue
+        dev=/dev/${sys##*/}
+        if disk_ok "$dev"; then
+            echo "$dev"
+        fi
+    done
+}
+
+action=install
+target=""
+case "${1:-}" in
+    plan) action=plan; shift ;;
+    -h|--help)
+        echo "usage: hemlin-install [plan] [/dev/DISK]"
+        exit 0 ;;
+esac
+if [ -n "${1:-}" ]; then
+    target=$1
+    case "$target" in /dev/*) ;; *) target=/dev/$target ;; esac
+    shift
+fi
+[ "$#" = 0 ] || die "usage: hemlin-install [plan] [/dev/DISK]"
+
+cd /mnt
+sha256sum -c SHA256SUMS >/dev/null
+echo "Installer media verified."
+lsblk -o NAME,SIZE,RO,TYPE,MODEL,SERIAL
+
+if [ -z "$target" ]; then
+    eligible=$(list_eligible)
+    [ -n "$eligible" ] || die "no eligible blank disks found (>= 2 GiB, no partitions or signatures)"
+    echo "Eligible blank disks:"
+    for d in $eligible; do
+        echo "  $d ($(lsblk -dn -o SIZE,MODEL,SERIAL "$d" 2>/dev/null | sed 's/  */ /g'))"
+    done
+    if [ "$action" = plan ]; then
+        target=$(echo "$eligible" | head -n 1)
+    else
+        printf 'Enter target disk (e.g. %s): ' "$(echo "$eligible" | head -n 1)"
+        read -r target
+        case "$target" in /dev/*) ;; *) target=/dev/$target ;; esac
+    fi
+fi
+
+guard "$target"
+name=${target##*/}
+echo "Target: $target"
+echo "GPT layout: 96 MiB FAT32 EFI (HEMLIN-EFI), 512 MiB HEMLIN-A, 512 MiB HEMLIN-B, remaining ext4 HEMLIN-STATE."
+[ "$action" != plan ] || exit 0
+
+printf 'Type INSTALL %s to partition this disk: ' "$name"
+read -r answer
+[ "$answer" = "INSTALL $name" ] || die "cancelled"
+
+guard "$target"
+sfdisk --wipe never "$target" <<EOF
+label: gpt
+size=96MiB, type=U, name=HEMLIN-EFI
+size=512MiB, type=L, name=HEMLIN-A
+size=512MiB, type=L, name=HEMLIN-B
+type=L, name=HEMLIN-STATE
+EOF
+
+p=$(part_prefix "$target")
+for n in 1 2 3 4; do [ -b "${p}${n}" ] || die "missing partition ${p}${n}"; done
+for n in 2 3; do
+    dd if=root.sfs of="${p}${n}" bs=1M conv=fsync status=none
+    head -c "$(wc -c <root.sfs)" "${p}${n}" | cmp - root.sfs
+done
+mkdir -p /run/state /run/efi
+mke2fs -q -t ext4 -L HEMLIN-STATE "${p}4"
+mount "${p}4" /run/state
+echo A >/run/state/default
+cp SHA256SUMS /run/state/hemlin-installed
+umount /run/state
+dd if=esp.img of="${p}1" bs=1M conv=fsync status=none
+mount -t vfat "${p}1" /run/efi
+cp system.conf /run/efi/limine.conf
+cmp system.conf /run/efi/limine.conf
+test -s /run/efi/EFI/BOOT/BOOTX64.EFI
+umount /run/efi
+sync
+echo "HEMLIN_STAGED $name — power off, remove installer media, and boot from $target"

@@ -1,0 +1,112 @@
+name: Publish x86_64 installer ISO
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      use_github_runner:
+        description: 'Fallback to GitHub-hosted ubuntu-latest instead of self-hosted hemlin-ci'
+        type: boolean
+        required: false
+        default: false
+      publish_release:
+        description: 'Also attach ISO artifacts to the matching GitHub Release (tags always attach)'
+        type: boolean
+        required: false
+        default: false
+      tag_latest:
+        description: 'Also move the GHCR latest tag to this build (tags always move latest)'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: publish-x86_64-iso-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build & publish x86_64 installer ISO
+    runs-on: ${{ inputs.use_github_runner && 'ubuntu-latest' || fromJSON('["self-hosted", "hemlin-ci"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tools
+        run: |
+          if docker context inspect hemlin-native >/dev/null 2>&1 && docker --context hemlin-native info >/dev/null 2>&1; then
+            echo "HEMLIN_DOCKER_CONTEXT=hemlin-native" >> "$GITHUB_ENV"
+          elif docker info >/dev/null 2>&1; then
+            echo "Docker context: default"
+          else
+            echo "Docker is required on the runner (checked hemlin-native and default contexts)" >&2
+            exit 1
+          fi
+          if ! command -v oras >/dev/null 2>&1; then
+            if [ "${{ runner.os }}" = "macOS" ]; then
+              HOMEBREW_NO_AUTO_UPDATE=1 brew install oras
+            else
+              VERSION=1.2.2
+              curl -fLsS "https://github.com/oras-project/oras/releases/download/v${VERSION}/oras_${VERSION}_linux_amd64.tar.gz" |
+                sudo tar -xz -C /usr/local/bin oras
+            fi
+          fi
+          oras version
+
+      - name: Resolve version
+        id: meta
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "iso=hemlin-os-${version}-x86_64-installer.iso" >> "$GITHUB_OUTPUT"
+
+      - name: Build installer ISO
+        run: |
+          rm -rf bin/x86_64-installer
+          bash os/x86_64/installer/build.sh --out bin/x86_64-installer
+          cat bin/x86_64-installer/MANIFEST
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hemlin-os-${{ steps.meta.outputs.version }}-x86_64-installer
+          path: |
+            bin/x86_64-installer/${{ steps.meta.outputs.iso }}
+            bin/x86_64-installer/MANIFEST
+            bin/x86_64-installer/SHA256SUMS
+          retention-days: 30
+
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push OCI artifact to GHCR
+        working-directory: bin/x86_64-installer
+        run: |
+          ref="ghcr.io/pylotlight/hemlin-os-x86_64-installer"
+          version="${{ steps.meta.outputs.version }}"
+          iso="${{ steps.meta.outputs.iso }}"
+          oras push "${ref}:${version}" \
+            --artifact-type application/vnd.hemlin.os.iso.v1 \
+            "${iso}:application/vnd.efi.iso" \
+            "MANIFEST:text/plain" \
+            "SHA256SUMS:text/plain"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]] || [ "${{ inputs.tag_latest }}" = "true" ]; then
+            oras tag "${ref}:${version}" latest
+          fi
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: bin/x86_64-installer
+        run: |
+          tag="v${{ steps.meta.outputs.version }}"
+          iso="${{ steps.meta.outputs.iso }}"
+          gh release upload "$tag" "$iso" MANIFEST SHA256SUMS --clobber

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+slot=$(cat /run/slot)
+cd /var/lib
+test -f hemlin-installed
+case "${1:-}" in
+    trial) [ "$slot" = A ] && [ "$(cat default)" = A ] || exit 1
+           target=next; value=B ;;
+    promote) [ "$slot" = B ] || exit 1
+             wget -qO- http://127.0.0.1:8199/api/health 2>/dev/null | grep -q '"name":"hemlin"'
+             pidof dropbear >/dev/null
+             target=default; value=B ;;
+    rollback) rm -f next; target=default; value=A ;;
+    *) echo 'usage: hemlin-slot trial|promote|rollback' >&2; exit 2 ;;
+esac
+echo "$value" > "$target.new"
+mv "$target.new" "$target"
+sync
+echo "HEMLIN_SLOT $target $value"

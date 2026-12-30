@@ -1,0 +1,3 @@
+#!/bin/sh
+dir=/opt/storage
+exec "$dir/lib/ld-musl-x86_64.so.1" --library-path "$dir/lib:$dir/usr/lib" "$dir/${0##*/}" "$@"
