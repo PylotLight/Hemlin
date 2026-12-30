@@ -3,6 +3,35 @@ set -eu
 [ "$1" = start ] || exit 0
 role=live
 if [ -f /run/slot ]; then role=nas-full; fi
+# One-time first-boot setup token: printed once on the console beside the
+# portal URL so a first-boot install is gated for whoever is at the
+# console, not every anonymous LAN device. Stored 0600 root:root (the
+# nobody-run daemon never reads it); never regenerated — it survives
+# restarts for the life of this boot. BusyBox-safe: od first, hexdump,
+# then a tr -dc fallback.
+setup_token() {
+    t=$(dd if=/dev/urandom bs=8 count=1 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n') || t=
+    case "$t" in
+        ''|*[!a-f0-9]*)
+            t=$(dd if=/dev/urandom bs=8 count=1 2>/dev/null | hexdump -e '8/1 "%02x"' 2>/dev/null | tr -d ' \n') || t=
+            case "$t" in
+                ''|*[!a-f0-9]*)
+                    t=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | LC_ALL=C tr -dc 'a-f0-9' 2>/dev/null | head -c 16) || t=
+                    ;;
+            esac
+            ;;
+    esac
+    printf '%s' "$t"
+}
+token_file=/run/hemlin-setup-token
+setup_note=
+if [ "$role" = live ] && [ ! -f "$token_file" ]; then
+    if t=$(setup_token) && [ -n "$t" ]; then
+        printf '%s\n' "$t" > "$token_file"
+        chmod 0600 "$token_file"
+        setup_note="Setup token: $t (one-time; console proof for unattended install actions)"
+    fi
+fi
 mkdir -p /var/lib/hemlin
 chown nobody /var/lib/hemlin
 export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin HEMLIN_BIND=0.0.0.0
@@ -15,6 +44,9 @@ for i in $(seq 1 20); do
             echo "Portal: http://$ip:8199/"
         else
             echo "Portal: http://0.0.0.0:8199/"
+        fi
+        if [ -n "$setup_note" ]; then
+            echo "$setup_note"
         fi
         exit 0
     fi

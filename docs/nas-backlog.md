@@ -37,30 +37,46 @@ disk (including the USB boot stick) can be safely wiped, run full setup in the
 browser, then reboot straight into the installed `nas-full` environment.
 
 ### A1. RAM boot & install detection
-- [ ] `copytoram` in `os/x86_64/installer/init`: when booting `hemlin=live` or
+- [~] `copytoram` in `os/x86_64/installer/init`: when booting `hemlin=live` or
   `hemlin=install` with sufficient RAM, copy `root.sfs` (SHA-256 verified) into
   `tmpfs` and unmount/release the boot media before `/sbin/init`. Keep direct
-  read-only loop mount as fallback for low-RAM hosts.
-- [ ] Mode detection in `S98nas` + `/api/health` / `/api/system`: expose
+  read-only loop mount as fallback for low-RAM hosts. Implemented and
+  fixture-tested (`ram_copy` checks MemAvailable against the payload plus a
+  512 MiB margin, lifts `root.sfs`, `esp.img`, `system.conf` and
+  `SHA256SUMS` into `/rammnt`, re-verifies both, releases the stick and
+  records `/run/hemlin-copytoram`); ISO rebuild + guest boot pending.
+- [~] Mode detection in `S98nas` + `/api/health` / `/api/system`: expose
   `mode` (`installer` vs `installed`), `installed` boolean, `boot_source`
   (so the UI never offers the boot stick as a target unless `copytoram` ran),
-  and `copytoram` flag.
-- [ ] First-boot security gate: generate a one-time setup token printed to the
+  and `copytoram` flag. The read-only fields landed in `nasd/hemlin_host.c`
+  (`HEMLIN_RUN_DIR`-fixture-tested) and `hemlin-install` now honours
+  `/run/hemlin-copytoram` when excluding boot media; guest boot pending.
+- [~] First-boot security gate: generate a one-time setup token printed to the
   boot console (and optionally `serial.log`) — or restrict unauthenticated
   install actions to first-boot/setup state before an admin account exists — so
-  no anonymous LAN device can wipe a disk.
+  no anonymous LAN device can wipe a disk. `S98nas` mints
+  `/run/hemlin-setup-token` (0600 root:root, `od`→`hexdump`→`tr` fallbacks)
+  once per live boot and prints it beside the Portal URL; fixture-tested,
+  guest boot pending.
 
 ### A2. Privileged installer worker (separate from `nobody` HTTP)
 - [ ] Add an allowlisted installer helper/worker running as root over a private
   Unix socket (same pattern as `--managed`), accepting only structured,
   validated install requests — never raw shell strings or arbitrary paths.
-- [ ] Reuse the guarded logic from `os/x86_64/installer/install`:
+- [~] Reuse the guarded logic from `os/x86_64/installer/install`:
   - `list_disks`: enumerate whole disks with stable `/dev/disk/by-id/*`,
     size, model, serial, transport (`virtio`/`sata`/`nvme`/`usb`), RO flag,
     existing partition/filesystem signatures, and eligibility reason.
+    Read-only `hemlin-install json-disks` now emits device/name/size/RO/
+    model/serial/eligible/reason per whole disk (one `disk_reason()` shared
+    with `disk_ok`, so inventory and console can never disagree); the
+    by-id/transport enrichment and the root worker socket remain pending.
   - `plan_install`: return the exact GPT layout (`96 MiB HEMLIN-EFI`,
     `512 MiB HEMLIN-A`, `512 MiB HEMLIN-B`, remaining `ext4 HEMLIN-STATE`)
     and SHA-256 verification status before anything is written.
+    `hemlin-install json-plan [/dev/DISK]` verifies `SHA256SUMS` and prints
+    the exact layout (sizes, sfdisk types, UUIDs, 1 MiB-aligned starts) with
+    no disk writes.
   - `run_install`: stream progress via `/api/jobs`, verify SHA-256 checksums,
     require explicit confirmation token matching the target device name,
     partition/flash `HEMLIN-A` + `HEMLIN-B` + `HEMLIN-EFI`, format
@@ -117,8 +133,15 @@ shows skeleton text before hydrating.
 Consolidate the current `Overview`, `Inventory`, `Disks`, `Shares`,
 `Host controls`, `Users`, `Jobs` rail into a cleaner hierarchy:
 
-- [ ] **Dashboard** (Overview + live widgets)
-- [ ] **System** *(replaces "Host controls")*
+The first labelling pass landed (portal rebuilt, contract + behaviour tests
+green): `Overview` → `Dashboard`, `Host controls` → `System` (route paths and
+`data-nas` attributes untouched), and `Jobs` moved under a new labelled
+`Diagnostics` rail group. The full sub-page hierarchy below is still pending.
+
+- [~] **Dashboard** (Overview + live widgets) — label renamed from
+  "Overview"; live widgets already render there.
+- [~] **System** *(replaces "Host controls")* — rail and `/portal/manage/`
+  heading relabelled; sub-pages below pending.
   - General (hostname, timezone, NTP, language, UI preferences)
   - Power (reboot, shutdown, auto-shutdown/schedule)
   - Updates (A/B slot status, release channel, rollback, history)
@@ -145,10 +168,11 @@ Consolidate the current `Overview`, `Inventory`, `Disks`, `Shares`,
 - [ ] **Users**
   - Users & Groups (create/edit/disable, passwords, SSH keys, quotas)
   - Access Rights (shared folder permissions / ACLs)
-- [ ] **Diagnostics**
+- [~] **Diagnostics**
   - Inventory (hardware / `lsblk` / PCI / USB / kernel details)
   - Monitoring (CPU, RAM, network, disk I/O, temps, ZFS ARC history)
   - Jobs *(moved out of top-level rail)* (active & historical background tasks)
+    — done: Jobs now sits under a labelled `Diagnostics` rail group.
   - Logs (system, service, auth, storage event search)
   - Support / Diagnostics bundle export
 - [ ] **Account** (bottom rail: current session, TOTP/MFA, password, sign out)

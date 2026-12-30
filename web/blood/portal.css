@@ -120,6 +120,15 @@ svg { display: block; flex: none; }
   gap: 2px;
 }
 
+.rail-group-label {
+  padding: 0 11px 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .rail a:not(.brand),
 .rail button {
   display: flex;
@@ -984,6 +993,7 @@ main.nas-login h2 {
   }
   .brand,
   .foot { display: none; }
+  .rail-group-label { display: none; }
   .rail-nav,
   .rail-group {
     flex-direction: row;

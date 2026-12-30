@@ -36,7 +36,31 @@ find_part() {
     done
     return 1
 }
+# copytoram: when MemAvailable covers root.sfs plus a 512 MiB margin, copy
+# the media payload into a tmpfs (/rammnt: root.sfs, esp.img, system.conf,
+# SHA256SUMS — everything hemlin-install reads), re-verify the copies and
+# release the boot stick, so the portal can serve from RAM and the stick
+# may even be a wipe target. Sets $copytoram=1 on success; any shortfall
+# or mismatch keeps the direct read-only loop mount as fallback.
+ram_copy() {
+    copytoram=0
+    mem_avail=0
+    if [ -r /proc/meminfo ]; then
+        mem_avail=$(awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo 2>/dev/null) || mem_avail=0
+    fi
+    case "$mem_avail" in ''|*[!0-9]*) mem_avail=0 ;; esac
+    need=$((bytes / 1024 + 524288))
+    [ "$mem_avail" -ge "$need" ] || return 0
+    mkdir -p /rammnt || return 0
+    mount -t tmpfs -o mode=0755 tmpfs /rammnt || return 0
+    cp /media/root.sfs /rammnt/root.sfs || { umount /rammnt; return 0; }
+    check_root /rammnt/root.sfs || { umount /rammnt; return 0; }
+    cp /media/esp.img /media/system.conf /media/SHA256SUMS /rammnt/ || { umount /rammnt; return 0; }
+    (cd /rammnt && sha256sum -c SHA256SUMS >/dev/null) || { umount /rammnt; return 0; }
+    copytoram=1
+}
 slot=
+copytoram=0
 case "$mode" in
 live|install)
     # Match only read-only ISO9660 media carrying a SHA-256-verified root.sfs.
@@ -54,7 +78,15 @@ live|install)
         sleep 1
     done
     [ -f /media/root.sfs ] || fail "missing live media"
-    losetup -r /dev/loop0 /media/root.sfs
+    ram_copy
+    if [ "$copytoram" = 1 ]; then
+        losetup -r /dev/loop0 /rammnt/root.sfs
+        umount /media
+        media=/rammnt
+    else
+        losetup -r /dev/loop0 /media/root.sfs
+        media=/media
+    fi
     root=/dev/loop0
     ;;
 system|recovery)
@@ -99,7 +131,8 @@ if [ -n "$slot" ]; then
 else
     mount -t tmpfs -o mode=0755 tmpfs /newroot/var/lib
     [ ! -f /live-source ] || cp /live-source /newroot/run/hemlin-live-source
-    mount --move /media /newroot/mnt
+    mount --move "$media" /newroot/mnt
+    echo "$copytoram" >/newroot/run/hemlin-copytoram
 fi
 echo "$mode" >/newroot/run/hemlin-mode
 mkdir -p /newroot/var/lib/dropbear

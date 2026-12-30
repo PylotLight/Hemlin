@@ -400,3 +400,178 @@ efibootmgr() {
   check("rollback", "HEMLIN_ROLLBACK");
   assert.equal(read("order").trim(), original);
 });
+
+test("copytoram lifts verified media into RAM with a 512 MiB margin", () => {
+  const raw = section(source("x86_64/installer/init"), "ram_copy()", "\nslot=")
+    .replaceAll("/proc/", "proc/").replaceAll("/media", "media").replaceAll("/rammnt", "rammnt");
+  assert(!raw.includes("/rammnt") && !raw.includes("/media") && !raw.includes("/proc/"));
+  mkdir("proc");
+  mkdir("media");
+  write("media/root.sfs", "good");
+  write("media/esp.img", "esp");
+  write("media/system.conf", "conf");
+  write("media/SHA256SUMS", "sums");
+  // bytes=4 MiB root.sfs needs 528384 kB MemAvailable (payload + 512 MiB).
+  const harness = (checkRoot: string, sums: string) => `
+bytes=4194304
+check_root() { ${checkRoot}; }
+mount() { echo "mount $*" >> mounts; mkdir -p rammnt; }
+umount() { echo "umount $*" >> mounts; rm -rf rammnt; }
+sha256sum() { ${sums}; }
+` + raw + `
+ram_copy
+echo "copytoram=$copytoram"
+`;
+  const run = (meminfo: string,
+               checkRoot = '[ -f "$1" ] && [ "$(cat "$1")" = good ]',
+               sums = '[ "$1" = -c ]') => {
+    rmSync(file("mounts"), { force: true });
+    rmSync(file("rammnt"), { force: true, recursive: true });
+    write("proc/meminfo", meminfo);
+    return shell(harness(checkRoot, sums));
+  };
+  // Sufficient RAM: the whole media payload moves to rammnt and the
+  // install inputs stay verified for hemlin-install without the stick.
+  const good = run("MemTotal: 2097152 kB\nMemAvailable:  600000 kB\n");
+  assert.equal(good.code, 0, good.err);
+  assert.equal(good.out, "copytoram=1\n");
+  assert.equal(read("mounts"), "mount -t tmpfs -o mode=0755 tmpfs rammnt\n");
+  for (const f of ["root.sfs", "esp.img", "system.conf", "SHA256SUMS"])
+    assert(exists(`rammnt/${f}`), f);
+  assert(read("rammnt/root.sfs") === "good");
+  assert(read("media/root.sfs") === "good"); /* the stick stays mounted */
+  // Low RAM keeps the direct read-only loop mount as fallback.
+  const low = run("MemAvailable:  1000 kB\n");
+  assert.equal(low.out, "copytoram=0\n");
+  assert(!exists("mounts"), "must not touch tmpfs or the media");
+  // A kernel without MemAvailable falls back the same way.
+  const ancient = run("MemTotal: 2097152 kB\n");
+  assert.equal(ancient.out, "copytoram=0\n");
+  assert(!exists("mounts"));
+  // A damaged RAM copy or a failed media check releases the tmpfs.
+  const badsum = run("MemAvailable: 600000 kB\n", undefined, "return 1");
+  assert.equal(badsum.out, "copytoram=0\n");
+  assert.equal(read("mounts"),
+    "mount -t tmpfs -o mode=0755 tmpfs rammnt\numount rammnt\n");
+  assert(!exists("rammnt"));
+  const badcopy = run("MemAvailable: 600000 kB\n", "return 1");
+  assert.equal(badcopy.out, "copytoram=0\n");
+  assert(read("mounts").endsWith("umount rammnt\n"));
+  assert(!exists("rammnt"));
+});
+
+test("first-boot setup token is random, private and printed once", () => {
+  const raw = section(source("x86_64/installer/service"), "role=live", "\nmkdir")
+    .replaceAll("/run/", "run/");
+  assert(!raw.includes("/run/"));
+  mkdir("run");
+  const token = `
+${raw}
+echo "note=$setup_note"
+`;
+  // Real od: 16 hex characters, owner-only file, printed beside the URL.
+  const first = shell(token);
+  assert.equal(first.code, 0, first.err);
+  assert.match(read("run/hemlin-setup-token"), /^[0-9a-f]{16}\n$/);
+  assert.equal(statSync(file("run/hemlin-setup-token")).mode & 0o777, 0o600);
+  assert.match(first.out,
+    /^note=Setup token: [0-9a-f]{16} \(one-time; console proof for unattended install actions\)\n$/);
+  // A restart keeps the token: never regenerated, never re-printed.
+  write("run/hemlin-setup-token", "keepme\n");
+  const second = shell(token);
+  assert.equal(second.out, "note=\n");
+  assert.equal(read("run/hemlin-setup-token"), "keepme\n");
+  // BusyBox degradation: od without output falls back to hexdump, then
+  // to the tr -dc lottery. (The stubs drain stdin like the real tools,
+  // so dd never sees SIGPIPE under the harness's pipefail.)
+  const degraded = `
+od() { cat >/dev/null; }
+hexdump() { cat >/dev/null; printf '0123456789abcdef'; }
+` + token;
+  rmSync(file("run/hemlin-setup-token"), { force: true });
+  const odLess = shell(degraded);
+  assert.match(odLess.out, /^note=Setup token: 0123456789abcdef /);
+  const bare = `
+hexdump() { cat >/dev/null; }
+` + degraded;
+  rmSync(file("run/hemlin-setup-token"), { force: true });
+  const trOnly = shell(bare);
+  assert.match(trOnly.out, /^note=Setup token: [0-9a-f]{16} /);
+  // An installed boot (role=nas-full) never mints a token.
+  rmSync(file("run/hemlin-setup-token"), { force: true });
+  write("run/slot", "A\n");
+  const installed = shell(token);
+  assert.equal(installed.out, "note=\n");
+  assert(!exists("run/hemlin-setup-token"));
+});
+
+test("json-disks and json-plan describe the media without writing", () => {
+  const src = section(source("x86_64/installer/install"), "disk_reason()", "\naction=install")
+    .replaceAll("/sys/", "sys/").replaceAll("/dev/", "dev/").replaceAll("/proc/", "proc/")
+    .replaceAll("/run/", "run/").replaceAll('[ -b "$dev" ]', '[ -f "$dev" ]');
+  for (const d of ["sda", "vda", "vdb", "vdc", "vdd"]) {
+    mkdir(`sys/block/${d}/queue`);
+    write(`sys/block/${d}/size`, "16777216");
+    write(`sys/block/${d}/ro`, "0");
+    write(`sys/block/${d}/queue/logical_block_size`, "512");
+    mkdir("dev");
+    write(`dev/${d}`);
+  }
+  mkdir("sys/block/vdd/vdd1");
+  write("sys/block/vdd/vdd1/partition", "1");
+  write("sys/block/vdc/size", "1024"); /* 512 KiB < 2 GiB minimum */
+  write("sys/block/vdb/ro", "1");
+  mkdir("run");
+  write("run/hemlin-live-source", "dev/sda\n");
+  mkdir("proc");
+  write("proc/mounts");
+  write("proc/swaps");
+  const script = `
+die() { echo "Refusing: $*" >&2; exit 1; }
+copytoram=0
+blkid() { [ -f "$2.signature" ] && return 0 || return 2; }
+lsblk() { case "$*" in *MODEL,SERIAL*) printf '%s\\n' 'MODEL="Virtio \\"Q35\\"" SERIAL="VDA-01"' ;; esac; }
+` + src;
+  // The inventory: one row per whole disk, eligible first, with the
+  // reason for every rejection and escaped model strings intact.
+  const disks = shell(script + "\njson_disks\n");
+  assert.equal(disks.code, 0, disks.err);
+  const rows = JSON.parse(disks.out);
+  assert.deepEqual(rows.map((r: any) => r.name), ["vda", "vdb", "vdc", "vdd", "sda"]);
+  assert.deepEqual(rows.map((r: any) => r.reason), ["", "read_only", "too_small", "has_partitions", "boot_media"]);
+  assert.deepEqual(rows.map((r: any) => r.eligible), [true, false, false, false, false]);
+  assert.deepEqual(rows.map((r: any) => r.device), ["dev/vda", "dev/vdb", "dev/vdc", "dev/vdd", "dev/sda"]);
+  assert.deepEqual(rows.map((r: any) => r.size_bytes), [8589934592, 8589934592, 524288, 8589934592, 8589934592]);
+  assert.deepEqual(rows.map((r: any) => r.ro), [false, true, false, false, false]);
+  for (const r of rows) {
+    assert.equal(r.model, 'Virtio "Q35"');
+    assert.equal(r.serial, "VDA-01");
+  }
+  // The plan: media verified, exact GPT layout, nothing written.
+  const plan = shell(script + '\njson_plan ""\n');
+  assert.equal(plan.code, 0, plan.err);
+  const p = JSON.parse(plan.out);
+  assert.equal(p.target, "dev/vda");
+  assert.equal(p.name, "vda");
+  assert.equal(p.verified, true);
+  assert.equal(p.label, "gpt");
+  assert.equal(p.sector_bytes, 512);
+  assert.deepEqual(p.partitions.map((x: any) => x.name),
+    ["HEMLIN-EFI", "HEMLIN-A", "HEMLIN-B", "HEMLIN-STATE"]);
+  assert.equal(p.partitions[0].size_bytes, 96 * 1024 * 1024);
+  assert.equal(p.partitions[1].size_bytes, 512 * 1024 * 1024);
+  assert.equal(p.partitions[2].size_bytes, 512 * 1024 * 1024);
+  assert.equal(p.partitions[3].start_byte,
+    1048576 + 96 * 1024 * 1024 + 2 * 512 * 1024 * 1024);
+  assert.equal(p.partitions[3].size_bytes, 16777216 * 512 - p.partitions[3].start_byte);
+  assert.equal(statSync(file("dev/vda")).size, 0);
+  // An ineligible explicit target answers as an error object.
+  const bad = shell(script + "\njson_plan dev/vdb\n");
+  assert.equal(bad.code, 1);
+  assert.deepEqual(JSON.parse(bad.out),
+    { target: "dev/vdb", eligible: false, reason: "read_only" });
+  // copytoram releases the boot stick: it becomes a legal target.
+  const lifted = shell(script.replace("copytoram=0", "copytoram=1") + "\njson_plan dev/sda\n");
+  assert.equal(lifted.code, 0, lifted.err);
+  assert.equal(JSON.parse(lifted.out).target, "dev/sda");
+});

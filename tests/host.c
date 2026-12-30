@@ -1140,6 +1140,61 @@ int main(int argc, char **argv) {
 
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"ok\":true");
     check("GET /api/health HTTP/1.1\r\n\r\n", "200 OK", "\"name\":\"hemlin\"");
+
+    /* Boot metadata (Phase A1): read-only /run flags decide installer vs
+     * installed. HEMLIN_RUN_DIR points the reader at a private directory;
+     * nothing here may disturb the state fixtures. */
+    const char *health_get = "GET /api/health HTTP/1.1\r\n\r\n";
+    const char *system_get = "GET /api/system HTTP/1.1\r\n\r\n";
+    setenv("HEMLIN_RUN_DIR", dir, 1);
+    check(health_get, "200 OK", "\"version\":\"0.4.1\",\"mode\":\"unknown\"");
+    check(health_get, "200 OK", "\"installed\":false");
+    check(health_get, "200 OK", "\"copytoram\":false");
+    check(health_get, "200 OK", "\"boot_source\":null}");
+    snprintf(path, sizeof(path), "%s/hemlin-mode", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fputs("live\n", pf);
+    fclose(pf);
+    snprintf(path, sizeof(path), "%s/hemlin-copytoram", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fputs("1\n", pf);
+    fclose(pf);
+    snprintf(path, sizeof(path), "%s/hemlin-live-source", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fputs(" /dev/sr0 \n", pf);
+    fclose(pf);
+    check(health_get, "200 OK", "\"mode\":\"installer\"");
+    check(health_get, "200 OK", "\"installed\":false");
+    check(health_get, "200 OK", "\"copytoram\":true");
+    check(health_get, "200 OK", "\"boot_source\":\"/dev/sr0\"");
+    check(system_get, "200 OK", "\"mode\":\"installer\"");
+    check(system_get, "200 OK", "\"copytoram\":true");
+    snprintf(path, sizeof(path), "%s/slot", dir);
+    pf = fopen(path, "w");
+    assert(pf);
+    fputs("A\n", pf);
+    fclose(pf);
+    /* The recorded installer mode wins while it exists; with the mode
+     * file gone, the slot alone marks an installed boot. */
+    check(system_get, "200 OK", "\"mode\":\"installer\"");
+    check(system_get, "200 OK", "\"installed\":true");
+    snprintf(path, sizeof(path), "%s/hemlin-mode", dir);
+    assert(!unlink(path));
+    check(system_get, "200 OK", "\"mode\":\"installed\"");
+    snprintf(path, sizeof(path), "%s/slot", dir);
+    assert(!unlink(path));
+    check(system_get, "200 OK", "\"mode\":\"unknown\"");
+    setenv("HEMLIN_ROLE", "nas-full", 1);
+    check(system_get, "200 OK", "\"mode\":\"nas-full\"");
+    unsetenv("HEMLIN_ROLE");
+    snprintf(path, sizeof(path), "%s/hemlin-copytoram", dir);
+    assert(!unlink(path));
+    snprintf(path, sizeof(path), "%s/hemlin-live-source", dir);
+    assert(!unlink(path));
+    unsetenv("HEMLIN_RUN_DIR");
     /* blood-web proof page: assets resolve under the served HTML's
      * directory; a miss or a traversal is a plain 404. */
     WEB_HTML = web_load();

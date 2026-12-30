@@ -1,6 +1,9 @@
 #!/bin/sh
 # Generic Hemlin OS x86_64 installer (works on VMs and bare-metal UEFI hardware).
-# Only writes to a user-selected, blank, non-boot whole disk after explicit confirmation.
+# Only writes to a user-selected, blank, non-boot whole disk after explicit
+# confirmation. The json-disks / json-plan subcommands are strictly read-only:
+# they describe the media and the exact GPT layout for the portal without
+# touching any block device.
 set -eu
 die() { echo "Refusing install: $*" >&2; exit 1; }
 mode=$(cat /run/hemlin-mode 2>/dev/null || echo unknown)
@@ -9,6 +12,10 @@ if [ "${1:-}" = --menu ]; then
     set --
 fi
 case "$mode" in live|install) ;; *) die "boot from Hemlin installer media first" ;; esac
+# The initramfs writes /run/hemlin-copytoram = 1 when it lifted the media
+# into RAM; the boot stick is then released and a legal install target.
+copytoram=0
+if [ "$(cat /run/hemlin-copytoram 2>/dev/null)" = 1 ]; then copytoram=1; fi
 
 part_prefix() {
     case "$1" in
@@ -17,30 +24,38 @@ part_prefix() {
     esac
 }
 
-disk_ok() {
+# Read-only reason a whole disk is not an install target ("" when eligible).
+# One check at a time, mirroring disk_ok()/guard() exactly, so the JSON
+# inventory and the console installer can never disagree.
+disk_reason() {
     dev=$1
-    case "$dev" in /dev/sd[a-z]*|/dev/vd[a-z]*|/dev/nvme[0-9]*n[0-9]*) ;; *) return 1 ;; esac
+    case "$dev" in /dev/sd[a-z]*|/dev/vd[a-z]*|/dev/nvme[0-9]*n[0-9]*) ;; *) echo unsupported; return ;; esac
     name=${dev##*/}
     sys=/sys/block/$name
-    [ -b "$dev" ] && [ -d "$sys" ] || return 1
-    [ "$(cat "$sys/ro")" = 0 ] || return 1
-    [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || return 1
-    [ "$(cat "$sys/size")" -ge 4194304 ] || return 1
-    if [ -f /run/hemlin-live-source ]; then
+    [ -b "$dev" ] && [ -d "$sys" ] || { echo not_a_disk; return; }
+    [ "$(cat "$sys/ro")" = 0 ] || { echo read_only; return; }
+    [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || { echo sector_size; return; }
+    [ "$(cat "$sys/size")" -ge 4194304 ] || { echo too_small; return; }
+    if [ "$copytoram" != 1 ] && [ -f /run/hemlin-live-source ]; then
         src=$(cat /run/hemlin-live-source)
-        case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) return 1 ;; esac
+        case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) echo boot_media; return ;; esac
     fi
     for f in "$sys"/holders/* "$sys"/*/partition; do
-        [ ! -e "$f" ] || return 1
+        [ ! -e "$f" ] || { echo has_partitions; return; }
     done
-    if grep -q "^$dev" /proc/mounts /proc/swaps; then return 1; fi
+    if grep -q "^$dev" /proc/mounts /proc/swaps; then echo mounted; return; fi
     if blkid -p "$dev" >/dev/null 2>&1; then
-        return 1
+        echo existing_signature
+        return
     else
         rc=$?
-        [ "$rc" = 2 ] || return 1
+        [ "$rc" = 2 ] || { echo probe_failed; return; }
     fi
-    return 0
+    echo ""
+}
+
+disk_ok() {
+    [ -z "$(disk_reason "$1")" ]
 }
 
 guard() {
@@ -52,7 +67,7 @@ guard() {
     [ "$(cat "$sys/ro")" = 0 ] || die "read-only disk: $dev"
     [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || die "sector size must be 512: $dev"
     [ "$(cat "$sys/size")" -ge 4194304 ] || die "minimum disk size is 2 GiB: $dev"
-    if [ -f /run/hemlin-live-source ]; then
+    if [ "$copytoram" != 1 ] && [ -f /run/hemlin-live-source ]; then
         src=$(cat /run/hemlin-live-source)
         case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) die "cannot install onto boot media: $dev" ;; esac
     fi
@@ -78,12 +93,119 @@ list_eligible() {
     done
 }
 
+# --- read-only JSON modes (portal contract) ------------------------------
+
+# JSON string escaping for lsblk-sourced values (backslash and quote; the
+# portal renders these, it never re-parses control characters).
+json_str() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+# One lsblk --pairs field (MODEL or SERIAL) for a device; empty when the
+# device or field is missing. lsblk escapes " as \" and \ as \\ inside
+# values, so unescape while scanning to the closing quote.
+disk_field() {
+    lsblk -pdn -o MODEL,SERIAL "$1" 2>/dev/null |
+        awk -v key="$2" '
+        {
+            pat = key "=\""
+            i = index($0, pat)
+            if (!i) next
+            rest = substr($0, i + length(pat))
+            out = ""
+            esc = 0
+            for (c = 1; c <= length(rest); c++) {
+                ch = substr(rest, c, 1)
+                if (esc) { out = out ch; esc = 0; continue }
+                if (ch == "\\") { esc = 1; continue }
+                if (ch == "\"") break
+                out = out ch
+            }
+            print out
+            exit
+        }'
+}
+
+# One JSON object per whole disk: identity, size, RO flag, eligible and the
+# reason it is not. Partitions (which share the /sys/block namespace) are
+# skipped. Never writes anywhere.
+json_disks() {
+    printf '['
+    first=1
+    for sys in /sys/block/vd* /sys/block/sd* /sys/block/nvme*n*; do
+        [ -d "$sys" ] || continue
+        if [ -e "$sys/partition" ]; then continue; fi
+        name=${sys##*/}
+        dev=/dev/$name
+        sectors=$(cat "$sys/size" 2>/dev/null) || sectors=0
+        case "$sectors" in ''|*[!0-9]*) sectors=0 ;; esac
+        if [ "$(cat "$sys/ro" 2>/dev/null)" = 1 ]; then ro=true; else ro=false; fi
+        reason=$(disk_reason "$dev")
+        if [ -z "$reason" ]; then eligible=true; else eligible=false; fi
+        model=$(disk_field "$dev" MODEL)
+        serial=$(disk_field "$dev" SERIAL)
+        [ "$first" = 1 ] || printf ','
+        first=
+        printf '{"device":"%s","name":"%s","size_bytes":%d,"ro":%s,"model":"%s","serial":"%s","eligible":%s,"reason":"%s"}' \
+            "$dev" "$name" "$((sectors * 512))" "$ro" \
+            "$(json_str "$model")" "$(json_str "$serial")" "$eligible" "$(json_str "$reason")"
+    done
+    printf ']\n'
+}
+
+# Verify the media, resolve the target (first eligible blank disk when
+# omitted) and describe the exact GPT layout hemlin-install would write —
+# 96 MiB HEMLIN-EFI, 512 MiB HEMLIN-A, 512 MiB HEMLIN-B, the remainder
+# HEMLIN-STATE — without touching any block device.
+json_plan() {
+    target=$1
+    if [ -z "$target" ]; then
+        target=$(list_eligible | head -n 1)
+        if [ -z "$target" ]; then
+            printf '{"error":"no eligible blank disks found (>= 2 GiB, no partitions or signatures)"}\n'
+            exit 1
+        fi
+    else
+        reason=$(disk_reason "$target")
+        if [ -n "$reason" ]; then
+            printf '{"target":"%s","eligible":false,"reason":"%s"}\n' \
+                "$target" "$(json_str "$reason")"
+            exit 1
+        fi
+    fi
+    name=${target##*/}
+    sectors=$(cat "/sys/block/$name/size")
+    # sfdisk aligns GPT partitions to 1 MiB (sector 2048) by default; the
+    # remaining space becomes HEMLIN-STATE.
+    start=1048576
+    printf '{"target":"%s","name":"%s","size_bytes":%d,"sector_bytes":512,"verified":true,"label":"gpt","partitions":[' \
+        "$target" "$name" "$((sectors * 512))"
+    first=1
+    for part in \
+        "1 HEMLIN-EFI U C12A7328-F81F-11D2-BA4B-00A0C93EC93B 100663296" \
+        "2 HEMLIN-A L 0FC63DAF-8483-4772-8E79-3D69D8477DE4 536870912" \
+        "3 HEMLIN-B L 0FC63DAF-8483-4772-8E79-3D69D8477DE4 536870912"
+    do
+        set -- $part
+        [ "$first" = 1 ] || printf ','
+        first=
+        printf '{"index":%s,"name":"%s","sfdisk_type":"%s","uuid":"%s","start_byte":%d,"size_bytes":%d}' \
+            "$1" "$2" "$3" "$4" "$start" "$5"
+        start=$((start + $5))
+    done
+    printf ',{"index":4,"name":"HEMLIN-STATE","sfdisk_type":"L","uuid":"0FC63DAF-8483-4772-8E79-3D69D8477DE4","start_byte":%d,"size_bytes":%d}' \
+        "$start" "$((sectors * 512 - start))"
+    printf ']}\n'
+}
+
 action=install
 target=""
 case "${1:-}" in
     plan) action=plan; shift ;;
+    json-disks) action=json-disks; shift ;;
+    json-plan) action=json-plan; shift ;;
     -h|--help)
-        echo "usage: hemlin-install [plan] [/dev/DISK]"
+        echo "usage: hemlin-install [--menu] [plan|json-disks|json-plan] [/dev/DISK]"
         exit 0 ;;
 esac
 if [ -n "${1:-}" ]; then
@@ -91,10 +213,19 @@ if [ -n "${1:-}" ]; then
     case "$target" in /dev/*) ;; *) target=/dev/$target ;; esac
     shift
 fi
-[ "$#" = 0 ] || die "usage: hemlin-install [plan] [/dev/DISK]"
+[ "$#" = 0 ] || die "usage: hemlin-install [--menu] [plan|json-disks|json-plan] [/dev/DISK]"
+
+if [ "$action" = json-disks ]; then
+    json_disks
+    exit 0
+fi
 
 cd /mnt
 sha256sum -c SHA256SUMS >/dev/null
+if [ "$action" = json-plan ]; then
+    json_plan "$target"
+    exit 0
+fi
 echo "Installer media verified."
 lsblk -o NAME,SIZE,RO,TYPE,MODEL,SERIAL
 

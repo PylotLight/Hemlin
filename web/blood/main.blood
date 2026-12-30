@@ -79,15 +79,22 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
             v.class("rail-nav")
             v.div { v =>
                 v.class("rail-group")
-                rail_link(mut v, "/portal/", "overview", "Overview", active)
+                rail_link(mut v, "/portal/", "overview", "Dashboard", active)
                 rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
                 rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
                 rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
             }
             v.div { v =>
                 v.class("rail-group")
-                rail_link(mut v, "/portal/manage/", "manage", "Host controls", active)
+                rail_link(mut v, "/portal/manage/", "manage", "System", active)
                 rail_link(mut v, "/portal/users/", "users", "Users", active)
+            }
+            v.div { v =>
+                v.class("rail-group")
+                v.div { v =>
+                    v.class("rail-group-label")
+                    v.text("Diagnostics")
+                }
                 rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
             }
         }
@@ -178,9 +185,9 @@ fails { std.sys.IoError } {
     let live_url = site.add_asset("live.wasm", "target/live.wasm")?
     site.add_page("/login", page_doc(css_url, nas_url, live_url, "/login", "Sign in",
         "", "login", "login", portal_live.draw))
-    site.add_page("/manage", page_doc(css_url, nas_url, live_url, "/manage", "Host controls",
+    site.add_page("/manage", page_doc(css_url, nas_url, live_url, "/manage", "System",
         "", "manage", "manage", portal_live.draw))
-    site.add_page("/", page_doc(css_url, nas_url, live_url, "/", "Overview", "",
+    site.add_page("/", page_doc(css_url, nas_url, live_url, "/", "Dashboard", "",
         "overview", "overview", portal_live.draw))
     site.add_page("/inventory", page_doc(css_url, nas_url, live_url, "/inventory", "Inventory",
         "Devices reported by the host.",

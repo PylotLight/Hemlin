@@ -951,9 +951,64 @@ static Job *begin_job(Resp *r, const char *verb, const char *target) {
 /* routes                                                              */
 /* ------------------------------------------------------------------ */
 
+/* Boot metadata (Phase A1): read-only facts the initramfs records under
+ * /run (HEMLIN_RUN_DIR overrides the directory for tests). Nothing here
+ * is written after boot, and no privilege boundary changes: the portal
+ * only reads them to tell installer boots from installed systems. */
+static bool run_read(const char *name, char *out, size_t cap) {
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%s",
+             hemlin_env("HEMLIN_RUN_DIR", "/run"), name);
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    size_t n = fread(out, 1, cap - 1, f);
+    fclose(f);
+    out[n] = 0;
+    return true;
+}
+
+static bool run_exists(const char *name) {
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%s",
+             hemlin_env("HEMLIN_RUN_DIR", "/run"), name);
+    return access(path, F_OK) == 0;
+}
+
+/* mode: "installer" on live/install boots, "installed" once an installed
+ * slot exists, the HEMLIN_ROLE otherwise. installed mirrors /run/slot;
+ * copytoram mirrors the initramfs RAM-copy flag; boot_source is the
+ * trimmed boot media source recorded at boot, when present. */
+static void boot_metadata(JBuf *j) {
+    char value[256];
+    bool installed = run_exists("slot");
+    bool installer = false;
+    if (run_read("hemlin-mode", value, sizeof(value))) {
+        char *mode = trim(value);
+        installer = !strcmp(mode, "live") || !strcmp(mode, "install");
+    }
+    jb_add(j, ",\"mode\":");
+    if (installer)
+        jb_add(j, "\"installer\"");
+    else if (installed)
+        jb_add(j, "\"installed\"");
+    else
+        jb_str(j, hemlin_env("HEMLIN_ROLE", "unknown"));
+    jb_add(j, ",\"installed\":%s", installed ? "true" : "false");
+    bool copytoram = run_read("hemlin-copytoram", value, sizeof(value)) &&
+                     *trim(value) == '1';
+    jb_add(j, ",\"copytoram\":%s", copytoram ? "true" : "false");
+    jb_add(j, ",\"boot_source\":");
+    if (run_read("hemlin-live-source", value, sizeof(value)) && *trim(value))
+        jb_str(j, trim(value));
+    else
+        jb_add(j, "null");
+}
+
 static void route_health(Resp *r) {
-    jb_add(&r->body, "{\"ok\":true,\"name\":\"hemlin\",\"version\":\"%s\"}",
+    jb_add(&r->body, "{\"ok\":true,\"name\":\"hemlin\",\"version\":\"%s\"",
            HEMLIN_VERSION);
+    boot_metadata(&r->body);
+    jb_add(&r->body, "}");
 }
 
 /* util-linux --pairs hex-escapes unsafe characters. Keep that representation
@@ -1721,6 +1776,7 @@ static void route_system(Resp *r) {
     const char *inactive = !strcmp(role, "nas-full") ? "disabled" : "unknown";
     jb_add(&r->body, ",\"role\":");
     jb_str(&r->body, role);
+    boot_metadata(&r->body);
     jb_add(&r->body, ",\"cpu_percent\":%d,\"cores\":%ld,\"arch\":",
            cpu_usage(&cpu), sysconf(_SC_NPROCESSORS_ONLN));
     jb_str(&r->body, un.machine);
