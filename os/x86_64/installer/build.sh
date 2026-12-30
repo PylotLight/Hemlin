@@ -26,7 +26,7 @@ test ! -e "$dest" || { echo "$dest already exists — remove it or pass --out wi
 
 mkdir -p "$(dirname "$dest")"
 stage=$(mktemp -d "$dest.XXXXXXXX")
-log=$(mktemp "${TMPDIR:-/tmp}/hemlin-x86-iso.XXXXXXXX.log")
+log=$(mktemp "${TMPDIR:-/tmp}/hemlin-x86-iso.log.XXXXXXXX")
 failed=0
 cleanup() {
     rm -rf "$stage"
