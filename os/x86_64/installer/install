@@ -31,19 +31,27 @@ disk_reason() {
     dev=$1
     case "$dev" in /dev/sd[a-z]*|/dev/vd[a-z]*|/dev/nvme[0-9]*n[0-9]*) ;; *) echo unsupported; return ;; esac
     name=${dev##*/}
+    [ "$dev" = "/dev/$name" ] && printf '%s\n' "$name" | grep -Eq '^([sv]d[a-z]+|nvme[0-9]+n[0-9]+)$' ||
+        { echo unsupported; return; }
     sys=/sys/block/$name
     [ -b "$dev" ] && [ -d "$sys" ] || { echo not_a_disk; return; }
     [ "$(cat "$sys/ro")" = 0 ] || { echo read_only; return; }
     [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || { echo sector_size; return; }
     [ "$(cat "$sys/size")" -ge 4194304 ] || { echo too_small; return; }
-    if [ "$copytoram" != 1 ] && [ -f /run/hemlin-live-source ]; then
-        src=$(cat /run/hemlin-live-source)
+    if [ "$copytoram" != 1 ]; then
+        src=$(cat /run/hemlin-live-source 2>/dev/null) || { echo unknown_boot_media; return; }
+        case "$src" in /dev/?*) ;; *) echo unknown_boot_media; return ;; esac
         case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) echo boot_media; return ;; esac
     fi
     for f in "$sys"/holders/* "$sys"/*/partition; do
         [ ! -e "$f" ] || { echo has_partitions; return; }
     done
-    if grep -q "^$dev" /proc/mounts /proc/swaps; then echo mounted; return; fi
+    if grep -q "^$dev" /proc/mounts /proc/swaps; then
+        echo mounted
+        return
+    else
+        [ "$?" = 1 ] || { echo probe_failed; return; }
+    fi
     if blkid -p "$dev" >/dev/null 2>&1; then
         echo existing_signature
         return
@@ -60,27 +68,8 @@ disk_ok() {
 
 guard() {
     dev=$1
-    [ -b "$dev" ] || die "disk not found: $dev"
-    name=${dev##*/}
-    sys=/sys/block/$name
-    [ -d "$sys" ] || die "not a whole disk: $dev"
-    [ "$(cat "$sys/ro")" = 0 ] || die "read-only disk: $dev"
-    [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || die "sector size must be 512: $dev"
-    [ "$(cat "$sys/size")" -ge 4194304 ] || die "minimum disk size is 2 GiB: $dev"
-    if [ "$copytoram" != 1 ] && [ -f /run/hemlin-live-source ]; then
-        src=$(cat /run/hemlin-live-source)
-        case "$src" in "$dev"|"$dev"[0-9]*|"$dev"p[0-9]*) die "cannot install onto boot media: $dev" ;; esac
-    fi
-    for f in "$sys"/holders/* "$sys"/*/partition; do
-        [ ! -e "$f" ] || die "disk is already in use or partitioned: $dev"
-    done
-    if grep -q "^$dev" /proc/mounts /proc/swaps; then die "disk is mounted or active swap: $dev"; fi
-    if blkid -p "$dev" >/dev/null 2>&1; then
-        die "existing filesystem or partition signature on $dev"
-    else
-        rc=$?
-        [ "$rc" = 2 ] || die "blkid probe failed on $dev"
-    fi
+    reason=$(disk_reason "$dev") || die "cannot probe $dev"
+    [ -z "$reason" ] || die "$reason: $dev"
 }
 
 list_eligible() {
@@ -105,7 +94,7 @@ json_str() {
 # device or field is missing. lsblk escapes " as \" and \ as \\ inside
 # values, so unescape while scanning to the closing quote.
 disk_field() {
-    lsblk -pdn -o MODEL,SERIAL "$1" 2>/dev/null |
+    lsblk -Pdn -o MODEL,SERIAL,TRAN "$1" 2>/dev/null |
         awk -v key="$2" '
         {
             pat = key "=\""
@@ -144,11 +133,19 @@ json_disks() {
         if [ -z "$reason" ]; then eligible=true; else eligible=false; fi
         model=$(disk_field "$dev" MODEL)
         serial=$(disk_field "$dev" SERIAL)
+        transport=$(disk_field "$dev" TRAN)
+        case "$name" in vd*) transport=virtio ;; nvme*) transport=nvme ;; esac
+        by_id=
+        for id in /dev/disk/by-id/*; do
+            [ -L "$id" ] && [ "$(readlink -f "$id")" = "$dev" ] || continue
+            by_id=$id
+            break
+        done
         [ "$first" = 1 ] || printf ','
         first=
-        printf '{"device":"%s","name":"%s","size_bytes":%d,"ro":%s,"model":"%s","serial":"%s","eligible":%s,"reason":"%s"}' \
+        printf '{"device":"%s","name":"%s","size_bytes":%d,"ro":%s,"model":"%s","serial":"%s","transport":"%s","by_id":"%s","eligible":%s,"reason":"%s"}' \
             "$dev" "$name" "$((sectors * 512))" "$ro" \
-            "$(json_str "$model")" "$(json_str "$serial")" "$eligible" "$(json_str "$reason")"
+            "$(json_str "$model")" "$(json_str "$serial")" "$(json_str "$transport")" "$(json_str "$by_id")" "$eligible" "$(json_str "$reason")"
     done
     printf ']\n'
 }
@@ -175,8 +172,7 @@ json_plan() {
     fi
     name=${target##*/}
     sectors=$(cat "/sys/block/$name/size")
-    # sfdisk aligns GPT partitions to 1 MiB (sector 2048) by default; the
-    # remaining space becomes HEMLIN-STATE.
+    # Keep 33 sectors for the backup GPT, rounding the end down to MiB.
     start=1048576
     printf '{"target":"%s","name":"%s","size_bytes":%d,"sector_bytes":512,"verified":true,"label":"gpt","partitions":[' \
         "$target" "$name" "$((sectors * 512))"
@@ -194,13 +190,16 @@ json_plan() {
         start=$((start + $5))
     done
     printf ',{"index":4,"name":"HEMLIN-STATE","sfdisk_type":"L","uuid":"0FC63DAF-8483-4772-8E79-3D69D8477DE4","start_byte":%d,"size_bytes":%d}' \
-        "$start" "$((sectors * 512 - start))"
+        "$start" "$(((sectors - 33) / 2048 * 1048576 - start))"
     printf ']}\n'
 }
 
 action=install
 target=""
+seeded=0
+step() { if [ "$seeded" = 1 ]; then echo "HEMLIN_STEP $1"; fi; }
 case "${1:-}" in
+    --seed) [ "$#" = 2 ] && [ -n "$2" ] || die "missing target"; seeded=1; shift ;;
     plan) action=plan; shift ;;
     json-disks) action=json-disks; shift ;;
     json-plan) action=json-plan; shift ;;
@@ -221,6 +220,7 @@ if [ "$action" = json-disks ]; then
 fi
 
 cd /mnt
+step 0
 sha256sum -c SHA256SUMS >/dev/null
 if [ "$action" = json-plan ]; then
     json_plan "$target"
@@ -251,36 +251,57 @@ echo "Target: $target"
 echo "GPT layout: 96 MiB FAT32 EFI (HEMLIN-EFI), 512 MiB HEMLIN-A, 512 MiB HEMLIN-B, remaining ext4 HEMLIN-STATE."
 [ "$action" != plan ] || exit 0
 
-printf 'Type INSTALL %s to partition this disk: ' "$name"
+if [ "$seeded" = 0 ]; then printf 'Type INSTALL %s to partition this disk: ' "$name"; fi
 read -r answer
 [ "$answer" = "INSTALL $name" ] || die "cancelled"
 
+umask 077
+mkdir /run/hemlin-install.lock || die "installation already started this boot"
+if [ "$seeded" = 1 ]; then
+    cat >/run/hemlin-install.lock/seed
+    [ "$(wc -l </run/hemlin-install.lock/seed)" -eq 11 ] || die "invalid seed"
+    sed -n '5p' /run/hemlin-install.lock/seed | grep -q '^\$y\$' || die "invalid hash"
+fi
 guard "$target"
+step 1
+sectors=$(cat "/sys/block/$name/size")
+state_sectors=$(((sectors - 33) / 2048 * 2048 - 2295808))
+[ "$state_sectors" -gt 0 ] || die "invalid disk capacity"
 sfdisk --wipe never "$target" <<EOF
 label: gpt
-size=96MiB, type=U, name=HEMLIN-EFI
-size=512MiB, type=L, name=HEMLIN-A
-size=512MiB, type=L, name=HEMLIN-B
-type=L, name=HEMLIN-STATE
+start=2048, size=96MiB, type=U, name=HEMLIN-EFI
+start=198656, size=512MiB, type=L, name=HEMLIN-A
+start=1247232, size=512MiB, type=L, name=HEMLIN-B
+start=2295808, size=$state_sectors, type=L, name=HEMLIN-STATE
 EOF
 
 p=$(part_prefix "$target")
 for n in 1 2 3 4; do [ -b "${p}${n}" ] || die "missing partition ${p}${n}"; done
 for n in 2 3; do
+    step "$n"
     dd if=root.sfs of="${p}${n}" bs=1M conv=fsync status=none
     head -c "$(wc -c <root.sfs)" "${p}${n}" | cmp - root.sfs
 done
 mkdir -p /run/state /run/efi
 mke2fs -q -t ext4 -L HEMLIN-STATE "${p}4"
 mount "${p}4" /run/state
+step 4
+if [ "$seeded" = 1 ]; then
+    cp /run/hemlin-install.lock/seed /run/state/hemlin-seed
+    chmod 600 /run/state/hemlin-seed
+    cmp /run/hemlin-install.lock/seed /run/state/hemlin-seed
+fi
 echo A >/run/state/default
-cp SHA256SUMS /run/state/hemlin-installed
-umount /run/state
+step 5
 dd if=esp.img of="${p}1" bs=1M conv=fsync status=none
 mount -t vfat "${p}1" /run/efi
 cp system.conf /run/efi/limine.conf
 cmp system.conf /run/efi/limine.conf
 test -s /run/efi/EFI/BOOT/BOOTX64.EFI
 umount /run/efi
+cp SHA256SUMS /run/state/hemlin-installed
+umount /run/state
+step 6
 sync
+if [ "$seeded" = 1 ]; then touch /run/hemlin-staged; fi
 echo "HEMLIN_STAGED $name — power off, remove installer media, and boot from $target"

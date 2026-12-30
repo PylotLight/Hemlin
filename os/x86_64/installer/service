@@ -26,16 +26,28 @@ setup_token() {
 token_file=/run/hemlin-setup-token
 setup_note=
 if [ "$role" = live ] && [ ! -f "$token_file" ]; then
-    if t=$(setup_token) && [ -n "$t" ]; then
-        printf '%s\n' "$t" > "$token_file"
-        chmod 0600 "$token_file"
+    if t=$(setup_token) && [ "${#t}" = 16 ]; then
+        (umask 077; printf '%s\n' "$t" > "$token_file")
         setup_note="Setup token: $t (one-time; console proof for unattended install actions)"
     fi
 fi
 mkdir -p /var/lib/hemlin
 chown nobody /var/lib/hemlin
 export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin HEMLIN_BIND=0.0.0.0
-start-stop-daemon -S -b -c nobody -x /usr/bin/hemlin-nasd
+if [ "$role" = live ]; then
+    start-stop-daemon -S -b -x /usr/bin/hemlin-nasd -- --installer
+else
+    if [ -f /var/lib/hemlin-seed ]; then
+        # Fail closed if the early hook failed or this is a recovery boot.
+        test -f /var/lib/hemlin-setup-complete && test -s /run/hemlin-admin || exit 1
+        export HEMLIN_OPERATORS_FILE=/run/hemlin-admin
+        dir=/opt/storage
+        "$dir/lib/ld-musl-x86_64.so.1" --library-path "$dir/lib:$dir/usr/lib" \
+            "$dir/busybox" ntpd -p "$(cat /run/hemlin-ntp)" ||
+            echo 'Time sync unavailable. Check the network and NTP server.' >&2
+    fi
+    start-stop-daemon -S -b -c nobody -x /usr/bin/hemlin-nasd
+fi
 for i in $(seq 1 20); do
     if wget -qO- http://127.0.0.1:8199/api/health 2>/dev/null | grep -q '"name":"hemlin"'; then
         echo "HEMLIN_PORTAL_READY $role"

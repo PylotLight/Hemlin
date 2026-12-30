@@ -72,7 +72,7 @@ fi
 echo '51d73940cfe265f784339ebb700ac2e7fb2ffa3806056b2cd1bdfeda8787dbbe  '"$stage/live.iso" |
     if command -v sha256sum >/dev/null 2>&1; then sha256sum -c - >/dev/null; else shasum -a 256 -c - >/dev/null; fi
 
-cp nasd/hemlin_host.c "$stage/"
+cp nasd/hemlin_host.c nasd/installer.h "$stage/"
 cp -R web/portal "$stage/"
 
 if [ -n "${HEMLIN_HARDWARE_TAR:-}" ]; then
@@ -96,11 +96,11 @@ tar_opts=()
 if tar --help 2>&1 | grep -q -- '--no-xattrs'; then tar_opts+=(--no-xattrs); fi
 if tar --help 2>&1 | grep -q -- '--no-mac-metadata'; then tar_opts+=(--no-mac-metadata); fi
 if [ "$verbose" -eq 1 ]; then
-    COPYFILE_DISABLE=1 tar "${tar_opts[@]}" -cf - os/x86_64/installer -C "$stage" BOOTX64.EFI live.iso hemlin_host.c portal hardware.tar |
+    COPYFILE_DISABLE=1 tar "${tar_opts[@]}" -cf - os/x86_64/installer -C "$stage" BOOTX64.EFI live.iso hemlin_host.c installer.h portal hardware.tar |
         "${engine[@]}" run --network none -e "HEMLIN_VERSION=$version" -i --rm hemlin-x86-iso:local bash -ec 'tar --warning=no-unknown-keyword -xf - && bash os/x86_64/installer/image.sh' |
         tar -C "$stage/result" -xf -
 else
-    COPYFILE_DISABLE=1 tar "${tar_opts[@]}" -cf - os/x86_64/installer -C "$stage" BOOTX64.EFI live.iso hemlin_host.c portal hardware.tar 2>>"$log" |
+    COPYFILE_DISABLE=1 tar "${tar_opts[@]}" -cf - os/x86_64/installer -C "$stage" BOOTX64.EFI live.iso hemlin_host.c installer.h portal hardware.tar 2>>"$log" |
         "${engine[@]}" run --network none -e "HEMLIN_VERSION=$version" -i --rm hemlin-x86-iso:local bash -ec 'tar --warning=no-unknown-keyword -xf - && bash os/x86_64/installer/image.sh' 2>>"$log" |
         tar -C "$stage/result" -xf - 2>>"$log"
 fi

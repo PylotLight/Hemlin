@@ -1,5 +1,12 @@
+#define HEMLIN_INSTALLER_TEST
+#define crypt fixture_crypt
+char *fixture_crypt(const char *,const char *);
 #include "../nasd/hemlin_host.c"
 #include <assert.h>
+
+char *fixture_crypt(const char *pw,const char *hash) {
+    return !strcmp(pw,"fixture password") ? (char *)hash : NULL;
+}
 
 /* The test binary also stands in for lsblk and the Phase-2 write verbs on
  * a private PATH (symlinked per tool name by the tools' test host verb). */
@@ -476,9 +483,116 @@ static void admin_fixture(const char *dir, const char *self) {
     }
 }
 #define USERS_GET "GET /api/users HTTP/1.1\r\n\r\n"
+#define SETUP(path) "POST /api/installer/" path " HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n"
+#define SETUP_KEY "\"token\":\"0123456789abcdef\""
+#define CONFIG "\"hostname\":\"nas\",\"timezone\":\"UTC\",\"ntp\":\"pool.ntp.org\"," \
+    "\"username\":\"cedar\",\"password\":\"fixture password\",\"network\":\"dhcp\""
+#define RUN_SETUP SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\"}"
+#define FIXTURE_HASH "$y$fixture$0123456789abcdef0123456789abcdef"
+
+static const char *fixture_hash(const char *pw) {
+    assert(!strcmp(pw,"fixture password"));
+    return FIXTURE_HASH;
+}
+static bool fixture_reboot(void) { return true; }
+
+static int fake_installer(int argc,char **argv) {
+    if (!strcmp(argv[1],"json-disks")) {
+        assert(argc==2);
+        puts("[{\"name\":\"vda\",\"eligible\":true}]");
+        return 0;
+    }
+    assert(argc==3);
+    if (!strcmp(argv[1],"json-plan")) {
+        if (strcmp(argv[2],"vda")) return 1;
+        puts("{\"name\":\"vda\",\"verified\":true}");
+        return 0;
+    }
+    assert(!strcmp(argv[1],"--seed") && !strcmp(argv[2],"vda"));
+    char buf[1024]={0};
+    assert(fread(buf,1,sizeof buf,stdin)<sizeof buf && feof(stdin));
+    assert(!strcmp(buf,"INSTALL vda\nnas\nUTC\npool.ntp.org\ncedar\n" FIXTURE_HASH "\n\ndhcp\n\n\n\n\n"));
+    puts("untrusted helper text");
+    puts("HEMLIN_STEP 0");
+    puts("HEMLIN_STEP 4");
+    return 0;
+}
+
+static void installer_fixture(const char *dir,const char *binary) {
+    char program[PATH_MAX],path[PATH_MAX];
+    assert(realpath(binary,program));
+    setenv("HEMLIN_ROLE","live",1);
+    durable=false;
+    check("GET /api/installer/status HTTP/1.1\r\n\r\n","200 OK","\"worker_connected\":false");
+    check(RUN_SETUP,"503","unavailable");
+    assert(disk_name("nvme12n3") && !disk_name("nvme1n2p3") && !disk_name("sda1"));
+    snprintf(path,sizeof path,"%s/hemlin-setup-token",dir);
+    FILE *token=fopen(path,"w");
+    assert(token && !fchmod(fileno(token),0600));
+    fputs("0123456789abcdef\n",token);
+    fclose(token);
+    int pair[2],status;
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    pid_t pid=fork();
+    assert(pid>=0);
+    if (!pid) {
+        close(pair[0]);
+        assert(!chdir(dir));
+        assert(!fcntl(pair[1],F_SETFD,FD_CLOEXEC));
+        InstallOps ops={program,fixture_hash,fixture_reboot};
+        installer_loop(pair[1],&ops);
+        _exit(0);
+    }
+    close(pair[1]);
+    installer_fd=pair[0];
+    check("GET /api/installer/status HTTP/1.1\r\n\r\n","200 OK","\"setup_required\":true");
+    check("GET /api/installer/disks HTTP/1.1\r\n\r\n","200 OK","\"eligible\":true");
+    check("POST /api/installer/plan HTTP/1.1\r\n\r\n{\"disk\":\"vda\"}","403","same-origin");
+    check(SETUP("plan") "{\"disk\":\"vda\"}","200 OK","\"verified\":true");
+    check(SETUP("plan") "{\"disk\":\"vdb\"}","409","unavailable");
+    check(SETUP("plan") "{\"disk\":\"../sda\"}","400","Invalid");
+    check(SETUP("plan") "{\"disk\":\"vda\",\"disk\":\"vdb\"}","400","Invalid");
+    check(SETUP("plan") "{\"disk\":\"vda\",\"d\\u0069sk\":\"vdb\"}","400","Invalid");
+    check(SETUP("plan") "{\"disk\":\"vd\\u0061\"}","200 OK","\"verified\":true");
+    check(SETUP("plan") "{\"disk\":\"vd\\qa\"}","400","Invalid");
+    check(SETUP("plan") "{\"disk\":\"vda\",\"wipe\":true}","400","Invalid");
+    check(SETUP("install") "{\"disk\":\"vda\",\"token\":\"1123456789abcdef\"}","403","token");
+    check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vdb\"}","400","confirmation");
+    check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\",\"wipe\":true}","400","Invalid");
+    check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\",\"ssh\":\"x\\nkey\"}","400","Invalid");
+    check(SETUP("reboot") "{" SETUP_KEY "}","409","not completed");
+    assert(!chmod(path,0644));
+    check(RUN_SETUP,"403","token");
+    assert(!chmod(path,0600));
+    check(RUN_SETUP,"200 OK","\"state\":\"running\"");
+    for (int i=0;i<200 && !install_done;i++) { usleep(10000); installer_poll(); }
+    assert(install_done && install_job && !strcmp(install_job->state,"done"));
+    assert(!strstr(install_job->output,"untrusted"));
+    check("GET /api/jobs HTTP/1.1\r\n\r\n","200 OK","Writing setup seed");
+    check(RUN_SETUP,"409","already completed");
+    check(SETUP("reboot") "{\"token\":\"aaaaaaaaaaaaaaaa\"}","403","token");
+    check(SETUP("reboot") "{" SETUP_KEY "}","200 OK","rebooting");
+    InstallFrame bad={RUN_INSTALL,REQ_BUF+1};
+    assert(send_bytes(installer_fd,(char *)&bad,sizeof bad));
+    assert(waitpid(pid,&status,0)==pid && !status);
+    check(RUN_SETUP,"503","unavailable");
+    assert(!unlink(path));
+    FILE *seed=tmpfile();
+    assert(seed);
+    fputs("cedar:" FIXTURE_HASH "\n",seed); rewind(seed);
+    assert(load_seed_admin(seed)); fclose(seed);
+    setenv("HEMLIN_ROLE","nas-full",1);
+    setenv("HEMLIN_OPERATORS_FILE","/run/hemlin-admin",1);
+    check("GET /api/session HTTP/1.1\r\n\r\n","200 OK","\"password\":true");
+    check("POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n{\"name\":\"cedar\",\"secret\":\"wrong\",\"code\":\"\"}","401","failed");
+    check("POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n{\"name\":\"cedar\",\"secret\":\"fixture password\",\"code\":\"\"}","200 OK","\"role\":\"admin\"");
+}
+
 int main(int argc, char **argv) {
     const char *tool = tool_name(argv[0]);
     if (argc > 1) {
+        if (!strcmp(argv[1],"json-disks") || !strcmp(argv[1],"json-plan") || !strcmp(argv[1],"--seed"))
+            return fake_installer(argc,argv);
         if (!strcmp(tool, "lsblk")) return fixture(argc, argv);
         record(tool, argc, argv);
         if (!strcmp(tool,"setfacl") && !strncmp(argv[argc-1],"/dev/fd/",8)) {
@@ -1147,7 +1261,7 @@ int main(int argc, char **argv) {
     const char *health_get = "GET /api/health HTTP/1.1\r\n\r\n";
     const char *system_get = "GET /api/system HTTP/1.1\r\n\r\n";
     setenv("HEMLIN_RUN_DIR", dir, 1);
-    check(health_get, "200 OK", "\"version\":\"0.4.1\",\"mode\":\"unknown\"");
+    check(health_get, "200 OK", "\"version\":\"0.4.2\",\"mode\":\"unknown\"");
     check(health_get, "200 OK", "\"installed\":false");
     check(health_get, "200 OK", "\"copytoram\":false");
     check(health_get, "200 OK", "\"boot_source\":null}");
@@ -1172,6 +1286,11 @@ int main(int argc, char **argv) {
     check(health_get, "200 OK", "\"boot_source\":\"/dev/sr0\"");
     check(system_get, "200 OK", "\"mode\":\"installer\"");
     check(system_get, "200 OK", "\"copytoram\":true");
+    pid_t setup=fork();
+    assert(setup>=0);
+    if (!setup) { installer_fixture(dir,argv[0]); _exit(0); }
+    int setup_result;
+    assert(waitpid(setup,&setup_result,0)==setup && !setup_result);
     snprintf(path, sizeof(path), "%s/slot", dir);
     pf = fopen(path, "w");
     assert(pf);
@@ -1181,6 +1300,7 @@ int main(int argc, char **argv) {
      * file gone, the slot alone marks an installed boot. */
     check(system_get, "200 OK", "\"mode\":\"installer\"");
     check(system_get, "200 OK", "\"installed\":true");
+    check(RUN_SETUP,"403","Live setup");
     snprintf(path, sizeof(path), "%s/hemlin-mode", dir);
     assert(!unlink(path));
     check(system_get, "200 OK", "\"mode\":\"installed\"");

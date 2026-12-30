@@ -244,8 +244,8 @@ pixels (1–2k). Budget for FFI, not for magic.
 
 ### 6.3 Build pipeline
 
-- **Vendored toolchain** `bloodos/vendor/blood-0.0.26` for Linux ARM64 and
-  `bloodos/vendor/blood-0.0.26-x86_64` for Linux x86-64. Compile with clang and lld.
+- **Vendored toolchain** `bloodos/vendor/blood-0.0.27` for Linux ARM64 and
+  `bloodos/vendor/blood-0.0.27-x86_64` for Linux x86-64. Compile with clang and lld.
   The Mac workflow streams the compiler into an isolated build directory.
 - **Artifacts:** `ferritin-vX.Y.Z-linux-{x64,arm64}.tar.gz` + sha256 —
   the wallfish packaging/CI shape.

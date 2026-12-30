@@ -128,7 +128,7 @@ pub fn build_cli(root: str) -> u8 needs {
 
 // Build the blood-web portal: the live-data island (freestanding
 // wasm32) and the static site (SSR chrome + hashed assets) under
-// web/portal/. Requires Blood 0.0.26 and lld for the wasm link.
+// web/portal/. Requires Blood 0.0.27 and lld for the wasm link.
 pub fn build_portal(root: str) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
@@ -201,7 +201,7 @@ fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
 pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
-    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.26")?
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.27")?
     let plat = platform.clone()
     let picked = match platform_for(plat) {
         .Some(value) => value,
@@ -221,7 +221,7 @@ pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
         return 1u8
     }
     if !expect_elf(compiler, picked.machine)? { return 1u8 }
-    for source in ["nasd/main.blood", "nasd/sysfs.blood", "nasd/package.blood", "nasd/package.lock", "nasd/hemlin_host.c"] {
+    for source in ["nasd/main.blood", "nasd/sysfs.blood", "nasd/package.blood", "nasd/package.lock", "nasd/hemlin_host.c", "nasd/installer.h"] {
         let path = "$root/$source"
         if !std.sys.Fs.exists(path.clone())? || std.sys.Fs.stat(path.clone())?.len == 0u64 {
             std.sys.Stdio.eprintln("Missing source: $source")
@@ -255,7 +255,7 @@ pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
         "-e", "BLOOD_CPU=generic", "-e", "BLOOD_BUILD_FLAGS=$flags",
         "-v", "$repo:/src:ro", "-v", "$repo/bin:/out", "-v", "$vendor:/blood:ro",
         picked.image.clone(), "bash", "-ec",
-        r#"mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/package.lock /src/nasd/*.c /tmp/nasd/
+        r#"mkdir /tmp/nasd; cp /src/nasd/*.blood /src/nasd/package.lock /src/nasd/*.c /src/nasd/*.h /tmp/nasd/
     cd /tmp/nasd && /blood/blood build --release $BLOOD_BUILD_FLAGS -o "/out/$1""#,
         "bash", picked.artifact.clone()])
     run.stdout = .Inherit
@@ -288,7 +288,7 @@ pub fn run_daemon(root: str, platform: str, smoke: bool, check: bool, port: str)
     inputs.push("$root/nasd/package.lock")
     for entry in std.sys.Fs.list("$root/nasd")? {
         let name = entry.name.clone()
-        if entry.kind == .File && name.ends_with(".c") { inputs.push("$root/nasd/$name") }
+        if entry.kind == .File && (name.ends_with(".c") || name.ends_with(".h")) { inputs.push("$root/nasd/$name") }
     }
     let stale = try { needs_rebuild(artifact, inputs)? } catch { std.sys.IoError { .. } => true }
     if stale {
@@ -544,7 +544,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
         std.sys.Stdio.eprintln("Unexpected Buildroot in $br")
         return 1u8
     }
-    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.26")?
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.27")?
     let compiler = vendored_compiler(version)
     if !expect_elf(compiler, "aarch64")? { return 1u8 }
 

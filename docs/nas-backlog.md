@@ -32,9 +32,9 @@ then **Phase B/C (portal IA, SPA navigation, core NAS workflows)**. The
 
 ## Phase A — First-boot installer & setup wizard (Next)
 
-Serve the portal from RAM (`copytoram`) on live/install boot so any target
-disk (including the USB boot stick) can be safely wiped, run full setup in the
-browser, then reboot straight into the installed `nas-full` environment.
+The live portal can install to a verified blank whole disk. RAM boot releases
+the source but never overrides the read-only, partition, signature or activity
+guards. A rebuilt ISO and a disposable guest boot drill are still required.
 
 ### A1. RAM boot & install detection
 - [~] `copytoram` in `os/x86_64/installer/init`: when booting `hemlin=live` or
@@ -59,84 +59,82 @@ browser, then reboot straight into the installed `nas-full` environment.
   once per live boot and prints it beside the Portal URL; fixture-tested,
   guest boot pending.
 
-### A2. Privileged installer worker (separate from `nobody` HTTP)
-- [ ] Add an allowlisted installer helper/worker running as root over a private
-  Unix socket (same pattern as `--managed`), accepting only structured,
-  validated install requests — never raw shell strings or arbitrary paths.
-- [~] Reuse the guarded logic from `os/x86_64/installer/install`:
-  - `list_disks`: enumerate whole disks with stable `/dev/disk/by-id/*`,
-    size, model, serial, transport (`virtio`/`sata`/`nvme`/`usb`), RO flag,
-    existing partition/filesystem signatures, and eligibility reason.
-    Read-only `hemlin-install json-disks` now emits device/name/size/RO/
-    model/serial/eligible/reason per whole disk (one `disk_reason()` shared
-    with `disk_ok`, so inventory and console can never disagree); the
-    by-id/transport enrichment and the root worker socket remain pending.
-  - `plan_install`: return the exact GPT layout (`96 MiB HEMLIN-EFI`,
-    `512 MiB HEMLIN-A`, `512 MiB HEMLIN-B`, remaining `ext4 HEMLIN-STATE`)
-    and SHA-256 verification status before anything is written.
-    `hemlin-install json-plan [/dev/DISK]` verifies `SHA256SUMS` and prints
-    the exact layout (sizes, sfdisk types, UUIDs, 1 MiB-aligned starts) with
-    no disk writes.
-  - `run_install`: stream progress via `/api/jobs`, verify SHA-256 checksums,
-    require explicit confirmation token matching the target device name,
-    partition/flash `HEMLIN-A` + `HEMLIN-B` + `HEMLIN-EFI`, format
-    `HEMLIN-STATE`, and write `hemlin-installed` + `default=A`.
-  - Optional wipe mode for already-partitioned disks (explicit double confirm).
+### A2. Privileged installer worker
 
-### A3. First-boot setup wizard flow (browser UI, minimal clean styling first)
-- [ ] **Welcome / mode detection:** when `installed == false`, land directly on
-  the Setup Wizard instead of showing `"Read-only portal"`.
-- [ ] **Step 1 — System identity:** hostname, timezone, NTP server(s).
-- [ ] **Step 2 — Admin account:** initial admin username, password (with
-  strength/match check), optional SSH authorized key.
-- [ ] **Step 3 — Network:** show detected interfaces & DHCP lease; allow DHCP or
-  static IPv4 / gateway / DNS (with IPv6 toggle later).
-- [ ] **Step 4 — Install disk:** pick OS target disk (highlighting eligible vs
-  ineligible disks and why), preview GPT layout, confirm disk name to wipe.
-- [ ] **Step 5 — Optional data storage (can skip):** select extra blank disks
-  for an initial ZFS pool / ext4 volume (or defer to Storage after reboot).
-- [ ] **Step 6 — Review & install:** summary + live job progress log
-  (verify media → partition → flash slots A/B → seed `HEMLIN-STATE` → verify).
-- [ ] **Step 7 — Finish & reboot:** write initial config seed into
-  `HEMLIN-STATE`, trigger reboot into `hemlin=system` (`nas-full`), remind
-  bare-metal users to remove USB media (and have `HemVM` optionally auto-eject
-  ISO on reboot/stop after `HEMLIN_STAGED`).
-- [ ] **First installed boot:** apply seed config (hostname, timezone, admin
-  account, SSH key, network), mark setup complete, and redirect to Login /
-  Dashboard.
+- [~] On live/install boots S98nas starts the ISO entry point with
+  `--installer`. It forks a root worker on a private Unix socket, clears
+  supplementary groups and drops HTTP to nobody before binding. The worker
+  revalidates bounded JSON, checks the root-only token in constant time and
+  accepts only list, plan, install and reboot. There is no local fallback.
+  Host tests cover the socket and a mock helper. Real Linux privilege drop,
+  static libxcrypt linkage and BusyBox startup need a guest drill.
+- [~] `GET /api/installer/status` returns boot metadata, interfaces, worker
+  state and the current job ID. `GET /api/installer/disks` and
+  `POST /api/installer/plan` reuse the console inventory and verified GPT
+  preview. Model, serial, transport and by-id links depend on guest support.
+  Verify hardware identity and hotplug before relying on them.
+- [~] `POST /api/installer/install` requires a token and exact disk name.
+  The helper repeats the blank-disk guard, takes a per-boot lock, writes and
+  compares both slots, saves the protected seed and commits the installed
+  marker after EFI verification. `GET /api/jobs` exposes allowlisted steps.
+  The reboot endpoint requires successful installation and the token.
+  Host and regular-file fixtures cover this path, including refusal cases.
+- [ ] Wipe mode remains disabled. All wipe flags and nonblank targets are
+  refused. Revisit double confirmation after hardware qualification.
+
+### A3. First-boot setup wizard
+
+Use HTTPS or a localhost forward for credentials. The ISO serves HTTP and
+does not terminate TLS. Browser fixtures exercise the following workflow,
+with real browser, guest and reboot checks pending.
+
+- [~] Welcome shows RAM status, boot source and console token entry.
+- [~] System identity collects hostname, IANA time zone and one NTP server.
+- [~] The portal administrator uses a 12–128 character printable ASCII
+  password and confirmation. The root worker hashes it with yescrypt.
+  The optional SSH key goes to the image’s shared Dropbear operator file.
+  The portal account itself does not create a Unix user.
+- [~] Network shows detected interfaces and current IPv4 addresses. Choose
+  DHCP or one static interface, IPv4 prefix, gateway and DNS server.
+- [~] Install disk shows eligibility reasons and requires a verified GPT
+  preview and typed disk name.
+- [~] Additional storage is deferred to Storage after reboot.
+- [~] Review displays the chosen settings and polls job progress. A lost
+  response offers a status check and never automatically retries a write.
+- [~] Finish prompts for media removal and offers token-gated reboot.
+  HemVM automatic ISO ejection remains open.
+- [~] On system boot S39seed restores volatile settings from the private
+  HEMLIN-STATE seed and marks setup complete. SSH enrolment runs once.
+  S98nas starts the authenticated portal, with the existing secure session
+  cookie. Check DHCP/static connectivity, NTP, SSH, seeded login and
+  persistence over a second guest reboot.
 
 ### A4. Dev/test ergonomics
-- [ ] Keep `hemlin-install` CLI working on serial/VGA console as a recovery and
-  automation fallback (sharing the same guard/partition helper).
+
+- [~] The serial/VGA CLI retains its own confirmation path and shares the
+  final disk guard, layout and verification. Console boot test pending.
 - [ ] End-to-end automated VM test via `HemVM`: boot fresh empty disk from GHCR
   ISO → complete installer API flow → eject ISO → reboot → verify `nas-full`
   answers `/api/health` and login works with the seeded admin account.
 
 ## Phase B — Navigation, IA & instant client-side routing
 
-Why sidebar clicks feel slow/flashy today: `web/blood/main.blood` emits
-separate static HTML documents per route (`/portal/disks/`, `/portal/shares/`,
-etc.) with plain `<a href>` links, so every click reloads the whole page,
-re-runs `nas.js` + `blood-dom.js`, re-instantiates `live.wasm`, and briefly
-shows skeleton text before hydrating.
+### B1. Persistent portal and direct links
 
-### B1. No-flash navigation (SPA shell or soft router)
-- [ ] Replace full-document sidebar reloads with client-side route switching
-  (single persistent shell + history API `pushState`/`popstate` + shared
-  `live.wasm` instance and cached state across views). Keep direct URL loads
-  and deep links working cleanly.
-- [ ] Preserve scroll/input state and poll `/api/system` once in the shell
-  instead of resetting per page.
-- [ ] Keep a graceful non-JS/fallback path for `/portal/*` direct requests.
+- [~] Sidebar navigation uses pushState and popstate. The rail persists
+  while visited stages stay connected and hidden so blood-dom can reuse
+  its Wasm instance and preserve drafts and scroll position. Shared system
+  reads are coalesced for three seconds. Check browser memory, data
+  freshness and back/forward behaviour during the guest drill.
+- [~] Direct route HTML and real links remain available without JavaScript.
+  Live data and interactive forms still require JavaScript.
 
 ### B2. OMV-aligned sidebar navigation
-Consolidate the current `Overview`, `Inventory`, `Disks`, `Shares`,
-`Host controls`, `Users`, `Jobs` rail into a cleaner hierarchy:
 
-The first labelling pass landed (portal rebuilt, contract + behaviour tests
-green): `Overview` → `Dashboard`, `Host controls` → `System` (route paths and
-`data-nas` attributes untouched), and `Jobs` moved under a new labelled
-`Diagnostics` rail group. The full sub-page hierarchy below is still pending.
+The current rail links to real sections only. Network and Services use
+System subsections, Storage groups Disks and Shares, Diagnostics groups
+Inventory and Jobs, and Account exposes session actions. The hierarchy and
+administrative capabilities below remain incomplete.
 
 - [~] **Dashboard** (Overview + live widgets) — label renamed from
   "Overview"; live widgets already render there.
@@ -149,23 +147,23 @@ green): `Overview` → `Dashboard`, `Host controls` → `System` (route paths an
   - Notifications (email, webhooks, alert thresholds)
   - Scheduled Tasks (cron/scrub/snapshot/SMART jobs)
   - Certificates (HTTPS / TLS management)
-- [ ] **Network**
+- [~] **Network**
   - Interfaces (DHCP/static, MTU, IPv6, VLANs, bonding, bridges, rollback)
   - Discovery (mDNS/Avahi hostname advertising)
   - Firewall (generated nftables rules)
-- [ ] **Storage**
+- [~] **Storage**
   - Disks (physical drives, SMART, wipe, spindown/acoustic policy)
   - Pools / RAID (ZFS pools, mirrors, RAIDZ, replace/expand/import/export)
   - Filesystems (ext4/ZFS datasets, mount/resize/repair/import)
   - Snapshots & Recovery (browse, rollback, clone, retention, replication)
   - Shared Folders (folders, ownership, recursive POSIX ACLs)
-- [ ] **Services**
+- [~] **Services**
   - SMB/CIFS (global settings, workgroup, recycle bin, guest, Time Machine)
   - NFS (exports, allowed clients, squash options)
   - SSH (service toggle, port, root/password policy, authorized keys)
   - Backups (rsync, remote targets, incremental schedules, restore)
   - Apps / Containers (optional k3s / Docker workloads)
-- [ ] **Users**
+- [~] **Users**
   - Users & Groups (create/edit/disable, passwords, SSH keys, quotas)
   - Access Rights (shared folder permissions / ACLs)
 - [~] **Diagnostics**
@@ -175,7 +173,7 @@ green): `Overview` → `Dashboard`, `Host controls` → `System` (route paths an
     — done: Jobs now sits under a labelled `Diagnostics` rail group.
   - Logs (system, service, auth, storage event search)
   - Support / Diagnostics bundle export
-- [ ] **Account** (bottom rail: current session, TOTP/MFA, password, sign out)
+- [~] **Account** (bottom rail: current session, TOTP/MFA, password, sign out)
 
 ## Critical (Core NAS setup & data plane)
 

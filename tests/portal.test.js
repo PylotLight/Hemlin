@@ -70,7 +70,7 @@ test("Blood NAS enrollment and share controls follow host policy", async () => {
 
 // Exercise the shipped module with a small DOM and fixture host. No browser
 // permissions, desktop notifications or system commands are needed.
-async function nasPanel(screen, hash, admin = true, session={required:false}, generations, logs) {
+async function nasPanel(screen, hash, admin = true, session={required:false}, generations, logs, installer) {
   const page = readFileSync(new URL("../web/portal/manage/index.html", import.meta.url), "utf8");
   const path = page.match(/src="(\/portal\/assets\/nas\.[a-f0-9]+\.js)"/)[1];
   const script = readFileSync(new URL("../web" + path, import.meta.url), "utf8");
@@ -122,6 +122,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
     disks:{disks:[{name:"data",mounted:true,used_percent:93}]},
   };
   async function fetch(url,opts) {
+    if (installer) return installer(url,opts);
     if (url.startsWith("/api/logs?") && logs) return logs(url,opts);
     if (opts?.method==="POST") {
       actions.push(opts);
@@ -136,10 +137,156 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
   function Option(label,value) {this.label=label;this.value=value;}
   const prefs=new Map();
   const localStorage={getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v)};
-  runInNewContext(script,{document,window,location:{hash},Option,fetch,TextEncoder,localStorage,setTimeout(){}});
+  const timers=[];
+  runInNewContext(script,{document,window,location:{hash},Option,fetch,TextEncoder,localStorage,setTimeout:fn=>timers.push(fn)});
   await Bun.sleep(0);
-  return {root,body,actions,prefs};
+  return {root,body,actions,prefs,timers};
 }
+
+const live={mode:"installer",installed:false,copytoram:true,boot_source:"/dev/sr0",worker_connected:true,
+  interfaces:[{name:"eth0",address:"192.168.1.20"}]};
+const wizard=(boot,reply)=>nasPanel("overview","",true,undefined,undefined,undefined,(url,opts)=>
+  url==="/api/installer/status" ? Response.json(boot) : reply(url,opts));
+
+test("installer follows verified layout, confirmation, job and reboot with ephemeral credentials",async()=>{
+  const calls=[];
+  let planCount=0, poll=0;
+  const {body,prefs,timers}=await wizard(live,(url,opts)=>{
+    const input=opts.body && JSON.parse(opts.body);
+    calls.push([url,input]);
+    if (opts.body) expect(opts.headers["X-Hemlin"]).toBe("1");
+    switch (url) {
+      case "/api/installer/disks":return Response.json([{name:"vda",eligible:true},{name:"sda",eligible:false,reason:"boot_media"}]);
+      case "/api/installer/plan":
+        if (!planCount++) return Response.json({error:"Media changed"},{status:409});
+        return Response.json({verified:true,name:"vda",label:"gpt",partitions:[{name:"HEMLIN-A",size_bytes:536870912,start_byte:1048576}]});
+      case "/api/installer/install":return Response.json({id:5,state:"running"});
+      case "/api/jobs":return Response.json({jobs:[{verb:"run_install",state:poll++?"done":"running",id:5,output:"Flashing A"}]});
+      case "/api/installer/reboot":return Response.json({rebooting:true});
+      default: throw Error(url);
+    }
+  });
+  const set=(name,value)=>{body.all().find(n=>n.name===name).value=value;};
+  const click=async(text="Continue")=>{
+    const b=body.all().find(n=>n.tag==="button"&&n.textContent===text);
+    expect(b?.disabled).not.toBe(true);
+    await b.onclick();
+  };
+  expect(body.text()).toContain("Running from RAM");
+  expect(body.text()).toContain("/dev/sr0");
+  await click();
+  expect(body.text()).toContain("Enter the setup token");
+  const token="1234567890abcdef",pw="not-a-real-password";
+  set("token",token); await click();
+  set("hostname","cedar");await click();
+  set("password","short");await click();
+  expect(body.text()).toContain("12 to 128");
+  set("password",pw);await click();
+  expect(body.text()).toContain("do not match");
+  set("repeat",pw);await click();
+  expect(body.text()).toContain("192.168.1.20");
+  set("network","static");await click();
+  expect(body.text()).toContain("prefix from 1 to 30");
+  set("address","192.168.1.3/24");set("gateway","192.168.1.1");set("dns","192.168.1.1");
+  await click();
+  expect(body.text()).toContain("boot_media");
+  await click("Preview layout");
+  expect(body.text()).toContain("Media changed");
+  await click("Preview layout");
+  expect(body.text()).toContain("HEMLIN-A");
+  set("confirm","sda");await click();
+  expect(body.text()).toContain("exact disk name");
+  set("confirm","vda");await click();await click("Skip data storage");
+  expect(body.text()).toContain("cedar");
+  expect(body.text()).not.toContain(token);
+  expect(body.text()).not.toContain(pw);
+  expect(prefs.size).toBe(0);
+  expect(calls.filter(([,v])=>v).map(([,v])=>v)).toEqual([{disk:"vda"},{disk:"vda"}]);
+  await click("Install on vda");
+  expect(body.text()).toContain("Flashing A");
+  expect(body.text()).not.toContain("Reboot");
+  expect(calls.find(([url])=>url.endsWith("/install"))[1]).toEqual({token,password:pw,username:"admin",hostname:"cedar",
+    timezone:"UTC",ntp:"pool.ntp.org",ssh:"",disk:"vda",confirm:"vda",network:"static",interface:"eth0",
+    address:"192.168.1.3/24",gateway:"192.168.1.1",dns:"192.168.1.1"});
+  await timers.shift()();
+  expect(body.text()).toContain("Remove the USB");
+  await click("Reboot");
+  expect(calls.at(-1)).toEqual(["/api/installer/reboot",{token}]);
+  expect(body.text()).toContain("Reboot requested");
+});
+
+test("installer refuses missing worker, resumes interrupted status checks and never retries a write",async()=>{
+  const offline=await wizard({...live,worker_connected:false},()=>{throw Error("unexpected");});
+  expect(offline.body.text()).toContain("worker unavailable");
+  expect(offline.body.all().some(e=>e.tag==="input")).toBe(false);
+  let count=0;
+  const {body}=await wizard({...live,job_id:7},(url,opts)=>{
+    expect(url).toBe("/api/jobs");
+    expect(opts.method).toBeUndefined();
+    if (!count++) throw Error("offline");
+    return Response.json({jobs:[{id:7,verb:"run_install",state:"error"}]});
+  });
+  await body.all().find(n=>n.textContent==="Retry status").onclick();
+  expect(body.text()).toContain("Installation stopped");
+  expect(body.text()).not.toContain("Reboot");
+  const login=await nasPanel("overview","",true,{required:true,password:true});
+  expect(login.body.all().filter(e=>e.tag==="input")).toHaveLength(2);
+});
+
+test("rail uses connected cached stages, real links and back/forward without document reloads",async()=>{
+  const source=readFileSync(new URL("../web/blood/nas.js",import.meta.url),"utf8");
+  const handlers={}, pages=[], pushed=[], rendered=[];
+  const location=new URL("https://localhost/portal/");
+  location.assign=()=>{throw Error("unexpected reload");};
+  const links=["/portal/","/portal/disks/","/portal/manage/#Network"].map(path=>Object.assign(new URL(path,location),{
+    hasAttribute:()=>false,setAttribute(){},removeAttribute(){},classList:{toggle(){}}
+  }));
+  const rail={addEventListener:(k,f)=>handlers[k]=f,querySelectorAll:()=>links};
+  const document={querySelector:s=>s===".rail"?rail:{},body:{append:s=>pages.push(s)}};
+  const history={pushState:(_,__,href)=>{pushed.push(href);location.href=href;}};
+  const window={history,addEventListener:(k,f)=>handlers[k]=f};
+  const initial={scrollTop:245,input:"draft",querySelector:()=>null};
+  class DOMParser {
+    parseFromString(value) {
+      const stage={querySelector:s=>s==="[data-nas]"?{dataset:{nas:value}}:null};
+      return {querySelector:s=>s==="main.stage"?stage:null};
+    }
+  }
+  const fetch=async path=>{
+    const html=readFileSync(new URL("../web"+path+"index.html",import.meta.url),"utf8");
+    expect(html).toContain('class="stage"');
+    for (const link of links) expect(html).toContain('href="'+link.pathname+link.hash+'"');
+    return {ok:true,text:()=>html.match(/data-nas="([^"]+)"/)[1]};
+  };
+  const route=runInNewContext(source.slice(source.indexOf("function softRouter"),source.indexOf("function shareSystemReads"))+"\nsoftRouter",
+    {URL,location,document,window,history,DOMParser,fetch});
+  route(initial,node=>rendered.push(node.dataset.nas));
+  const click=(idx,ctrlKey=false)=>handlers.click({target:{closest:()=>links[idx]},button:0,ctrlKey,preventDefault(){}});
+  await click(1,true);expect(pushed).toHaveLength(0);
+  await click(1);await click(2);
+  expect(initial.hidden).toBe(true);
+  expect(rendered).toEqual(["disks","manage"]);
+  location.href=links[1].href;
+  await handlers.popstate();
+  expect(pages[0].hidden).toBe(false);
+  expect(pages[1].hidden).toBe(true);
+  expect(pushed).toHaveLength(2);
+  await click(0);expect(initial).toMatchObject({hidden:false,scrollTop:245,input:"draft"});
+  expect(pages).toHaveLength(2);
+});
+
+test("the shell coalesces system reads and retries a failed snapshot",async()=>{
+  const source=readFileSync(new URL("../web/blood/nas.js",import.meta.url),"utf8");
+  let requests=0,now=0;
+  const window={fetch:async()=>Response.json({sample:++requests},{status:requests===2?503:200})};
+  runInNewContext(source.slice(source.indexOf("function shareSystemReads"),source.indexOf("async function init()"))+"\nshareSystemReads()",
+    {window,Date:{now:()=>now}});
+  const read=async()=> (await window.fetch("/api/system")).json();
+  expect(await Promise.all([read(),read()])).toEqual([{sample:1},{sample:1}]);
+  now=3001;
+  expect(await read()).toEqual({sample:2});
+  expect(await read()).toEqual({sample:3});
+});
 
 test("signed-out clients get only the login form; keys and codes are cleared",async()=>{
   const {body,actions,root}=await nasPanel("manage","#Storage",true,{required:true});
@@ -158,7 +305,7 @@ test("NAS panels render host data and suppress privileged controls without a tok
   expect(health.root.text()).toContain("57 °C");
   const network=await nasPanel("manage","#Network");
   expect(network.root.text()).toContain("Save static IPv4");
-  expect(network.root.text()).toContain("Apply service action");
+  expect((await nasPanel("manage","#Services")).root.text()).toContain("Apply service action");
   const limited=await nasPanel("manage","#ZFS",false);
   expect(limited.root.text()).toContain("tank/photos@before");
   expect(limited.root.text()).not.toContain("Take snapshot");

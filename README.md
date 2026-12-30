@@ -149,7 +149,7 @@ No account and no Hemlin cloud service at runtime. Downloads (images, packages) 
 - [Portal decision](docs/compositor-review.md#7-owner-decision) · [Boot plan](docs/boot-plan.md) · [Fleet & stack overview](docs/hemlin-fleet.md)
 - [HemVM](https://github.com/PylotLight/hemvm) — macOS VM manager and image launcher
 
-<sub>Development requires [Blood 0.0.26](docs/blood-0.0.26-upgrade.md) (`blood toolchain install 0.0.26`) and Bun. Run `cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
+<sub>Development requires [Blood 0.0.27](workspace.blood) (`blood toolchain install 0.0.27`) and Bun. Run `cd tools && blood run -- ci --strict host-c portal blood-boot blood-reconcile blood-nasd native-daemon onboard lima-offline` for local tests. See [CI](docs/ci.md), [repo split](docs/repo-split.md), [rename](docs/hemlin-rename.md) and [agent rules](docs/agent-rules.md).</sub>
 
 ### Test harnesses
 

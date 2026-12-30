@@ -53,7 +53,7 @@ Only source builds need SDK staging. From a clean HemVM checkout, run
 
 ```bash
 brew install anomalyco/tap/blood cmake openssl@3 xz zstd
-blood toolchain install 0.0.26
+blood toolchain install 0.0.27
 blood run bootstrap.blood
 blood run tools -- build cli
 export PATH="$PWD/bin:$PATH"

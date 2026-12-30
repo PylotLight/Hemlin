@@ -112,10 +112,10 @@ published.
 
 1. **Blood toolchain at formula-build time — DECIDED: source build
    with a loud prerequisite.** The formula builds from the repo
-   tarball with `blood build` (the workspace pin 0.0.26 dispatches),
+   tarball with `blood build` (the workspace pin 0.0.27 dispatches),
    and `install` refuses with instructions when `blood` is absent:
    `brew install anomalyco/tap/blood && blood toolchain install
-   0.0.26` — the same tap CI uses. No silent bare call, no
+   0.0.27` — the same tap CI uses. No silent bare call, no
    tap-qualified `depends_on` guesswork. A prebuilt-asset formula
    stays a possible release-time alternative, only if a signed
    per-arch asset is ever cut.

@@ -22,16 +22,10 @@ const button = (text, run, cls = "pill sm") => {
   b.onclick = run;
   return b;
 };
-function card(title, cls = "") {
-  const section = el("section", null, "card nas-panel" + (cls ? " " + cls : ""));
-  section.append(el("h3", title));
-  root.append(section);
-  return section;
-}
 async function api(path, options) {
   const response = await fetch("/api/" + path, {cache:"no-store", ...options});
   const result = await response.json();
-  if (!response.ok) throw Error(result.error || "Host request failed");
+  if (!response.ok) throw Object.assign(Error(result.error || "Host request failed"),{status:response.status});
   return result;
 }
 const report = async name => (await api("nas/" + name)).output;
@@ -218,7 +212,7 @@ function signIn(optional = false) {
 
   const form = el("form", null, "rowform login-form");
   const name = loginField("Account", "Operator name", "user", "text");
-  const secret = loginField("Access key", "Private access key", "lock", "password");
+  const secret = loginField(session.password?"Password":"Access key", session.password?"Admin password":"Private access key", "lock", "password");
   const code = loginField("Authenticator code", "6-digit code", "key", "text");
   name.input.autocomplete = "username";
   secret.input.autocomplete = "current-password";
@@ -229,7 +223,9 @@ function signIn(optional = false) {
   const status = note("");
   status.className = "policy login-status";
   status.setAttribute("role", "status");
-  form.append(name.wrap, secret.wrap, code.wrap, submit);
+  form.append(name.wrap, secret.wrap);
+  if (!session.password) form.append(code.wrap);
+  form.append(submit);
   panel.append(form, status);
 
   if (optional && !session?.required) {
@@ -248,7 +244,7 @@ function signIn(optional = false) {
     }
     submit.disabled = true;
     try {
-      await sessionPost("login", {name:name.input.value, secret:secret.input.value, code:code.input.value});
+      await sessionPost("login", {name:name.input.value, secret:secret.input.value, code:code.input.value || ""});
       if (!(await api("session")).name) throw Error("Session cookie unavailable. Check HTTPS and browser settings.");
       location.href = "/portal/";
     } catch (err) { status.textContent = err.message; }
@@ -276,10 +272,12 @@ function renderSessionChrome() {
         meta.append(el("span", session.role, "account-role"));
       }
       row.append(meta, outBtn);
-      railAccount.replaceChildren(row);
+      railAccount.replaceChildren(el("div","Account","rail-group-label"),row);
     } else if (fallbackBar && fallbackBar !== root) {
       fallbackBar.append(el("span", session.name, "session-name"), outBtn);
     }
+  } else if (railAccount && railAccount!==root) {
+    railAccount.replaceChildren(el("div","Account","rail-group-label"),note("Sign-in not configured"));
   }
 }
 
@@ -324,6 +322,15 @@ function protectIslandWrites() {
     dialog.remove();
     return approved ? send(path,{...options,headers,redirect:"error",mode:"same-origin"}) : response;
   };
+}
+// Each stage owns its render functions, including pending async responses.
+async function mountPanel(root) {
+const screen=root.dataset.nas;
+function card(title, cls = "") {
+  const section = el("section", null, "card nas-panel" + (cls ? " " + cls : ""));
+  section.append(el("h3", title));
+  root.append(section);
+  return section;
 }
 function action(panel, label, op, target, value, explanation) {
   if (!caps.admin || !window.isSecureContext) return;
@@ -539,6 +546,8 @@ function network() {
       action(p,"Use DHCP","dhcp",caps.connection,"","Clear static IPv4 addresses and gateway. The management address may change.");
     }
   }
+}
+function services() {
   const s=card("System services");
   if (!caps.tools.systemctl) {s.append(note("systemd service management is unavailable."));return;}
   load(s,async()=>{
@@ -1025,19 +1034,6 @@ function monitor() {
   poll();
 }
 
-async function init() {
-  session = await api("session");
-  if (screen === "login") {
-    signIn(!session.required);
-    return;
-  }
-  if (session.required) {
-    if (!session.name) { signIn(false); return; }
-    signedIn();
-  } else {
-    renderSessionChrome();
-    if (["users","shares","disks","jobs"].includes(screen)) protectIslandWrites();
-  }
   if (screen==="jobs" && session.role==="admin") {
     const panel=card("Saved results"), output=el("pre");
     for (const job of (await api("jobs")).jobs) panel.append(button("#"+job.id+" "+job.verb,async()=>{
@@ -1048,16 +1044,21 @@ async function init() {
     return;
   }
   if (!["overview","manage","users","shares","disks","inventory"].includes(screen)) return;
-  caps=await api("nas/capabilities");
+  caps ||= await api("nas/capabilities");
   if (screen==="overview") {monitor();return;}
   if (screen==="inventory" || screen==="disks") {storage();return;}
   if (screen==="users" || screen==="shares") {await access();return;}
   const nav=el("nav",null,"nas-nav nas-tabs");
   nav.setAttribute("aria-label","Host sections");
   root.append(nav);
-  const sections={Storage:storage,ZFS:zfs,Network:network,Access:access,Generations:generations,Logs:logs,Configuration:configuration};
+  const sections={Storage:storage,ZFS:zfs,Network:network,Services:services,Access:access,Generations:generations,Logs:logs,Configuration:configuration};
+  const stage=root.closest?.("main.stage");
+  let selected;
   function show() {
-    const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Storage";
+    if (stage?.hidden) return;
+    const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Configuration";
+    if (active===selected) return;
+    selected=active;
     root.replaceChildren(nav);
     if (caps.admin) root.append(note(caps.worker==="connected"?"Privileged worker connected":
       caps.worker==="disconnected"?"Worker disconnected. Check host logs.":"Local mode"));
@@ -1073,6 +1074,310 @@ async function init() {
     Promise.resolve(sections[active]()).catch(e=>root.append(note(e.message)));
   }
   window.addEventListener("hashchange",show);
+  if (stage) stage.refreshRoute=show;
   show();
+}
+
+// Setup secrets live only in this closure. No URL, local storage or job
+// payload carries them. Refreshing a running installation resumes its job.
+function setupWizard(boot) {
+  const box=el("main",null,"setup"), panel=el("section",null,"card nas-panel");
+  box.append(panel);
+  document.body.replaceChildren(box);
+  const titles=["Welcome to Hemlin","System identity","Admin account","Network",
+    "Install disk","Data storage","Review and install","Finish and reboot"];
+  const data={hostname:"hemlin",timezone:"UTC",ntp:"pool.ntp.org",username:"admin",network:"dhcp"};
+  let step=0, plan=null, busy=false, generation=0;
+  function page(title) {
+    generation++;
+    panel.replaceChildren(el("h1",title));
+  }
+  function finish() {
+    page(titles[7]);
+    panel.append(note("Installation verified. Remove the USB installer or eject the VM ISO before rebooting. Sign in with your admin password on the installed system."));
+    const token=field("Setup token","From the boot console","password"), status=note("");
+    if (!data.token) panel.append(token.wrap);
+    const reboot=button("Reboot",async()=>{
+      if (reboot.disabled) return;
+      reboot.disabled=true;
+      try {
+        await sessionPost("installer/reboot",{token:data.token || token.input.value});
+        status.textContent="Reboot requested. Reconnect to the installed host.";
+      } catch (e) {
+        status.textContent=e.message;
+        reboot.disabled=false;
+        if (data.token) panel.append(token.wrap);
+      } finally {delete data.token;token.input.value="";}
+    },"pill primary");
+    panel.append(reboot,status);
+  }
+  async function watch(id) {
+    page("Installing Hemlin");
+    delete data.password;
+    const log=el("pre"),status=note("Checking progress…");
+    log.setAttribute("aria-live","polite");
+    panel.append(log,status);
+    async function poll() {
+      try {
+        const job=(await api("jobs")).jobs.find(j=>j.id===id && j.verb==="run_install");
+        if (!job) throw Error("Installation status unavailable.");
+        log.textContent=job.output || "Verifying installer media…";
+        if (job.state==="done") {finish();return;}
+        if (job.state!=="running") {
+          delete data.token;
+          status.textContent="Installation stopped. Inspect the console and disk before trying again.";
+          return;
+        }
+        status.textContent="Keep the system powered on.";
+        setTimeout(poll,1000);
+      } catch (e) {
+        status.replaceChildren(note(e.message),button("Retry status",()=>watch(id)));
+      }
+    }
+    await poll();
+  }
+  async function draw() {
+    page(titles[step]);
+    const epoch=generation, fields={}, content=el("div",null,"setup-fields"), status=note("");
+    status.setAttribute("role","status");
+    const actions=el("div",null,"nas-nav");
+    panel.append(note("Step "+(step+1)+" of 8"),content,status,actions);
+    function add(key,label,placeholder="",type="text") {
+      const f=field(label,placeholder,type);
+      fields[key]=f.input;
+      f.input.name=key;
+      if (data[key]!=null) f.input.value=data[key];
+      f.input.autocomplete="off";
+      content.append(f.wrap);
+      return f;
+    }
+    if (step===0) {
+      content.append(note((boot.copytoram?"Running from RAM":"Boot media still in use")+" · "+(boot.boot_source || "Source unknown")));
+      if (!boot.worker_connected || !window.isSecureContext) {
+        content.append(note(!boot.worker_connected?"Installer worker unavailable. Check the console.":"Use HTTPS or a localhost port forward to protect setup credentials."),
+          button("Check again",()=>location.reload()));
+        return;
+      }
+      add("token","Setup token","16 characters from the boot console","password");
+    } else if (step===1) {
+      add("hostname","Hostname");
+      add("timezone","Time zone","Australia/Melbourne");
+      add("ntp","NTP server");
+    } else if (step===2) {
+      add("username","Portal administrator");
+      add("password","Password","At least 12 printable characters","password");
+      add("repeat","Confirm password","","password");
+      add("ssh","SSH public key (optional)","ssh-ed25519 …").input.required=false;
+      content.append(note("The SSH key grants shell access through this image’s shared Dropbear operator file. Leave blank for portal access only."));
+    } else if (step===3) {
+      content.append(table(["Interface","Current IPv4"],boot.interfaces.map(i=>[i.name,i.address || "No lease"])));
+      const mode=add("network","Address assignment",["dhcp","static"]).input;
+      const settings=[add("interface","Interface",boot.interfaces.map(i=>i.name)),
+        add("address","IPv4 / prefix","192.168.1.20/24"),add("gateway","Gateway","192.168.1.1"),add("dns","DNS server","192.168.1.1")];
+      mode.onchange=()=>settings.forEach(f=>f.wrap.hidden=mode.value!=="static");
+      mode.onchange();
+    } else if (step===4) {
+      plan=null;
+      delete data.confirm;
+      status.textContent="Checking disks…";
+      try {
+        const disks=await api("installer/disks");
+        if (generation!==epoch) return;
+        status.textContent="";
+        content.append(table(["Disk","Size","Model","Serial / ID","Transport","Eligibility"],disks.map(d=>
+          [d.name,bytes(d.size_bytes),d.model,d.serial || d.by_id,d.transport,d.eligible?"Blank":d.reason]),disks.length));
+        const eligible=disks.filter(d=>d.eligible).map(d=>d.name);
+        if (!eligible.length) throw Error("No eligible blank disk. Existing data cannot be wiped here.");
+        if (!eligible.includes(data.disk)) delete data.disk;
+        const disk=add("disk","Target disk",eligible).input;
+        const preview=el("div");
+        content.append(preview);
+        const confirm=add("confirm","Type the exact disk name to partition it").input;
+        disk.onchange=()=>{plan=null;confirm.value="";preview.replaceChildren();};
+        content.append(button("Preview layout",async()=>{
+          const target=disk.value;
+          disk.onchange();
+          status.textContent="Verifying media…";
+          try {
+            const result=await sessionPost("installer/plan",{disk:target});
+            if (generation!==epoch || disk.value!==target) return;
+            if (!result.verified || result.name!==target || result.label!=="gpt" || !result.partitions?.length)
+              throw Error("Unverified disk layout.");
+            preview.replaceChildren(note("SHA-256 verified · GPT on "+target),
+              table(["Partition","Start","Size"],result.partitions.map(p=>[p.name,bytes(p.start_byte),bytes(p.size_bytes)])));
+            plan=result;
+            status.textContent="";
+          } catch (e) {status.textContent=e.message;}
+        }));
+      } catch (e) {
+        status.textContent=e.message;
+        actions.append(button("Back",()=>{step--;draw();}),button("Refresh disks",draw));
+        return;
+      }
+    } else if (step===5) {
+      content.append(note("Additional disks will be left untouched. Configure data volumes in Storage after reboot."));
+    } else {
+      content.append(table(["Setting","Selection"],[
+        ["Host",data.hostname],["Time",data.timezone+" · "+data.ntp],["Administrator",data.username],
+        ["SSH key",data.ssh?"Enrol shared key":"None"],["Network",data.network==="dhcp"?"DHCP":[data.interface,data.address,data.gateway,data.dns].join(" · ")],
+        ["Partition",data.disk+" · "+bytes(plan.size_bytes)],["Other disks","Unchanged"]]));
+      content.append(note("This writes a new partition table and both system slots. Keep the computer powered on."));
+    }
+    const back=button("Back",()=>{if (!busy) {step--;draw();}});
+    if (step) actions.append(back);
+    const next=button(step===6?"Install on "+data.disk:step===5?"Skip data storage":"Continue",async()=>{
+      if (busy) return;
+      const v=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value || ""]));
+      const invalid=message=>{status.textContent=message;};
+      if (step===0 && !/^[a-f0-9]{16}$/.test(v.token)) return invalid("Enter the setup token printed on the console.");
+      if (step===1 && (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(v.hostname) ||
+          !/^[\w+-]+(\/[\w+-]+)*$/.test(v.timezone) || !/^[a-z0-9][a-z0-9.-]*$/i.test(v.ntp)))
+        return invalid("Check the hostname, time zone and NTP server.");
+      if (step===2) {
+        if (!/^[a-z_][a-zA-Z0-9_-]{0,31}$/.test(v.username) || ["root","nobody"].includes(v.username)) return invalid("Choose a valid administrator name.");
+        if (!/^[ -~]{12,128}$/.test(v.password) || !v.password.trim()) return invalid("Use 12 to 128 printable ASCII characters.");
+        if (v.password!==v.repeat) return invalid("Passwords do not match.");
+        delete v.repeat;
+      }
+      if (step===3) {
+        if (v.network==="dhcp") v.interface=v.address=v.gateway=v.dns="";
+        else {
+          const ip=s=>s.split(".").length===4 && s.split(".").every(n=>/^(0|[1-9]\d{0,2})$/.test(n)&&+n<=255);
+          const [addr,prefix]=v.address.split("/");
+          if (!v.interface || !ip(addr) || !/^([1-9]|[12]\d|30)$/.test(prefix) || v.address!==addr+"/"+prefix ||
+              !ip(v.gateway) || !ip(v.dns)) return invalid("Enter IPv4 addresses and a prefix from 1 to 30.");
+        }
+      }
+      if (step===4 && (!plan || plan.name!==v.disk || v.confirm!==v.disk)) return invalid("Preview the layout and type the exact disk name.");
+      Object.assign(data,v);
+      if (step<6) {step++;return draw();}
+      busy=next.disabled=back.disabled=true;
+      status.textContent="Checking target and media…";
+      try {
+        const result=await sessionPost("installer/install",data);
+        if (!Number.isInteger(result.id)) throw Error("Missing installation job.");
+        return watch(result.id);
+      } catch (e) {
+        if (e.status===400 || e.status===403 || e.status===409) {
+          if (e.status===403) {delete data.token;step=0;await draw();panel.append(note(e.message));}
+          else invalid(e.message);
+          busy=next.disabled=back.disabled=false;
+        } else {
+          delete data.password;
+          delete data.token;
+          status.replaceChildren(note("Outcome unknown. Check status before retrying."),button("Check status",()=>location.reload()));
+        }
+      }
+    },"pill primary");
+    actions.append(next);
+  }
+  if (!window.isSecureContext || !boot.worker_connected) draw();
+  else if (boot.completed) finish();
+  else if (boot.job_id) watch(boot.job_id);
+  else draw();
+}
+
+// blood-dom shares a single Wasm instance for connected islands with the
+// same hashed URL. Keep visited stages connected (one per static route) so
+// its MutationObserver never closes a handle on a sidebar transition.
+function softRouter(stage, mount) {
+  const rail=document.querySelector(".rail");
+  if (!rail || !stage || !window.history?.pushState) return;
+  const path=url=>url.pathname==="/"?"/portal/":url.pathname.replace(/\/(index\.html)?$/,"")+"/";
+  const views=new Map([[path(location),stage]]);
+  let ticket=0;
+  const highlight=url=>{
+    const links=rail.querySelectorAll(".rail-nav a");
+    const match=[...links].find(a=>a.hash && a.hash===url.hash && path(a)===path(url));
+    for (const a of links) {
+      const on=match?a===match:!a.hash && path(a)===path(url);
+      a.classList.toggle("on",on);
+      if (on) a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
+    }
+  };
+  async function go(url,push) {
+    const request=++ticket, key=path(url);
+    let next=views.get(key);
+    try {
+      if (!next) {
+        const response=await fetch(key,{mode:"same-origin",redirect:"error"});
+        if (!response.ok) throw Error("Page unavailable");
+        const doc=new DOMParser().parseFromString(await response.text(),"text/html");
+        if (request!==ticket) return;
+        next=doc.querySelector("main.stage");
+        if (!next?.querySelector("[data-nas]")) throw Error("Missing portal stage");
+        // /manage/ has no island of its own on a direct load.
+        const selector='script[src^="/portal/assets/blood-dom."]';
+        const runtime=doc.querySelector(selector);
+        if (runtime && !document.querySelector(selector)) {
+          const script=el("script");
+          script.type="module";
+          script.src=runtime.getAttribute("src");
+          document.head.append(script);
+        }
+      }
+      if (push) history.pushState(null,"",url.href);
+      if (stage!==next) {
+        stage.hidden=true;
+        stage=next;
+        stage.hidden=false;
+        if (!views.has(key)) {
+          views.set(key,stage);
+          document.body.append(stage);
+          mount(stage.querySelector("[data-nas]"));
+        }
+        stage.querySelector("h2")?.focus({preventScroll:true});
+      }
+      highlight(url);
+      stage.refreshRoute?.();
+    } catch {
+      if (request===ticket) location.assign(url.href);
+    }
+  }
+  rail.addEventListener("click",event=>{
+    const a=event.target.closest("a[href]");
+    if (!a || event.defaultPrevented || event.button!==0 || event.altKey || event.metaKey ||
+        event.ctrlKey || event.shiftKey || a.target || a.hasAttribute("download") ||
+        a.origin!==location.origin || !/^\/portal\/((manage|disks|shares|users|inventory|jobs)\/)?$/.test(a.pathname)) return;
+    event.preventDefault();
+    return go(new URL(a.href),a.href!==location.href);
+  });
+  window.addEventListener("popstate",()=>go(new URL(location.href),false));
+  window.addEventListener("hashchange",()=>highlight(location));
+  highlight(location);
+}
+
+function shareSystemReads() {
+  const send=window.fetch.bind(window);
+  let snapshot, at=0;
+  window.fetch=async (url,opts={})=>{
+    if (url!=="/api/system" || (opts.method && opts.method!=="GET")) return send(url,opts);
+    if (!snapshot || Date.now()-at>=3000) {
+      at=Date.now();
+      snapshot=send(url,opts).catch(e=>{snapshot=null;throw e;});
+    }
+    const response=await snapshot;
+    if (!response.ok) snapshot=null;
+    return response.clone();
+  };
+}
+
+async function init() {
+  const boot=await api("installer/status").catch(()=>api("health").catch(()=>null));
+  if (boot?.mode==="installer" && boot.installed===false) {setupWizard(boot);return;}
+  session=await api("session");
+  if (screen==="login") {signIn(!session.required);return;}
+  if (session.required) {
+    if (!session.name) {signIn(false);return;}
+    signedIn();
+  } else {
+    renderSessionChrome();
+    protectIslandWrites();
+  }
+  shareSystemReads();
+  const mount=node=>mountPanel(node).catch(e=>node.append(note("NAS information unavailable. "+e.message)));
+  softRouter(document.querySelector("main.stage"),mount);
+  await mount(root);
 }
 init().catch(e=>root.append(note("NAS information unavailable. "+e.message)));

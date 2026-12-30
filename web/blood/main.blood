@@ -34,7 +34,7 @@ priv fn page_doc(
         v.class("stage")
         v.header { v =>
             v.class("topbar")
-            v.h2 { v => v.text(heading) }
+            v.h2 { v => v.attr("tabindex", "-1"); v.text(heading) }
             if screen == "overview" {
                 v.div { v => v.class("ov-tabs"); v.attr("data-overview-tabs", "") }
             }
@@ -80,13 +80,18 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
             v.div { v =>
                 v.class("rail-group")
                 rail_link(mut v, "/portal/", "overview", "Dashboard", active)
-                rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
+                rail_link(mut v, "/portal/manage/", "manage", "System", active)
+                rail_link(mut v, "/portal/manage/#Network", "network", "Network", active)
+            }
+            v.div { v =>
+                v.class("rail-group")
+                v.div { v => v.class("rail-group-label"); v.text("Storage") }
                 rail_link(mut v, "/portal/disks/", "disks", "Disks", active)
                 rail_link(mut v, "/portal/shares/", "shares", "Shares", active)
             }
             v.div { v =>
                 v.class("rail-group")
-                rail_link(mut v, "/portal/manage/", "manage", "System", active)
+                rail_link(mut v, "/portal/manage/#Services", "services", "Services", active)
                 rail_link(mut v, "/portal/users/", "users", "Users", active)
             }
             v.div { v =>
@@ -95,12 +100,14 @@ priv fn draw_rail(mut v: web.View<web.NoMsg>, active: str) {
                     v.class("rail-group-label")
                     v.text("Diagnostics")
                 }
+                rail_link(mut v, "/portal/inventory/", "inventory", "Inventory", active)
                 rail_link(mut v, "/portal/jobs/", "jobs", "Jobs", active)
             }
         }
         v.div { v =>
             v.class("foot")
             v.attr("data-rail-account", "")
+            v.div { v => v.class("rail-group-label"); v.text("Account") }
             v.a("/portal/login/") { v =>
                 v.class("rail-link-sub")
                 rail_icon(mut v, "login")
@@ -121,6 +128,12 @@ priv fn rail_icon(mut v: web.View<web.NoMsg>, key: str) {
                 v.svg_rect { v => v.attr("x", "14"); v.attr("y", "3"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
                 v.svg_rect { v => v.attr("x", "3"); v.attr("y", "14"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
                 v.svg_rect { v => v.attr("x", "14"); v.attr("y", "14"); v.attr("width", "7"); v.attr("height", "7"); v.attr("rx", "1.5") }
+            },
+            "network" => {
+                v.svg_path("M4 10a12 12 0 0 1 16 0M7 14a8 8 0 0 1 10 0M10 18a3 3 0 0 1 4 0")
+            },
+            "services" => {
+                v.svg_path("M12 3v9M6 6a9 9 0 1 0 12 0")
             },
             "inventory" => {
                 v.svg_rect { v => v.attr("x", "3"); v.attr("y", "4"); v.attr("width", "18"); v.attr("height", "6"); v.attr("rx", "1.5") }

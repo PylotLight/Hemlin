@@ -563,7 +563,7 @@ lsblk() { case "$*" in *MODEL,SERIAL*) printf '%s\\n' 'MODEL="Virtio \\"Q35\\"" 
   assert.equal(p.partitions[2].size_bytes, 512 * 1024 * 1024);
   assert.equal(p.partitions[3].start_byte,
     1048576 + 96 * 1024 * 1024 + 2 * 512 * 1024 * 1024);
-  assert.equal(p.partitions[3].size_bytes, 16777216 * 512 - p.partitions[3].start_byte);
+  assert.equal(p.partitions[3].size_bytes, 16777216 * 512 - 1048576 - p.partitions[3].start_byte);
   assert.equal(statSync(file("dev/vda")).size, 0);
   // An ineligible explicit target answers as an error object.
   const bad = shell(script + "\njson_plan dev/vdb\n");
@@ -574,4 +574,153 @@ lsblk() { case "$*" in *MODEL,SERIAL*) printf '%s\\n' 'MODEL="Virtio \\"Q35\\"" 
   const lifted = shell(script.replace("copytoram=0", "copytoram=1") + "\njson_plan dev/sda\n");
   assert.equal(lifted.code, 0, lifted.err);
   assert.equal(JSON.parse(lifted.out).target, "dev/sda");
+  write("dev/vda.signature");
+  assert.equal(shell(script + "\ndisk_reason dev/vda\n").out,"existing_signature\n");
+  assert.equal(shell(script + "\ndisk_reason dev/vda1\n").out,"unsupported\n");
+  assert.equal(shell(script + "\ndisk_reason dev/vda/../vda\n").out,"unsupported\n");
+  assert.equal(shell(script + "\nblkid() { return 8; }\ndisk_reason dev/vda\n").out,"probe_failed\n");
+  assert.equal(shell(script + "\ncopytoram=1\ndisk_reason dev/vdd\n").out,"has_partitions\n");
+  remove("run/hemlin-live-source");
+  assert.equal(shell(script + "\ndisk_reason dev/vda\n").out,"unknown_boot_media\n");
+});
+
+test("installed seed restores volatile settings, enrols SSH once and refuses malformed data", () => {
+  const script = source("x86_64/installer/seed")
+    .replaceAll("/run/", "run/").replaceAll("/var/lib/", "state/")
+    .replaceAll("/usr/share/zoneinfo/", "zones/");
+  for (const path of ["run", "state", "zones"]) mkdir(path);
+  write("zones/UTC");
+  const hash = "$y$fixture$0123456789abcdef0123456789abcdef";
+  const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey";
+  const raw = ["cedar","UTC","pool.ntp.org","alice",hash,key,"static","eth0","192.168.1.5/24","192.168.1.1","192.168.1.1",""].join("\n");
+  const run = () => shell(`
+stat() { echo 0:600; }
+hostname() { echo "hostname $*" >>calls; }
+ip() { echo "ip $*" >>calls; }
+chown() { echo "chown $*" >>calls; }
+` + script, "start");
+  write("state/hemlin-seed",raw);
+  for (const boot of ["live","install","recovery"]) {
+    write("run/hemlin-mode",boot);
+    assert.equal(run().code,0);
+    assert(!exists("calls") && !exists("run/hemlin-admin"));
+  }
+  write("run/hemlin-mode","system");
+  for (const bad of [raw.replace("UTC","../UTC"),raw.replace(hash,"plaintext"),raw.replace(key,"command=bad"),raw+"extra\n",raw.slice(0,30)]) {
+    write("state/hemlin-seed",bad);
+    assert.notEqual(run().code,0);
+    assert(!exists("state/hemlin-setup-complete") && !exists("run/hemlin-admin"));
+  }
+  write("state/hemlin-seed",raw);
+  const first=run();
+  assert.equal(first.code,0,first.err);
+  assert.match(read("calls"),/hostname cedar\nip link set lo up\nip link set eth0 up\nip addr replace 192.168.1.5\/24 dev eth0\nip route replace default via 192.168.1.1 dev eth0/);
+  assert.equal(read("run/resolv.conf"),"nameserver 192.168.1.1\n");
+  assert.equal(read("run/hemlin-ntp"),"pool.ntp.org\n");
+  assert.equal(read("run/hemlin-admin"),"alice:"+hash+"\n");
+  assert.equal(statSync(file("run/hemlin-admin")).mode & 0o777,0o600);
+  assert(exists("state/hemlin-setup-complete") && exists("run/hemlin-static"));
+  assert.equal(read("state/dropbear/keys/authorized_keys"),key+"\n");
+  remove("state/dropbear/keys/authorized_keys");
+  remove("run/hemlin-admin");
+  remove("run/hemlin-static");
+  write("calls");
+  write("state/hemlin-seed",raw.split("static")[0]+"dhcp\n\n\n\n\n");
+  assert.equal(run().code,0);
+  assert(exists("run/hemlin-admin") && !exists("state/dropbear/keys/authorized_keys"));
+  assert(!read("calls").includes("ip ") && !exists("run/hemlin-static"));
+});
+
+test("serial and worker confirmations share a final disk guard and exclusive lock", () => {
+  // Stop before sfdisk. No fixture can reach a partitioning or flash command.
+  const install = source("x86_64/installer/install");
+  const guard = section(install,'guard "$target"\nname=',"\nsectors=$(cat")
+    .replaceAll("/run/","run/");
+  mkdir("run");
+  const attempt = (seeded=1, reject=false) => shell(`
+die() { echo "$*"; exit 1; }
+target=dev/vda
+seeded=` + seeded + `
+action=install
+guard() { echo probe >>probes; if [ "` + Number(reject) + `" = 1 ] && [ "$(wc -l <probes)" -ge 2 ]; then die changed; fi; }
+step() { echo "ready"; }
+exec <answers
+` + guard);
+  write("answers","INSTALL vdb\n");
+  assert.match(attempt().out,/cancelled/);
+  assert(!exists("run/hemlin-install.lock"));
+  write("answers","INSTALL vda\nnas\nUTC\npool.ntp.org\nadmin\n$y$fixture\n\ndhcp\n\n\n\n\n");
+  const good=attempt();
+  assert.equal(good.code,0,good.err);
+  assert.match(good.out,/ready/);
+  assert.equal(statSync(file("run/hemlin-install.lock/seed")).mode & 0o777,0o600);
+  assert.match(attempt(0).out,/installation already started/);
+  remove("run/hemlin-install.lock/seed");
+  rmdirSync(file("run/hemlin-install.lock"));
+  write("probes");
+  assert.match(attempt(0,true).out,/changed/);
+  assert.equal(read("probes"),"probe\nprobe\n");
+});
+
+test("the shared installer stages both slots and commits the marker last on private files", () => {
+  // Replace every absolute device and mount path before executing. The write
+  // commands below are shell functions and can only address our fixture tree.
+  const install=source("x86_64/installer/install")
+    .replaceAll("/dev/null","NULL_SINK")
+    .replace(/\/(dev|sys|run|proc)\//g,"$1/")
+    .replaceAll("NULL_SINK","/dev/null")
+    .replaceAll("[ -b ","[ -f ")
+    .replace("cd /mnt","cd .");
+  assert(!/\/dev\/(?!null)/.test(install));
+  for (const path of ["dev","run/efi/EFI/BOOT","sys/block/vda/queue","proc"]) mkdir(path);
+  write("sys/block/vda/ro","0");
+  write("sys/block/vda/size","16777216");
+  write("sys/block/vda/queue/logical_block_size","512");
+  for (const name of ["vda","vda1","vda2","vda3","vda4"]) write("dev/"+name);
+  write("proc/mounts");
+  write("proc/swaps");
+  write("run/hemlin-mode","live");
+  write("run/hemlin-live-source","dev/sr0");
+  write("run/hemlin-copytoram","0");
+  write("root.sfs","only test data");
+  write("esp.img","efi");
+  write("system.conf","system");
+  write("SHA256SUMS","verified fixture");
+  write("run/efi/EFI/BOOT/BOOTX64.EFI","boot");
+  const seed="nas\nUTC\npool.ntp.org\nalice\n$y$fixture\n\ndhcp\n\n\n\n\n";
+  write("answers","INSTALL vda\n"+seed);
+  const stubs=`
+sha256sum() { test -s SHA256SUMS; }
+lsblk() { :; }
+blkid() { return 2; }
+sfdisk() { test "$*" = "--wipe never dev/vda"; cat >layout; }
+dd() {
+  case "$1 $2" in
+    'if=root.sfs of=dev/vda2') cp root.sfs dev/vda2 ;;
+    'if=root.sfs of=dev/vda3') cp root.sfs dev/vda3 ;;
+    'if=esp.img of=dev/vda1') cp esp.img dev/vda1 ;;
+    *) exit 90 ;;
+  esac
+}
+mke2fs() { test "$*" = "-q -t ext4 -L HEMLIN-STATE dev/vda4"; }
+mount() { test ! -e run/state/hemlin-installed; }
+umount() {
+  if [ "$1" = run/efi ]; then test ! -e run/state/hemlin-installed
+  else test -s run/state/hemlin-installed; fi
+}
+sync() { test -s run/state/hemlin-installed; }
+exec <answers
+`;
+  const result=shell(stubs+install,"--seed","vda");
+  assert.equal(result.code,0,result.err);
+  assert.match(result.out,/HEMLIN_STAGED vda/);
+  assert.deepEqual(result.out.match(/HEMLIN_STEP \d/g),[0,1,2,3,4,5,6].map(i=>"HEMLIN_STEP "+i));
+  assert.equal(read("dev/vda2"),read("root.sfs"));
+  assert.equal(read("dev/vda3"),read("root.sfs"));
+  assert.equal(read("dev/vda1"),read("esp.img"));
+  assert.equal(read("run/state/hemlin-seed"),seed);
+  assert.equal(read("run/state/default"),"A\n");
+  assert.equal(read("run/efi/limine.conf"),"system");
+  assert.match(read("layout"),/start=2295808, size=14479360, type=L, name=HEMLIN-STATE/);
+  assert(exists("run/hemlin-staged"));
 });

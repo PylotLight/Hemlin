@@ -1,4 +1,4 @@
-/// Hemlin NAS daemon — Blood control plane (Blood 0.0.26).
+/// Hemlin NAS daemon — Blood control plane (Blood 0.0.27).
 /// Blood selects the execution mode. The host owns collection and HTTP.
 namespace hemlin.nasd
 

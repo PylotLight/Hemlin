@@ -9,10 +9,10 @@ The browser connects through SSH. The guest needs no desktop.
 
 ## Build the image
 
-Use Bash 4+, Buildroot 2026.11 and the Linux ARM64 Blood 0.0.26 toolchain.
+Use Bash 4+, Buildroot 2026.11 and the Linux ARM64 Blood 0.0.27 toolchain.
 Set `BUILDROOT` to the Buildroot source directory and `BLOOD_DIR` to the
 directory containing the Linux compiler, `std-store` and `share`.
-Build the browser bundle on the development host with Blood 0.0.26
+Build the browser bundle on the development host with Blood 0.0.27
 and lld. Run the image build on a Linux ARM64 Buildroot builder.
 The older Mac wrapper still provisions Fedora and is unnecessary here.
 
@@ -47,7 +47,7 @@ deployment manifest also records the profile and image hashes.
 
 ## Start a fresh native instance
 
-Use a VZ-capable Mac with Xcode command line tools, Blood 0.0.26,
+Use a VZ-capable Mac with Xcode command line tools, Blood 0.0.27,
 e2fsprogs and QEMU. Keep `images` set in the same shell. From the HemVM
 source checkout, build the CLI and signed launcher, then run
 

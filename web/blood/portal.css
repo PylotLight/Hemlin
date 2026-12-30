@@ -42,6 +42,16 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+.setup { height: 100dvh; overflow: auto; padding: clamp(16px, 5vw, 64px); }
+.setup > section { max-width: 840px; margin: auto; padding: clamp(18px, 4vw, 36px); }
+.setup h1 { font-size: 24px; margin: 0; }
+.setup-fields { display: grid; gap: 14px; margin-block: 20px; }
+.setup-fields > * { min-width: 0; }
+.setup label { display: grid; gap: 6px; max-width: 440px; }
+.setup .field { width: 100%; }
+.setup .nas-nav { margin-top: 16px; }
+.setup [role=status] { color: var(--warn); }
+
 html, body {
   height: 100%;
 }

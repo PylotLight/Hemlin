@@ -41,9 +41,9 @@ jobs:
           HOMEBREW_NO_INSTALL_UPGRADE: 1
         run: |
           brew install anomalyco/tap/blood qemu e2fsprogs
-          # All manifests pin toolchain 0.0.26; the brew launcher stays
+          # All manifests pin toolchain 0.0.27; the brew launcher stays
           # older and dispatches every verb to the installed compiler.
-          blood toolchain install 0.0.26
+          blood toolchain install 0.0.27
 
       - name: Run the Hemlin matrix
         # Every stage degrades to SKIPPED when a dependency or artifact is

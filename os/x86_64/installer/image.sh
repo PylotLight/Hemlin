@@ -5,7 +5,7 @@ set -euo pipefail
 exec 3>&1 >&2
 export LC_ALL=C
 
-version=${HEMLIN_VERSION:-0.4.1}
+version=${HEMLIN_VERSION:-0.4.2}
 iso_name="hemlin-os-${version}-x86_64-installer.iso"
 
 mkdir hw tree out
@@ -32,8 +32,15 @@ for name in zfs zpool; do
     install -m755 os/x86_64/installer/storage "root/usr/local/bin/$name"
 done
 
-x86_64-linux-gnu-gcc -std=c11 -Os -static -s -pthread \
-    os/x86_64/installer/portal.c hemlin_host.c -ldl -o root/usr/bin/hemlin-nasd
+x86_64-linux-gnu-gcc -std=c11 -Os -static -s -pthread -DHEMLIN_ISO \
+    -I/opt/crypt/usr/include os/x86_64/installer/portal.c hemlin_host.c \
+    /opt/crypt/usr/lib/x86_64-linux-gnu/libcrypt.a -ldl -o root/usr/bin/hemlin-nasd
+cp -a /usr/share/zoneinfo root/usr/share/
+cp hw/bin/busybox root/opt/storage/busybox
+ln -sfn /run/hemlin-localtime root/etc/localtime
+ln -sfn /run/resolv.conf root/etc/resolv.conf
+install -m755 os/x86_64/installer/seed root/etc/init.d/S39seed
+sed -i '2i [ ! -f /run/hemlin-static ] || exit 0' root/etc/init.d/S41live
 cp -r portal root/usr/share/hemlin/web/
 install -m755 os/x86_64/installer/install root/usr/bin/hemlin-install
 install -m755 os/x86_64/installer/service root/etc/init.d/S98nas
@@ -87,7 +94,7 @@ default_entry: 1
     module_path: boot():/initrd
     cmdline: console=tty0 console=ttyS0,115200 panic=5 hemlin=install
 EOF
-sed -e 's/Live (read only)/Installed system/' -e 's/Install/Recovery - slot A/' \
+sed -e 's/ - Install$/ - Recovery - slot A/' -e 's/Live (read only)/Installed system/' \
     -e 's/hemlin=live/hemlin=system/' -e 's/hemlin=install/hemlin=recovery/' limine.conf > tree/system.conf
 
 truncate -s 96M tree/esp.img

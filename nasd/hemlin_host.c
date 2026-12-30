@@ -23,6 +23,9 @@
 #include <arpa/inet.h>
 #include <pwd.h>
 #include <grp.h>
+#ifdef HEMLIN_ISO
+#include <crypt.h>
+#endif
 #ifdef __linux__
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -58,7 +61,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HEMLIN_VERSION "0.4.1"
+#define HEMLIN_VERSION "0.4.2"
 #define HEMLIN_PORT 8199
 #define MAX_JOBS 16
 #define MAX_DISK_MB (16ULL * 1024 * 1024) /* 16 TiB cap on size_mb */
@@ -297,7 +300,7 @@ static JV *jv_string(const char **sp) {
                               : tolower((unsigned char)s[i]) - 'a' + 10;
                     cp = cp * 16 + d;
                 }
-                s += 4;
+                s += 5;
                 if (!cp) { free(b.buf); return NULL; }
                 if (cp < 0x80) jb_add(&b, "%c", (char)cp);
                 else if (cp < 0x800)
@@ -314,12 +317,14 @@ static JV *jv_string(const char **sp) {
             case 'r': out = '\r'; break;
             case 'b': out = '\b'; break;
             case 'f': out = '\f'; break;
-            default: break; /* \" \\ \/ pass through */
+            case '"': case '\\': case '/': break;
+            default: free(b.buf); return NULL;
             }
             jb_add(&b, "%c", out);
             s++;
             continue;
         }
+        if ((unsigned char)c<32) { free(b.buf); return NULL; }
         jb_add(&b, "%c", c);
         s++;
     }
@@ -930,7 +935,7 @@ static void job_reply(Resp *r, Job *j) {
     jb_str(&r->body, j->verb);
     jb_add(&r->body, ",\"state\":");
     jb_str(&r->body, j->state);
-    jb_add(&r->body, ",\"ms\":%lld", j->ended_ms - j->started_ms);
+    jb_add(&r->body, ",\"ms\":%lld", (j->ended_ms ? j->ended_ms : now_ms()) - j->started_ms);
     if (j->output && j->output[0]) {
         jb_add(&r->body, ",\"output\":");
         jb_str(&r->body, j->output);
@@ -995,7 +1000,7 @@ static void boot_metadata(JBuf *j) {
         jb_str(j, hemlin_env("HEMLIN_ROLE", "unknown"));
     jb_add(j, ",\"installed\":%s", installed ? "true" : "false");
     bool copytoram = run_read("hemlin-copytoram", value, sizeof(value)) &&
-                     *trim(value) == '1';
+                     !strcmp(trim(value),"1");
     jb_add(j, ",\"copytoram\":%s", copytoram ? "true" : "false");
     jb_add(j, ",\"boot_source\":");
     if (run_read("hemlin-live-source", value, sizeof(value)) && *trim(value))
@@ -1817,6 +1822,10 @@ static void route_jobs(Resp *r, const char *verb) {
         jb_str(&r->body,JOBS[i].target);
         jb_add(&r->body, ",\"state\":");
         jb_str(&r->body, JOBS[i].state);
+        if (!strcmp(JOBS[i].verb,"run_install") && JOBS[i].output) {
+            jb_add(&r->body,",\"output\":");
+            jb_str(&r->body,JOBS[i].output);
+        }
         jb_add(&r->body, ",\"ms\":%lld}",
                (JOBS[i].ended_ms ? JOBS[i].ended_ms - JOBS[i].started_ms : 0));
     }
@@ -2922,6 +2931,28 @@ static Operator operators[16];
 static Session sessions[32], *current;
 static int noperators;
 static const char *operator_file(void) { return getenv("HEMLIN_OPERATORS_FILE"); }
+static bool seeded_login(void) {
+#if defined(HEMLIN_ISO) || defined(HEMLIN_INSTALLER_TEST)
+    return operator_file() && !strcmp(operator_file(),"/run/hemlin-admin");
+#else
+    return false;
+#endif
+}
+
+static bool load_seed_admin(FILE *f) {
+    char line[192];
+    if (!fgets(line,sizeof line,f) || !strchr(line,'\n') || fgetc(f)!=EOF || ferror(f)) return false;
+    line[strcspn(line,"\n")]=0;
+    char *hash=line,*name=strsep(&hash,":");
+    if (!valid_name(name,false) || !hash || strncmp(hash,"$y$",3) ||
+        strlen(hash)<32 || strlen(hash)>=sizeof operators[0].secret ||
+        strspn(hash,"$./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=strlen(hash)) return false;
+    operators[0]=(Operator){.admin=true};
+    strcpy(operators[0].name,name);
+    strcpy(operators[0].secret,hash);
+    noperators=1;
+    return true;
+}
 static bool administrator(const char *req) {
     if (!operator_file()) return admin_token(req);
     return current && operators[current->account].admin &&
@@ -2981,6 +3012,11 @@ static bool load_operators(void) {
     char line[256];
     noperators=0;
     memset(sessions,0,sizeof sessions);
+    if (seeded_login()) {
+        bool loaded=load_seed_admin(f);
+        fclose(f);
+        return loaded;
+    }
     while (fgets(line,sizeof line,f)) {
         if (!strchr(line,'\n') || noperators==16) { ok=false; break; }
         line[strcspn(line,"\r\n")]=0;
@@ -3055,6 +3091,7 @@ static bool session_headers(const char *req) {
 
 static void session_status(Resp *r) {
     jb_add(&r->body,"{\"required\":%s",operator_file()?"true":"false");
+    if (seeded_login()) jb_add(&r->body,",\"password\":true");
     if (current) {
         Operator *op=&operators[current->account];
         jb_add(&r->body,",\"name\":\"%s\",\"role\":\"%s\"",op->name,op->admin?"admin":"viewer");
@@ -3074,6 +3111,15 @@ static void session_login(Resp *r,const char *body) {
     for (int i=0;name && secret && code && i<noperators;i++) {
         Operator *op=&operators[i];
         char expected[7];
+#if defined(HEMLIN_ISO) || defined(HEMLIN_INSTALLER_TEST)
+        if (seeded_login()) {
+            if (!strcmp(op->name,name) && strlen(secret)<=128) {
+                const char *hash=crypt(secret,op->secret);
+                if (hash && strlen(hash)==strlen(op->secret) && same_secret(hash,op->secret,strlen(hash))) account=i;
+            }
+            continue;
+        }
+#endif
         if (!strcmp(op->name,name) && strlen(secret)==strlen(op->secret) &&
             same_secret(secret,op->secret,strlen(secret)) && strlen(code)==6 &&
             step>op->used && totp(op->key,step,expected) && same_secret(code,expected,6)) account=i;
@@ -4005,8 +4051,10 @@ static void nas_action(Resp *r, const char *req, const char *body) {
     jv_free(j);
 }
 
+#include "installer.h"
+
 static void handle_client(int fd, const char *req, size_t reqlen) {
-    (void)reqlen;
+    installer_poll();
     Resp r;
     resp_init(&r, fd);
     /* request line */
@@ -4021,7 +4069,10 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     viewer=false;
     bool named=operator_file()!=NULL, write=strcmp(method,"GET")!=0;
     bool csrf=named && session_headers(req);
-    if (!write && !strcmp(path,"/api/session")) {
+    if (!strncmp(path,"/api/installer/",15)) {
+        if (memchr(req,0,reqlen)) nas_error(&r,400,"Invalid request");
+        else installer_route(&r,method,path+15,body,!named && session_headers(req));
+    } else if (!write && !strcmp(path,"/api/session")) {
         session_status(&r);
     } else if (named && write && !csrf) {
         nas_error(&r,403,"Missing same-origin request header");
@@ -4279,6 +4330,7 @@ uint64_t hemlin_srv_start(int port) {
 uint32_t hemlin_srv_tick(uint64_t handle) {
     (void)handle;
     if (STOPPED) return 0;
+    installer_poll();
     sample_host();
     struct pollfd pfd = {LISTEN_FD, POLLIN, 0};
     int pr = poll(&pfd, 1, 50);
@@ -4313,6 +4365,7 @@ uint32_t hemlin_srv_tick(uint64_t handle) {
 
 void hemlin_srv_stop(uint64_t handle) {
     (void)handle;
+    installer_disconnect();
     if (broker_fd>=0) { close(broker_fd); broker_fd=-2; }
     STOPPED = true;
     history_save();
