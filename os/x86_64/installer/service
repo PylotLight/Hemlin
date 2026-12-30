@@ -25,19 +25,24 @@ setup_token() {
 }
 token_file=/run/hemlin-setup-token
 setup_note=
-if [ "$role" = live ] && [ ! -f "$token_file" ]; then
-    if t=$(setup_token) && [ "${#t}" = 16 ]; then
-        (umask 077; printf '%s\n' "$t" > "$token_file")
+if [ "$role" = live ]; then
+    [ ! -L "$token_file" ] || exit 1
+    if [ ! -f "$token_file" ]; then
+        t=$(setup_token)
+        case "$t" in *[!a-f0-9]*) exit 1 ;; esac
+        [ "${#t}" = 16 ] || exit 1
+        (umask 077; set -C; printf '%s\n' "$t" > "$token_file")
         setup_note="Setup token: $t (one-time; console proof for unattended install actions)"
     fi
 fi
+[ ! -L /var/lib/hemlin ] || exit 1
 mkdir -p /var/lib/hemlin
 chown nobody /var/lib/hemlin
 export HEMLIN_ROLE="$role" HEMLIN_STATE=/var/lib/hemlin HEMLIN_BIND=0.0.0.0
 if [ "$role" = live ]; then
     start-stop-daemon -S -b -x /usr/bin/hemlin-nasd -- --installer
 else
-    if [ -f /var/lib/hemlin-seed ]; then
+    if [ -e /var/lib/hemlin-seed ] || [ -L /var/lib/hemlin-seed ] || [ -e /var/lib/hemlin-setup-complete ]; then
         # Fail closed if the early hook failed or this is a recovery boot.
         test -f /var/lib/hemlin-setup-complete && test -s /run/hemlin-admin || exit 1
         export HEMLIN_OPERATORS_FILE=/run/hemlin-admin
@@ -45,20 +50,29 @@ else
         "$dir/lib/ld-musl-x86_64.so.1" --library-path "$dir/lib:$dir/usr/lib" \
             "$dir/busybox" ntpd -p "$(cat /run/hemlin-ntp)" ||
             echo 'Time sync unavailable. Check the network and NTP server.' >&2
+    else
+        # Console installs have no portal administrator. Expose diagnostics only.
+        export HEMLIN_READONLY=1
     fi
     start-stop-daemon -S -b -c nobody -x /usr/bin/hemlin-nasd
 fi
 for i in $(seq 1 20); do
     if wget -qO- http://127.0.0.1:8199/api/health 2>/dev/null | grep -q '"name":"hemlin"'; then
         echo "HEMLIN_PORTAL_READY $role"
-        ip=$( (ip -4 addr show eth0 2>/dev/null || ifconfig eth0 2>/dev/null || true) | awk '/inet (addr:)?/ { sub(/^addr:/, "", $2); sub(/\/.*/, "", $2); print $2; exit }' || true )
+        ip=$(ip -4 addr show 2>/dev/null | awk '$1=="inet" && $2 !~ /^127\./ { sub(/\/.*/, "", $2); print $2; exit }' || true)
         if [ -n "$ip" ]; then
-            echo "Portal: http://$ip:8199/"
+            portal="Portal: http://$ip:8199/"
         else
-            echo "Portal: http://0.0.0.0:8199/"
+            portal="Portal: waiting for a network address on port 8199"
         fi
+        echo "$portal"
         if [ -n "$setup_note" ]; then
             echo "$setup_note"
+            echo "For setup use HTTPS or a localhost forward to port 8199."
+            # With console=ttyS0 last, init's stdout goes to serial only.
+            if [ -c /dev/tty1 ] && grep -qw ttyS0 /sys/class/tty/console/active; then
+                printf '%s\n%s\n' "$portal" "$setup_note" >/dev/tty1 || true
+            fi
         fi
         exit 0
     fi

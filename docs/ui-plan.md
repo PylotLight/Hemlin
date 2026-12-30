@@ -7,7 +7,23 @@ the implementation follows it.
 
 Status: 2026-12-27 overnight (qwen shift, astra reviews).
 
-## What exists today
+## Current portal (2026-12-30)
+
+The default portal is now generated from `web/blood/` with
+`blood run tools -- build portal`. It ships eight HTML routes under
+`web/portal/`, local CSS and JavaScript, and one shared WASM module
+for the six live island routes. Login and System use plain JavaScript
+with server-rendered entry points. The rail works as links without scripts.
+Setup, authentication, live data and changes require JavaScript.
+
+The glass foundation includes a sticky topbar, a responsive rail, desktop
+System navigation, a compact eight-step setup card and a matching sign-in
+card. Local fixtures cover the wizard, history, mutations, credentials,
+design tokens and reduced-motion and reduced-transparency rules. Browser
+layout, assistive technology and an installed guest still need validation.
+The investigation and screenshots below describe earlier revisions.
+
+## Original baseline
 
 - The portal is `web/index.html` — one static file served by nasd's C host
   (`GET /`, `HEMLIN_WEB` override, 4 MiB cap). No other asset is served;
@@ -99,7 +115,7 @@ interactive over plain HTTP without either Wasm or JavaScript.
 | 2 | **WebKit shell** (Surffish pattern) | Surffish-style mac app: Blood chrome + `WKWebView` around the portal HTML | Medium-high — AppKit adapter + window shell; `PageHost.m` is macOS-only | Medium — re-builds Surffish's shell for one page | **mac only** | App screenshot |
 | 3 | **Refined static portal** | `web/index.html` rebuilt on the fishkit design system, ported to CSS tokens: same palette, materials, geometry, borderless pill controls, rail nav | Low-medium — one file, no new binaries, nasd untouched | Low — the serving path, routes and smoke tests are unchanged | **Any browser on the LAN**, live guest data today | Browser screenshot of the guest portal |
 
-## Decision
+## Original decision
 
 **Path 3 — refined static portal — is the chosen path for this item.**
 The Surffish design system (tokens, materials, borderless controls, rail
@@ -157,7 +173,7 @@ file is the same design system in a different renderer.
    custom properties in the same commit family — the portal is the design
    system's reference implementation outside Surffish.
 
-## Evidence
+## Historical evidence
 
 Captured 2026-12-27 from the live guest portal at `127.0.0.1:18199`
 (daemon redeployed with the new portal; guest onboarded: user `admin`,
@@ -231,7 +247,7 @@ forms, confirmations and job verbs become islands (the todo/crud
 pattern), with the overview island as the template. Tiers stay honest:
 chrome is Tier 0/1, live data Tier 2.
 
-## Addendum — SPA routing, OMV nav & queued glass overhaul (2026-12-30)
+## Addendum — SPA routing, OMV nav & glass design brief (2026-12-30)
 
 Owner feedback after booting the x86_64 live portal:
 
@@ -245,7 +261,7 @@ Owner feedback after booting the x86_64 live portal:
 - **Setup-first sequencing:** implement the browser-based first-boot installer
   (RAM `copytoram` + privileged installer worker + reboot into `nas-full`)
   before visual polish. See [nas-backlog.md](nas-backlog.md) Phases A–D.
-- **Queued visual overhaul (Phase D):** glassy dark dashboard inspired by
+- **Visual overhaul (Phase D):** glassy dark dashboard inspired by
   ZimaOS/CasaOS paired with the existing Surffish `fishkit_ui` tokens, a clean
   two-column System/Settings panel, and a centered frosted-glass login /
   first-boot setup wizard card with `prefers-reduced-transparency` fallback.

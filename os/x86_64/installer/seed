@@ -4,9 +4,11 @@ set -eu
 [ "$1" = start ] || exit 0
 [ "$(cat /run/hemlin-mode)" = system ] || exit 0
 config=/var/lib/hemlin-seed
+[ ! -L "$config" ] || exit 1
 [ -f "$config" ] || exit 0  # Console installation
 umask 077
-[ ! -L "$config" ] && [ "$(stat -c '%u:%a' "$config")" = 0:600 ] || exit 1
+[ "$(stat -c '%u:%a' "$config")" = 0:600 ] || exit 1
+[ ! -L /var/lib/hemlin-setup-complete ] || exit 1
 {
     IFS= read -r host
     IFS= read -r zone
@@ -19,28 +21,32 @@ umask 077
     IFS= read -r address
     IFS= read -r gateway
     IFS= read -r dns
-    if IFS= read -r extra; then exit 1; fi
+    if IFS= read -r extra || [ -n "$extra" ]; then exit 1; fi
 } < "$config"
-case "$host" in ''|-*|*[!A-Za-z0-9-]*) exit 1 ;; esac
+case "$host" in ''|-*|*-|*[!A-Za-z0-9-]*) exit 1 ;; esac
 case "$zone" in ''|/*|*[!A-Za-z0-9_+/-]*) exit 1 ;; esac
-case "$ntp" in ''|-*|*[!A-Za-z0-9.-]*) exit 1 ;; esac
-case "$user" in ''|root|nobody|-*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
+case "$ntp" in ''|[-.]*|*[-.]|*..*|*.-*|*-.*|*[!A-Za-z0-9.-]*) exit 1 ;; esac
+case "$user" in ''|root|nobody|[!a-z_]*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
+[ "${#host}" -le 63 ] && [ "${#user}" -le 32 ] && [ "${#ntp}" -le 253 ] || exit 1
+[ "${#hash}" -ge 32 ] && [ "${#hash}" -le 127 ] || exit 1
 case "$hash" in '$y$'*) ;; *) exit 1 ;; esac
 case "$hash" in *[!A-Za-z0-9./\$]*) exit 1 ;; esac
 case "$key" in ''|ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp256\ *) ;; *) exit 1 ;; esac
-test -f "/usr/share/zoneinfo/$zone"
+test "$(head -c 4 "/usr/share/zoneinfo/$zone")" = TZif
 hostname "$host"
 ln -sfn "/usr/share/zoneinfo/$zone" /run/hemlin-localtime
 case "$mode" in
-    dhcp) ;; # S41live
+    dhcp) [ -z "$iface$address$gateway$dns" ] || exit 1 ;; # S41live
     static)
         case "$iface" in ''|-*|lo|*[!A-Za-z0-9_-]*) exit 1 ;; esac
         case "$address" in ''|*[!0-9./]*) exit 1 ;; esac
-        case "$gateway$dns" in ''|*[!0-9.]*) exit 1 ;; esac
+        case "$gateway" in ''|*[!0-9.]*) exit 1 ;; esac
+        case "$dns" in ''|*[!0-9.]*) exit 1 ;; esac
         ip link set lo up
         ip link set "$iface" up
-        ip addr replace "$address" dev "$iface"
-        ip route replace default via "$gateway" dev "$iface"
+        # BusyBox ip on the fresh boot has neither an address nor a route.
+        ip addr add "$address" dev "$iface"
+        ip route add default via "$gateway" dev "$iface"
         printf 'nameserver %s\n' "$dns" >/run/resolv.conf
         chmod 644 /run/resolv.conf
         touch /run/hemlin-static
@@ -50,9 +56,13 @@ esac
 # This image uses a shared, key-only Dropbear operator file. Install once,
 # so removing a key later does not re-enrol it on every restart.
 if [ ! -f /var/lib/hemlin-setup-complete ] && [ -n "$key" ]; then
+    [ ! -L /var/lib/dropbear ] && [ ! -L /var/lib/dropbear/keys ] || exit 1
     mkdir -p /var/lib/dropbear/keys
-    printf '%s\n' "$key" >/var/lib/dropbear/keys/authorized_keys.new
-    mv /var/lib/dropbear/keys/authorized_keys.new /var/lib/dropbear/keys/authorized_keys
+    file=/var/lib/dropbear/keys/authorized_keys
+    [ ! -L "$file" ] && [ ! -d "$file" ] || exit 1
+    tmp=$(mktemp "$file.XXXXXX")
+    printf '%s\n' "$key" >"$tmp"
+    mv "$tmp" "$file"
 fi
 printf '%s\n' "$ntp" >/run/hemlin-ntp
 printf '%s:%s\n' "$user" "$hash" >/run/hemlin-admin.new

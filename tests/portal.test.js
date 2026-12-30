@@ -85,6 +85,8 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
     replaceChildren(...items) {this.children=items;}
     add(item) {if (!this.children.length) this.value=item.value; this.append(item);}
     setAttribute(name,v) {this[name]=v;}
+    focus() {this.focused=true;}
+    removeAttribute(name) {delete this[name];}
     showModal() {}
     close() {this.onclose?.();}
     remove() {}
@@ -132,7 +134,7 @@ async function nasPanel(screen, hash, admin = true, session={required:false}, ge
     if (!data) throw Error(url);
     return {ok:true,json:async()=>data};
   }
-  const window={isSecureContext:true,addEventListener(){},fetch};
+  const window={isSecureContext:installer?.secure!==false,addEventListener(){},fetch};
   const document={body,querySelector:()=>root,createElement:tag=>new Element(tag)};
   function Option(label,value) {this.label=label;this.value=value;}
   const prefs=new Map();
@@ -156,10 +158,11 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
     calls.push([url,input]);
     if (opts.body) expect(opts.headers["X-Hemlin"]).toBe("1");
     switch (url) {
-      case "/api/installer/disks":return Response.json([{name:"vda",eligible:true},{name:"sda",eligible:false,reason:"boot_media"}]);
+      case "/api/installer/disks":return Response.json([{name:"vda",diskseq:"42",eligible:true,model:"<img onerror=bad>"},{name:"sda",eligible:false,reason:"boot_media"}]);
       case "/api/installer/plan":
         if (!planCount++) return Response.json({error:"Media changed"},{status:409});
-        return Response.json({verified:true,name:"vda",label:"gpt",partitions:[{name:"HEMLIN-A",size_bytes:536870912,start_byte:1048576}]});
+        return Response.json({verified:true,name:"vda",diskseq:"42",label:"gpt",size_bytes:2147483648,
+          partitions:["EFI","A","B","STATE"].map((name,i)=>({name:"HEMLIN-"+name,size_bytes:536870912,start_byte:1048576+i*536870912}))});
       case "/api/installer/install":return Response.json({id:5,state:"running"});
       case "/api/jobs":return Response.json({jobs:[{verb:"run_install",state:poll++?"done":"running",id:5,output:"Flashing A"}]});
       case "/api/installer/reboot":return Response.json({rebooting:true});
@@ -173,12 +176,25 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
     await b.onclick();
   };
   expect(body.text()).toContain("Running from RAM");
+  expect(body.all().find(n=>n.tag==="ol").children).toHaveLength(8);
+  expect(body.all().find(n=>n["aria-current"]==="step")["aria-label"]).toBe("Welcome to Hemlin");
   expect(body.text()).toContain("/dev/sr0");
   await click();
   expect(body.text()).toContain("Enter the setup token");
   const token="1234567890abcdef",pw="not-a-real-password";
   set("token",token); await click();
-  set("hostname","cedar");await click();
+  set("hostname","cedar");set("ntp","bad..example");await click();
+  expect(body.all().find(n=>n.name==="ntp")).toMatchObject({"aria-invalid":"true",focused:true});
+  set("ntp","pool.ntp.org");await click();
+  await click("Back");
+  expect(body.all().find(n=>n.name==="hostname").value).toBe("cedar");
+  await click();
+  const eye=body.all().find(n=>n["aria-label"]==="Show password");
+  eye.onclick();
+  expect(body.all().find(n=>n.name==="password").type).toBe("text");
+  expect(eye["aria-pressed"]).toBe("true");
+  eye.onclick();
+  expect(body.all().find(n=>n.name==="password").type).toBe("password");
   set("password","short");await click();
   expect(body.text()).toContain("12 to 128");
   set("password",pw);await click();
@@ -187,13 +203,20 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
   expect(body.text()).toContain("192.168.1.20");
   set("network","static");await click();
   expect(body.text()).toContain("prefix from 1 to 30");
-  set("address","192.168.1.3/24");set("gateway","192.168.1.1");set("dns","192.168.1.1");
+  set("address","192.168.1.3/24");set("gateway","192.168.2.1");set("dns","192.168.1.1");
   await click();
-  expect(body.text()).toContain("boot_media");
+  expect(body.text()).toContain("same subnet");
+  set("gateway","192.168.1.1");
+  await click();
+  expect(body.text()).toContain("boot media");
+  expect(body.text()).toContain("<img onerror=bad>");
+  expect(body.all().some(n=>n.tag==="img")).toBe(false);
+  expect(body.all().some(n=>n.className==="chip warn")).toBe(true);
   await click("Preview layout");
   expect(body.text()).toContain("Media changed");
   await click("Preview layout");
   expect(body.text()).toContain("HEMLIN-A");
+  expect(body.all().find(n=>n.className==="setup-layout").children).toHaveLength(4);
   set("confirm","sda");await click();
   expect(body.text()).toContain("exact disk name");
   set("confirm","vda");await click();await click("Skip data storage");
@@ -204,9 +227,10 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
   expect(calls.filter(([,v])=>v).map(([,v])=>v)).toEqual([{disk:"vda"},{disk:"vda"}]);
   await click("Install on vda");
   expect(body.text()).toContain("Flashing A");
+  expect(body.all().find(n=>n.tag==="progress")).toMatchObject({value:1,max:8});
   expect(body.text()).not.toContain("Reboot");
   expect(calls.find(([url])=>url.endsWith("/install"))[1]).toEqual({token,password:pw,username:"admin",hostname:"cedar",
-    timezone:"UTC",ntp:"pool.ntp.org",ssh:"",disk:"vda",confirm:"vda",network:"static",interface:"eth0",
+    timezone:"UTC",ntp:"pool.ntp.org",ssh:"",disk:"vda",diskseq:"42",confirm:"vda",network:"static",interface:"eth0",
     address:"192.168.1.3/24",gateway:"192.168.1.1",dns:"192.168.1.1"});
   await timers.shift()();
   expect(body.text()).toContain("Remove the USB");
@@ -216,6 +240,10 @@ test("installer follows verified layout, confirmation, job and reboot with ephem
 });
 
 test("installer refuses missing worker, resumes interrupted status checks and never retries a write",async()=>{
+  const insecure=Object.assign(()=>Response.json(live),{secure:false});
+  const blocked=await nasPanel("overview","",true,undefined,undefined,undefined,insecure);
+  expect(blocked.body.text()).toContain("Use HTTPS");
+  expect(blocked.body.all().some(e=>e.tag==="input")).toBe(false);
   const offline=await wizard({...live,worker_connected:false},()=>{throw Error("unexpected");});
   expect(offline.body.text()).toContain("worker unavailable");
   expect(offline.body.all().some(e=>e.tag==="input")).toBe(false);
@@ -233,6 +261,37 @@ test("installer refuses missing worker, resumes interrupted status checks and ne
   expect(login.body.all().filter(e=>e.tag==="input")).toHaveLength(2);
 });
 
+test("a stale preview cannot authorize a replacement disk or replay an uncertain install",async()=>{
+  let writes=0, previews=0;
+  const {body}=await wizard(live,(url,opts)=>{
+    if (url.endsWith("/disks")) return Response.json([{name:"vda",diskseq:"11",eligible:true}]);
+    if (url.endsWith("/plan")) {
+      previews++;
+      return Response.json({name:"vda",verified:true,label:"gpt",diskseq:previews===1?"12":"11",
+        partitions:previews===2?[]:["EFI","A","B","STATE"].map(name=>({name:"HEMLIN-"+name,size_bytes:1024}))});
+    }
+    expect(url).toBe("/api/installer/install");
+    expect(opts.method).toBe("POST");
+    writes++;
+    throw Error("offline");
+  });
+  const set=(name,value)=>{body.all().find(n=>n.name===name).value=value;};
+  const click=(label="Continue")=>body.all().find(n=>n.tag==="button" && n.textContent===label).onclick();
+  set("token","0123456789abcdef");await click();await click();
+  set("password","fixture password");set("repeat","fixture password");await click();await click();
+  await click("Preview layout");
+  expect(body.text()).toContain("Disk changed");
+  set("confirm","vda");await click();
+  expect(body.text()).toContain("Preview the layout");
+  await click("Preview layout");
+  expect(body.text()).toContain("Unverified disk layout");
+  await click("Preview layout");set("confirm","vda");await click();await click("Skip data storage");
+  await click("Install on vda");await click("Install on vda");
+  expect(writes).toBe(1);
+  expect(body.text()).toContain("Outcome unknown");
+  expect(body.text()).toContain("Check status");
+});
+
 test("rail uses connected cached stages, real links and back/forward without document reloads",async()=>{
   const source=readFileSync(new URL("../web/blood/nas.js",import.meta.url),"utf8");
   const handlers={}, pages=[], pushed=[], rendered=[];
@@ -248,7 +307,7 @@ test("rail uses connected cached stages, real links and back/forward without doc
   const initial={scrollTop:245,input:"draft",querySelector:()=>null};
   class DOMParser {
     parseFromString(value) {
-      const stage={querySelector:s=>s==="[data-nas]"?{dataset:{nas:value}}:null};
+      const stage={querySelector:s=>s==="[data-nas]"?{dataset:{nas:value}}:null,remove(){this.removed=true;}};
       return {querySelector:s=>s==="main.stage"?stage:null};
     }
   }
@@ -273,6 +332,11 @@ test("rail uses connected cached stages, real links and back/forward without doc
   expect(pushed).toHaveLength(2);
   await click(0);expect(initial).toMatchObject({hidden:false,scrollTop:245,input:"draft"});
   expect(pages).toHaveLength(2);
+  handlers["hemlin-change"]();
+  await click(1);
+  expect(rendered).toEqual(["disks","manage","disks"]);
+  expect(pages[0].removed).toBe(true);
+  expect(pages[2].hidden).toBe(false);
 });
 
 test("the shell coalesces system reads and retries a failed snapshot",async()=>{
@@ -286,6 +350,41 @@ test("the shell coalesces system reads and retries a failed snapshot",async()=>{
   now=3001;
   expect(await read()).toEqual({sample:2});
   expect(await read()).toEqual({sample:3});
+  await window.fetch("/api/users",{method:"POST"});
+  expect(await read()).toEqual({sample:5});
+  await window.fetch("/api/session");
+  expect(await read()).toEqual({sample:7});
+  await window.fetch("/api/logout",{method:"POST"});
+  expect(await read()).toEqual({sample:9});
+});
+
+test("glass and offline fallbacks are present in the shipped pages",()=>{
+  const page=readFileSync(new URL("../web/portal/index.html",import.meta.url),"utf8");
+  const css=readFileSync(new URL("../web"+page.match(/href="(\/portal\/assets\/portal\.\w+\.css)"/)[1],import.meta.url),"utf8");
+  expect(css).toBe(readFileSync(new URL("../web/blood/portal.css",import.meta.url),"utf8"));
+  for (const token of ["#f4f8fc","#d4dce6","#b4c0ce","#7ee8da","#f87171","#fbbf24","--r-panel: 16px",
+    "prefers-reduced-motion: reduce","prefers-reduced-transparency: reduce","backdrop-filter: none",
+    "focus-visible","animation: stage-in","safe-area-inset-bottom","--glass:"]) expect(css).toContain(token);
+  expect(css).not.toMatch(/@import|url\(["']?https?:/);
+  for (const sub of ["","login/","manage/","inventory/","disks/","shares/","users/","jobs/"]) {
+    const html=readFileSync(new URL("../web/portal/"+sub+"index.html",import.meta.url),"utf8");
+    expect(html).toContain("Enable JavaScript");
+    expect(html).not.toMatch(/(?:src|href)="(?:https?:)?\/\//);
+    expect(html).toContain("data-nas=");
+  }
+});
+
+test("seeded login reports a rejected password and clears the field",async()=>{
+  const {body}=await nasPanel("login","",true,undefined,undefined,undefined,url=>{
+    if (url==="/api/login") return Response.json({error:"Wrong password"},{status:401});
+    return Response.json({required:true,password:true});
+  });
+  const [name,pw]=body.all().filter(x=>x.tag==="input");
+  name.value="alice";pw.value="never-echo";
+  await body.all().find(x=>x.tag==="form").onsubmit({preventDefault(){}});
+  expect(body.text()).toContain("Wrong password");
+  expect(pw.value).toBe("");
+  expect(body.text()).not.toContain("never-echo");
 });
 
 test("signed-out clients get only the login form; keys and codes are cleared",async()=>{

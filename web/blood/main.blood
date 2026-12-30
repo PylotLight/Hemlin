@@ -26,6 +26,8 @@ priv fn page_doc(
         v.div { v =>
             v.class("login-mount")
             v.attr("data-nas", "login")
+            v.p { v => v.text("Enable JavaScript to sign in or set up Hemlin.") }
+            v.a("/portal/") { v => v.text("Open dashboard") }
         }
         return web.Document.from_view(move h, v)
     }
@@ -42,6 +44,10 @@ priv fn page_doc(
         }
         if subtitle != "" {
             v.p { v => v.class("subtitle"); v.text(subtitle) }
+        }
+        v.p { v =>
+            v.class("script-hint")
+            v.text("Enable JavaScript for live data, first-boot setup and controls.")
         }
         if screen != "manage" { v.div { v =>
             v.island_of<web.NoMsg, portal_live.State, portal_live.Msg>(

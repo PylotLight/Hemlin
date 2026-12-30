@@ -2,8 +2,7 @@
 # Generic Hemlin OS x86_64 installer (works on VMs and bare-metal UEFI hardware).
 # Only writes to a user-selected, blank, non-boot whole disk after explicit
 # confirmation. The json-disks / json-plan subcommands are strictly read-only:
-# they describe the media and the exact GPT layout for the portal without
-# touching any block device.
+# they probe the media and describe the GPT layout without writing.
 set -eu
 die() { echo "Refusing install: $*" >&2; exit 1; }
 mode=$(cat /run/hemlin-mode 2>/dev/null || echo unknown)
@@ -12,8 +11,9 @@ if [ "${1:-}" = --menu ]; then
     set --
 fi
 case "$mode" in live|install) ;; *) die "boot from Hemlin installer media first" ;; esac
+[ ! -e /run/slot ] || die "installed boot"
 # The initramfs writes /run/hemlin-copytoram = 1 when it lifted the media
-# into RAM; the boot stick is then released and a legal install target.
+# into RAM. Released media still has to pass the blank-disk checks.
 copytoram=0
 if [ "$(cat /run/hemlin-copytoram 2>/dev/null)" = 1 ]; then copytoram=1; fi
 
@@ -34,7 +34,8 @@ disk_reason() {
     [ "$dev" = "/dev/$name" ] && printf '%s\n' "$name" | grep -Eq '^([sv]d[a-z]+|nvme[0-9]+n[0-9]+)$' ||
         { echo unsupported; return; }
     sys=/sys/block/$name
-    [ -b "$dev" ] && [ -d "$sys" ] || { echo not_a_disk; return; }
+    [ ! -L "$dev" ] && [ -b "$dev" ] && [ -d "$sys" ] || { echo not_a_disk; return; }
+    disk_sequence "$name" >/dev/null || { echo unknown_identity; return; }
     [ "$(cat "$sys/ro")" = 0 ] || { echo read_only; return; }
     [ "$(cat "$sys/queue/logical_block_size")" = 512 ] || { echo sector_size; return; }
     [ "$(cat "$sys/size")" -ge 4194304 ] || { echo too_small; return; }
@@ -46,7 +47,15 @@ disk_reason() {
     for f in "$sys"/holders/* "$sys"/*/partition; do
         [ ! -e "$f" ] || { echo has_partitions; return; }
     done
-    if grep -q "^$dev" /proc/mounts /proc/swaps; then
+    number=$(cat "$sys/dev") || { echo probe_failed; return; }
+    case "$number" in ''|*[!0-9:]*) echo probe_failed; return ;; esac
+    if grep -Eq "^[0-9]+ [0-9]+ $number " /proc/self/mountinfo; then
+        echo mounted
+        return
+    else
+        [ "$?" = 1 ] || { echo probe_failed; return; }
+    fi
+    if grep -Eq "^$dev[[:space:]]" /proc/mounts /proc/swaps; then
         echo mounted
         return
     else
@@ -60,6 +69,17 @@ disk_reason() {
         [ "$rc" = 2 ] || { echo probe_failed; return; }
     fi
     echo ""
+}
+
+disk_sequence() {
+    seq=$(cat "/sys/block/$1/diskseq") || return 1
+    case "$seq" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "$seq"
+}
+
+same_disk() {
+    [ ! -L "$target" ] && [ "$(disk_sequence "$name")" = "$expected_seq" ] ||
+        die "target changed since preview"
 }
 
 disk_ok() {
@@ -87,7 +107,7 @@ list_eligible() {
 # JSON string escaping for lsblk-sourced values (backslash and quote; the
 # portal renders these, it never re-parses control characters).
 json_str() {
-    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+    printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
 # One lsblk --pairs field (MODEL or SERIAL) for a device; empty when the
@@ -126,6 +146,7 @@ json_disks() {
         if [ -e "$sys/partition" ]; then continue; fi
         name=${sys##*/}
         dev=/dev/$name
+        sequence=$(disk_sequence "$name") || sequence=
         sectors=$(cat "$sys/size" 2>/dev/null) || sectors=0
         case "$sectors" in ''|*[!0-9]*) sectors=0 ;; esac
         if [ "$(cat "$sys/ro" 2>/dev/null)" = 1 ]; then ro=true; else ro=false; fi
@@ -143,8 +164,8 @@ json_disks() {
         done
         [ "$first" = 1 ] || printf ','
         first=
-        printf '{"device":"%s","name":"%s","size_bytes":%d,"ro":%s,"model":"%s","serial":"%s","transport":"%s","by_id":"%s","eligible":%s,"reason":"%s"}' \
-            "$dev" "$name" "$((sectors * 512))" "$ro" \
+        printf '{"device":"%s","name":"%s","diskseq":"%s","size_bytes":%d,"ro":%s,"model":"%s","serial":"%s","transport":"%s","by_id":"%s","eligible":%s,"reason":"%s"}' \
+            "$dev" "$name" "$sequence" "$((sectors * 512))" "$ro" \
             "$(json_str "$model")" "$(json_str "$serial")" "$(json_str "$transport")" "$(json_str "$by_id")" "$eligible" "$(json_str "$reason")"
     done
     printf ']\n'
@@ -153,7 +174,7 @@ json_disks() {
 # Verify the media, resolve the target (first eligible blank disk when
 # omitted) and describe the exact GPT layout hemlin-install would write —
 # 96 MiB HEMLIN-EFI, 512 MiB HEMLIN-A, 512 MiB HEMLIN-B, the remainder
-# HEMLIN-STATE — without touching any block device.
+# HEMLIN-STATE — without any writes.
 json_plan() {
     target=$1
     if [ -z "$target" ]; then
@@ -166,7 +187,7 @@ json_plan() {
         reason=$(disk_reason "$target")
         if [ -n "$reason" ]; then
             printf '{"target":"%s","eligible":false,"reason":"%s"}\n' \
-                "$target" "$(json_str "$reason")"
+                "$(json_str "$target")" "$(json_str "$reason")"
             exit 1
         fi
     fi
@@ -174,8 +195,9 @@ json_plan() {
     sectors=$(cat "/sys/block/$name/size")
     # Keep 33 sectors for the backup GPT, rounding the end down to MiB.
     start=1048576
-    printf '{"target":"%s","name":"%s","size_bytes":%d,"sector_bytes":512,"verified":true,"label":"gpt","partitions":[' \
-        "$target" "$name" "$((sectors * 512))"
+    sequence=$(disk_sequence "$name") || die "cannot identify disk"
+    printf '{"target":"%s","name":"%s","diskseq":"%s","size_bytes":%d,"sector_bytes":512,"verified":true,"label":"gpt","partitions":[' \
+        "$target" "$name" "$sequence" "$((sectors * 512))"
     first=1
     for part in \
         "1 HEMLIN-EFI U C12A7328-F81F-11D2-BA4B-00A0C93EC93B 100663296" \
@@ -199,7 +221,8 @@ target=""
 seeded=0
 step() { if [ "$seeded" = 1 ]; then echo "HEMLIN_STEP $1"; fi; }
 case "${1:-}" in
-    --seed) [ "$#" = 2 ] && [ -n "$2" ] || die "missing target"; seeded=1; shift ;;
+    --seed) [ "$#" = 3 ] && [ -n "$2" ] && [ -n "$3" ] || die "missing target identity"
+        seeded=1; expected_seq=$3; set -- "$2" ;;
     plan) action=plan; shift ;;
     json-disks) action=json-disks; shift ;;
     json-plan) action=json-plan; shift ;;
@@ -221,7 +244,8 @@ fi
 
 cd /mnt
 step 0
-sha256sum -c SHA256SUMS >/dev/null
+cmp /run/hemlin-live-sums SHA256SUMS || die "media manifest changed"
+sha256sum -c /run/hemlin-live-sums >/dev/null
 if [ "$action" = json-plan ]; then
     json_plan "$target"
     exit 0
@@ -232,7 +256,7 @@ lsblk -o NAME,SIZE,RO,TYPE,MODEL,SERIAL
 if [ -z "$target" ]; then
     eligible=$(list_eligible)
     [ -n "$eligible" ] || die "no eligible blank disks found (>= 2 GiB, no partitions or signatures)"
-    echo "Eligible blank disks:"
+    echo "Candidate disks (checked for existing data after confirmation):"
     for d in $eligible; do
         echo "  $d ($(lsblk -dn -o SIZE,MODEL,SERIAL "$d" 2>/dev/null | sed 's/  */ /g'))"
     done
@@ -247,6 +271,8 @@ fi
 
 guard "$target"
 name=${target##*/}
+if [ "$seeded" = 0 ]; then expected_seq=$(disk_sequence "$name") || die "cannot identify disk"; fi
+same_disk
 echo "Target: $target"
 echo "GPT layout: 96 MiB FAT32 EFI (HEMLIN-EFI), 512 MiB HEMLIN-A, 512 MiB HEMLIN-B, remaining ext4 HEMLIN-STATE."
 [ "$action" != plan ] || exit 0
@@ -263,10 +289,18 @@ if [ "$seeded" = 1 ]; then
     sed -n '5p' /run/hemlin-install.lock/seed | grep -q '^\$y\$' || die "invalid hash"
 fi
 guard "$target"
-step 1
 sectors=$(cat "/sys/block/$name/size")
 state_sectors=$(((sectors - 33) / 2048 * 2048 - 2295808))
 [ "$state_sectors" -gt 0 ] || die "invalid disk capacity"
+# A missing blkid signature is only a candidate. Check the entire capacity
+# after confirmation, outside the synchronous inventory and preview paths.
+same_disk
+echo "Checking the entire disk for existing data. Large disks can take hours."
+head -c "$((sectors * 512))" /dev/zero | cmp - "$target" >/dev/null ||
+    die "disk is not empty or could not be read completely"
+guard "$target"
+same_disk
+step 1
 sfdisk --wipe never "$target" <<EOF
 label: gpt
 start=2048, size=96MiB, type=U, name=HEMLIN-EFI
@@ -276,13 +310,17 @@ start=2295808, size=$state_sectors, type=L, name=HEMLIN-STATE
 EOF
 
 p=$(part_prefix "$target")
-for n in 1 2 3 4; do [ -b "${p}${n}" ] || die "missing partition ${p}${n}"; done
+for n in 1 2 3 4; do
+    [ ! -L "${p}${n}" ] && [ -b "${p}${n}" ] || die "missing partition ${p}${n}"
+done
 for n in 2 3; do
+    same_disk
     step "$n"
     dd if=root.sfs of="${p}${n}" bs=1M conv=fsync status=none
     head -c "$(wc -c <root.sfs)" "${p}${n}" | cmp - root.sfs
 done
 mkdir -p /run/state /run/efi
+same_disk
 mke2fs -q -t ext4 -L HEMLIN-STATE "${p}4"
 mount "${p}4" /run/state
 step 4
@@ -293,13 +331,14 @@ if [ "$seeded" = 1 ]; then
 fi
 echo A >/run/state/default
 step 5
+same_disk
 dd if=esp.img of="${p}1" bs=1M conv=fsync status=none
 mount -t vfat "${p}1" /run/efi
 cp system.conf /run/efi/limine.conf
 cmp system.conf /run/efi/limine.conf
 test -s /run/efi/EFI/BOOT/BOOTX64.EFI
 umount /run/efi
-cp SHA256SUMS /run/state/hemlin-installed
+cp /run/hemlin-live-sums /run/state/hemlin-installed
 umount /run/state
 step 6
 sync

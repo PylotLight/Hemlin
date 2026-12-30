@@ -446,11 +446,11 @@ pub fn on(
             }
         }
         .SubmitUser => {
-            let name = s.f_name.trim()
+            let name = s.f_name.trim().replace("\\", "\\\\").replace("\"", "\\\"")
             if !name.is_empty() { cmds.fetch_req(10u32, "POST", "/api/users", "{\"name\":\"${name}\"}") }
         }
         .SubmitDisk => {
-            let name = s.f_name.trim()
+            let name = s.f_name.trim().replace("\\", "\\\\").replace("\"", "\\\"")
             let size = try { std.num.parse_i64(s.f_size.trim())? } catch {
                 std.Malformed { .. } => 0i64,
                 std.Overflow { .. } => 0i64,
@@ -460,7 +460,7 @@ pub fn on(
             }
         }
         .SubmitShare => {
-            let name = s.f_name.trim()
+            let name = s.f_name.trim().replace("\\", "\\\\").replace("\"", "\\\"")
             if !name.is_empty() && !s.f_disk.is_empty() {
                 let ro = if s.f_ro { "true" } else { "false" }
                 cmds.fetch_req(12u32, "POST", "/api/shares", "{\"name\":\"${name}\",\"disk\":\"${s.f_disk}\",\"smb_read_only\":${ro}}")

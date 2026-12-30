@@ -53,6 +53,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #if defined(__linux__) && __has_include(<sys/sysmacros.h>)
 #include <sys/sysmacros.h>
 #endif
@@ -269,10 +270,17 @@ static JV *jv_new(JvType type) {
     return v;
 }
 
+static void clear_secret(void *p,size_t length) {
+    volatile unsigned char *s=p;
+    while (length--) *s++=0;
+}
+
 static void jv_free(JV *v) {
     while (v) {
         JV *next = v->next;
         jv_free(v->kid);
+        if (v->str && v->key && (!strcmp(v->key,"password") || !strcmp(v->key,"secret") ||
+            !strcmp(v->key,"token") || !strcmp(v->key,"code"))) clear_secret(v->str,strlen(v->str));
         free(v->str);
         free(v->key);
         free(v);
@@ -919,7 +927,7 @@ static void resp_send(Resp *r) {
                       "Content-Length: %zu\r\nConnection: close\r\n"
                       "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\n%s\r\n",
                       r->status, r->status == 200 ? "OK" : "Error", r->ctype, r->body.len,r->cookie);
-    if (send_bytes(r->fd, head, (size_t)hn))
+    if (hn>0 && (size_t)hn<sizeof head && send_bytes(r->fd, head, (size_t)hn))
         send_bytes(r->fd, r->body.buf, r->body.len);
 }
 
@@ -962,12 +970,14 @@ static Job *begin_job(Resp *r, const char *verb, const char *target) {
  * only reads them to tell installer boots from installed systems. */
 static bool run_read(const char *name, char *out, size_t cap) {
     char path[640];
-    snprintf(path, sizeof(path), "%s/%s",
-             hemlin_env("HEMLIN_RUN_DIR", "/run"), name);
-    FILE *f = fopen(path, "r");
-    if (!f) return false;
-    size_t n = fread(out, 1, cap - 1, f);
-    fclose(f);
+    int len=snprintf(path,sizeof path,"%s/%s",hemlin_env("HEMLIN_RUN_DIR","/run"),name);
+    if (len<0 || (size_t)len>=sizeof path) return false;
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if (fd<0) return false;
+    struct stat st;
+    ssize_t n=!fstat(fd,&st) && S_ISREG(st.st_mode)?read(fd,out,cap):-1;
+    close(fd);
+    if (n<=0 || (size_t)n>=cap || memchr(out,0,(size_t)n)) return false;
     out[n] = 0;
     return true;
 }
@@ -976,7 +986,8 @@ static bool run_exists(const char *name) {
     char path[640];
     snprintf(path, sizeof(path), "%s/%s",
              hemlin_env("HEMLIN_RUN_DIR", "/run"), name);
-    return access(path, F_OK) == 0;
+    struct stat st;
+    return lstat(path,&st)==0;
 }
 
 /* mode: "installer" on live/install boots, "installed" once an installed
@@ -992,10 +1003,10 @@ static void boot_metadata(JBuf *j) {
         installer = !strcmp(mode, "live") || !strcmp(mode, "install");
     }
     jb_add(j, ",\"mode\":");
-    if (installer)
-        jb_add(j, "\"installer\"");
-    else if (installed)
+    if (installed)
         jb_add(j, "\"installed\"");
+    else if (installer)
+        jb_add(j, "\"installer\"");
     else
         jb_str(j, hemlin_env("HEMLIN_ROLE", "unknown"));
     jb_add(j, ",\"installed\":%s", installed ? "true" : "false");
@@ -1772,10 +1783,12 @@ static void route_system(Resp *r) {
     jb_add(&r->body,
            "{\"host\":");
     jb_str(&r->body, host);
+    jb_add(&r->body,",\"kernel\":");
+    jb_str(&r->body,un.release);
     jb_add(&r->body,
-           ",\"kernel\":\"%s\",\"mem_total\":%lld,\"mem_avail\":%lld,"
+           ",\"mem_total\":%lld,\"mem_avail\":%lld,"
            "\"uptime_s\":%.0f,\"load\":[%.2f,%.2f,%.2f],\"version\":\"%s\"",
-           un.release, mem_total, mem_avail, up, l1, l5, l15, HEMLIN_VERSION);
+           mem_total, mem_avail, up, l1, l5, l15, HEMLIN_VERSION);
     const char *role = hemlin_env("HEMLIN_ROLE", "unknown");
     bool runtime = !strcmp(role, "runtime");
     const char *inactive = !strcmp(role, "nas-full") ? "disabled" : "unknown";
@@ -2795,6 +2808,7 @@ static char *web_load(void) {
         fseek(f, 0, SEEK_SET);
         if (n <= 0 || n > (4 << 20)) { fclose(f); continue; }
         char *buf = malloc((size_t)n + 1);
+        if (!buf) { fclose(f); continue; }
         size_t rd = fread(buf, 1, (size_t)n, f);
         buf[rd] = 0;
         fclose(f);
@@ -2844,11 +2858,29 @@ static void web_serve_asset(Resp *r, const char *rel) {
     }
     if (!strncmp(rel, "assets/", 7) && rel[7] && rel[7] != '.' &&
         !strchr(rel + 7, '/')) allowed = 1;
-    char file[640];
-    int len = snprintf(file, sizeof file, "%s/%s", WEB_ROOT, rel);
-    FILE *f = allowed && WEB_ROOT[0] && len > 0 && (size_t)len < sizeof file
-        ? fopen(file, "rb") : NULL;
+    /* Every allowed relative path has at most one directory component.
+     * Hold that directory open while resolving its final filename. */
+    int dir=allowed && WEB_ROOT[0]?open(WEB_ROOT,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC):-1;
+    const char *slash=strchr(rel,'/');
+    if (dir>=0 && slash) {
+        char sub[32];
+        size_t n=(size_t)(slash-rel);
+        int child=-1;
+        if (n<sizeof sub) {
+            memcpy(sub,rel,n);
+            sub[n]=0;
+            child=openat(dir,sub,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        }
+        close(dir);
+        dir=child;
+        rel=slash+1;
+    }
+    int fd=dir>=0?openat(dir,rel,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC):-1;
+    if (dir>=0) close(dir);
+    struct stat st;
+    FILE *f = fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) ? fdopen(fd,"rb") : NULL;
     if (!f) {
+        if (fd>=0) close(fd);
         r->status = 404;
         jb_add(&r->body, "{\"error\":\"not found\"}");
         return;
@@ -2858,6 +2890,7 @@ static void web_serve_asset(Resp *r, const char *rel) {
     fseek(f, 0, SEEK_SET);
     if (n <= 0 || n > (4 << 20)) { fclose(f); r->status = 404; jb_add(&r->body, "{\"error\":\"not found\"}"); return; }
     char *buf = malloc((size_t)n + 1);
+    if (!buf) { fclose(f); r->status=503; return; }
     size_t rd = fread(buf, 1, (size_t)n, f);
     buf[rd] = 0;
     fclose(f);
@@ -2870,6 +2903,7 @@ static void web_serve_asset(Resp *r, const char *rel) {
 
 static bool portal_readonly(void) {
     const char *role = hemlin_env("HEMLIN_ROLE", "");
+    if (!strcmp(hemlin_env("HEMLIN_READONLY",""),"1")) return true;
     return *role && strcmp(role, "nas-full") && strcmp(role, "runtime");
 }
 
@@ -3060,13 +3094,45 @@ static bool same_secret(const char *a,const char *b,size_t n) {
     return !diff;
 }
 
+/* Browsers must use the public authority of the TLS proxy or a loopback
+ * forward. Never infer transport security from X-Forwarded-* headers. */
+static bool trusted_origin(const char *host,const char *origin) {
+    if (!*host || strspn(host,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]")!=strlen(host))
+        return false;
+    const char *port=*host=='[' ? strchr(host,']') : strchr(host,':');
+    if (*host=='[') {
+        if (!port) return false;
+        port++;
+    }
+    size_t n=port?(size_t)(port-host):strlen(host);
+    if (!n || (port && *port && (*port!=':' || !port[1] || strlen(port+1)>5 ||
+        strspn(port+1,"0123456789")!=strlen(port+1) || !atoi(port+1) || atoi(port+1)>65535))) return false;
+    if (!strncasecmp(origin,"https://",8)) return !strcasecmp(origin+8,host);
+    bool local=(n==9 && (!strncasecmp(host,"localhost",n) || !strncmp(host,"127.0.0.1",n))) ||
+        (n==5 && !strncmp(host,"[::1]",n));
+    return local && (!*origin || (!strncasecmp(origin,"http://",7) && !strcasecmp(origin+7,host)));
+}
+
 static bool session_headers(const char *req) {
     bool csrf=false;
+    char host[272]="",origin[280]="";
     const char *line=strstr(req,"\r\n");
     while (line && line[2] && strncmp(line+2,"\r\n",2)) {
         line+=2;
         const char *end=strstr(line,"\r\n");
         if (!end) break;
+        if (!strncasecmp(line,"Host:",5) || !strncasecmp(line,"Origin:",7)) {
+            bool is_host=tolower((unsigned char)*line)=='h';
+            char *value=is_host?host:origin;
+            const char *start=line+(is_host?5:7);
+            while (start<end && (*start==' ' || *start=='\t')) start++;
+            size_t size=(size_t)(end-start);
+            if (*value || !size || size>=(is_host?sizeof host:sizeof origin)) {
+                current=NULL;
+                return false;
+            }
+            memcpy(value,start,size);
+        }
         if (end-line==11 && !strncasecmp(line,"X-Hemlin: 1",11)) csrf=true;
         if (!strncasecmp(line,"Cookie:",7)) {
             const char *p=line+7;
@@ -3086,7 +3152,7 @@ static bool session_headers(const char *req) {
         line=end;
     }
     viewer=current && !operators[current->account].admin;
-    return csrf;
+    return csrf && trusted_origin(host,origin);
 }
 
 static void session_status(Resp *r) {
@@ -3108,7 +3174,7 @@ static void session_login(Resp *r,const char *body) {
     JV *j=jv_parse(body);
     const char *name=jv_str(j,"name"), *secret=jv_str(j,"secret"), *code=jv_str(j,"code");
     int account=-1;
-    for (int i=0;name && secret && code && i<noperators;i++) {
+    for (int i=0;name && secret && i<noperators;i++) {
         Operator *op=&operators[i];
         char expected[7];
 #if defined(HEMLIN_ISO) || defined(HEMLIN_INSTALLER_TEST)
@@ -3120,12 +3186,16 @@ static void session_login(Resp *r,const char *body) {
             continue;
         }
 #endif
-        if (!strcmp(op->name,name) && strlen(secret)==strlen(op->secret) &&
+        if (code && !strcmp(op->name,name) && strlen(secret)==strlen(op->secret) &&
             same_secret(secret,op->secret,strlen(secret)) && strlen(code)==6 &&
             step>op->used && totp(op->key,step,expected) && same_secret(code,expected,6)) account=i;
     }
     jv_free(j);
-    if (account<0) { nas_error(r,401,"Sign-in failed. Check credentials and use a new code."); return; }
+    if (account<0) {
+        nas_error(r,401,seeded_login()?"Sign-in failed. Check account and password.":
+                  "Sign-in failed. Check credentials and use a new code.");
+        return;
+    }
     unsigned char random[32];
     int fd=open("/dev/urandom",O_RDONLY|O_CLOEXEC);
     bool ok=fd>=0 && read(fd,random,sizeof random)==sizeof random;
@@ -4064,14 +4134,15 @@ static void handle_client(int fd, const char *req, size_t reqlen) {
     const char *body = strstr(req, "\r\n\r\n");
     body = body ? body + 4 : "";
 
-    if (!strncmp(path, "/portal/", 8)) path[strcspn(path, "?")] = '\0';
+    if (!strncmp(path,"/portal/",8) || !strncmp(path,"/portal?",8) || !strncmp(path,"/?",2))
+        path[strcspn(path,"?")]=0;
     current=NULL;
     viewer=false;
     bool named=operator_file()!=NULL, write=strcmp(method,"GET")!=0;
     bool csrf=named && session_headers(req);
-    if (!strncmp(path,"/api/installer/",15)) {
-        if (memchr(req,0,reqlen)) nas_error(&r,400,"Invalid request");
-        else installer_route(&r,method,path+15,body,!named && session_headers(req));
+    if (memchr(req,0,reqlen)) nas_error(&r,400,"Invalid request");
+    else if (!strncmp(path,"/api/installer/",15)) {
+        installer_route(&r,method,path+15,body,!named && session_headers(req));
     } else if (!write && !strcmp(path,"/api/session")) {
         session_status(&r);
     } else if (named && write && !csrf) {
@@ -4327,6 +4398,48 @@ uint64_t hemlin_srv_start(int port) {
     return (uint64_t)(intptr_t)0x1e77; /* non-zero handle */
 }
 
+/* One bounded request per connection. Reject ambiguous framing and partial
+ * bodies before any route (including the privileged worker) sees them. */
+static bool read_request(int fd,char req[REQ_BUF],size_t *length) {
+    long long deadline=now_ms()+3000;
+    size_t n=0;
+    while (n<REQ_BUF-1) {
+        struct pollfd more={fd,POLLIN,0};
+        long long left=deadline-now_ms();
+        if (left<=0 || poll(&more,1,(int)left)<=0) return false;
+        ssize_t nr=read(fd,req+n,REQ_BUF-1-n);
+        if (nr<=0 || memchr(req+n,0,(size_t)nr)) return false;
+        n+=(size_t)nr;
+        req[n]=0;
+        const char *sep=strstr(req,"\r\n\r\n");
+        if (!sep) continue;
+        size_t size=0;
+        bool seen=false;
+        for (const char *line=strstr(req,"\r\n");line<sep;) {
+            line+=2;
+            const char *end=strstr(line,"\r\n");
+            if (!strncasecmp(line,"Transfer-Encoding:",18) || *line==' ' || *line=='\t') return false;
+            if (!strncasecmp(line,"Content-Length:",15)) {
+                if (seen) return false;
+                seen=true;
+                const char *p=line+15;
+                while (*p==' ' || *p=='\t') p++;
+                if (p==end) return false;
+                for (;p<end;p++) {
+                    if (!isdigit((unsigned char)*p)) return false;
+                    size=size*10+(size_t)(*p-'0');
+                    if (size>=REQ_BUF) return false;
+                }
+            }
+            line=end;
+        }
+        size_t total=(size_t)(sep+4-req)+size;
+        if (total>=REQ_BUF || n>total) return false;
+        if (n==total) { *length=n; return true; }
+    }
+    return false;
+}
+
 uint32_t hemlin_srv_tick(uint64_t handle) {
     (void)handle;
     if (STOPPED) return 0;
@@ -4339,27 +4452,12 @@ uint32_t hemlin_srv_tick(uint64_t handle) {
     if (cfd < 0) return 1;
     fcntl(cfd,F_SETFD,FD_CLOEXEC);
     char req[REQ_BUF];
-    ssize_t n = read(cfd, req, sizeof(req) - 1);
-    if (n <= 0) { close(cfd); return 1; }
-    req[n] = 0;
-    /* Browsers can deliver request headers and JSON in separate packets. */
-    while ((size_t)n < sizeof(req)-1) {
-        char *sep=strstr(req,"\r\n\r\n");
-        if (sep) {
-            char *cl=strcasestr(req,"\r\nContent-Length:");
-            if (!cl || cl >= sep) break;
-            unsigned long size=strtoul(cl+17,NULL,10);
-            if (size > sizeof(req)-1-(size_t)(sep+4-req)) { close(cfd); return 1; }
-            if ((size_t)(req+n-(sep+4)) >= size) break;
-        }
-        struct pollfd more={cfd,POLLIN,0};
-        if (poll(&more,1,1000)<=0) { close(cfd); return 1; }
-        ssize_t nr=read(cfd,req+n,sizeof(req)-1-(size_t)n);
-        if (nr<=0) { close(cfd); return 1; }
-        n+=nr;
-        req[n]=0;
-    }
-    handle_client(cfd, req, (size_t)n);
+    struct timeval timeout={3,0};
+    size_t n;
+    if (setsockopt(cfd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout) ||
+        !read_request(cfd,req,&n)) close(cfd);
+    else handle_client(cfd,req,n);
+    clear_secret(req,sizeof req);
     return 1;
 }
 

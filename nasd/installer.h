@@ -43,6 +43,7 @@ static bool install_token(const char *token) {
         (st.st_mode&0777)==0600 && read(fd,secret,sizeof secret)==17 &&
         secret[16]=='\n' && strspn(token,"0123456789abcdef")==16 &&
         same_secret(secret,token,16);
+    clear_secret(secret,sizeof secret);
     close(fd);
     return ok;
 }
@@ -72,13 +73,14 @@ static bool install_network(const char *mode,const char *iface,const char *addr,
     char *slash=strchr(ip,'/');
     if (!slash) return false;
     *slash++=0;
-    if (strlen(slash)>2 || strspn(slash,"0123456789")!=strlen(slash) ||
+    if (*slash=='0' || strlen(slash)>2 || strspn(slash,"0123456789")!=strlen(slash) ||
         atoi(slash)<1 || atoi(slash)>30) return false;
     struct in_addr a,g,d;
     if (inet_pton(AF_INET,ip,&a)!=1 || inet_pton(AF_INET,gateway,&g)!=1 ||
         inet_pton(AF_INET,dns,&d)!=1 || !d.s_addr) return false;
     uint32_t mask=UINT32_MAX<<(32-atoi(slash)), x=ntohl(a.s_addr), y=ntohl(g.s_addr);
-    return (x&mask)==(y&mask) && x!=y && (x&~mask) && (y&~mask) &&
+    return (y>>24)>0 && (y>>24)!=127 && (y>>24)<224 &&
+        (x&mask)==(y&mask) && x!=y && (x&~mask) && (y&~mask) &&
         (x&~mask)!=~mask && (y&~mask)!=~mask && (x>>24)!=127 && (x>>24)>0 && (x>>24)<224;
 }
 
@@ -105,7 +107,13 @@ static bool install_seed(const JV *j,const InstallOps *ops,JBuf *seed) {
         strspn(zone,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+-/")!=strlen(zone)) return false;
     snprintf(tz,sizeof tz,"/usr/share/zoneinfo/%s",zone);
     struct stat st;
-    if (stat(tz,&st) || !S_ISREG(st.st_mode)) return false;
+    int fd=open(tz,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+    char magic[4];
+    if (fd<0) return false;
+    bool tz_ok=!fstat(fd,&st) && S_ISREG(st.st_mode) &&
+        read(fd,magic,sizeof magic)==sizeof magic && !memcmp(magic,"TZif",4);
+    close(fd);
+    if (!tz_ok) return false;
     if (*key) {
         const char *p=strchr(key,' ');
         if (strlen(key)>1024 || !p || (strncmp(key,"ssh-ed25519 ",12) &&
@@ -124,7 +132,7 @@ static bool install_seed(const JV *j,const InstallOps *ops,JBuf *seed) {
 static bool install_fields(const JV *j,unsigned op) {
     if (!j || j->type!=JV_OBJ) return false;
     const char *keys=op==RUN_INSTALL ?
-        ",disk,confirm,token,hostname,timezone,ntp,username,password,ssh,network,interface,address,gateway,dns," :
+        ",disk,diskseq,confirm,token,hostname,timezone,ntp,username,password,ssh,network,interface,address,gateway,dns," :
         op==PLAN_INSTALL ? ",disk," : op==INSTALL_REBOOT ? ",token," : ",";
     for (const JV *v=j->kid;v;v=v->next) {
         char key[32];
@@ -135,6 +143,9 @@ static bool install_fields(const JV *j,unsigned op) {
         for (const unsigned char *p=(const unsigned char *)v->str;*p;p++)
             if (*p<32 || *p>126) return false;
     }
+    const char *seq=jv_str(j,"diskseq");
+    if (op==RUN_INSTALL && (!seq || !*seq || strlen(seq)>20 ||
+        strspn(seq,"0123456789")!=strlen(seq))) return false;
     return op>=LIST_DISKS && op<=INSTALL_REBOOT &&
         ((op!=PLAN_INSTALL && op!=RUN_INSTALL) || disk_name(jv_str(j,"disk")));
 }
@@ -146,7 +157,7 @@ static bool install_reply(int fd,unsigned status,const char *body) {
 
 /* Child output is untrusted (e.g. device model). Forward only known steps.
  * Continue to drain and reap the helper if HTTP disconnects mid-install. */
-static bool run_install(int fd,const InstallOps *ops,const char *disk,const JBuf *seed) {
+static bool run_install(int fd,const InstallOps *ops,const char *disk,const char *seq,const JBuf *seed) {
     int input[2],output[2];
     if (pipe(input)) return false;
     if (pipe(output)) { close(input[0]); close(input[1]); return false; }
@@ -156,7 +167,7 @@ static bool run_install(int fd,const InstallOps *ops,const char *disk,const JBuf
         close(input[1]); close(output[0]);
         if (dup2(input[0],STDIN_FILENO)<0 || dup2(output[1],STDOUT_FILENO)<0) _exit(126);
         close(input[0]); close(output[1]);
-        execl(ops->helper,ops->helper,"--seed",disk,(char *)NULL);
+        execl(ops->helper,ops->helper,"--seed",disk,seq,(char *)NULL);
         _exit(127);
     }
     close(input[0]); close(output[1]);
@@ -165,10 +176,13 @@ static bool run_install(int fd,const InstallOps *ops,const char *disk,const JBuf
     FILE *out=fdopen(output[0],"r");
     if (out) {
         char line[256];
+        char last='0'-1;
         while (fgets(line,sizeof line,out))
             if (!strncmp(line,"HEMLIN_STEP ",12) && strlen(line)==14 &&
-                line[12]>='0' && line[12]<='6' && line[13]=='\n')
+                line[12]>last && line[12]<='6' && line[13]=='\n') {
+                last=line[12];
                 (void)send_bytes(fd,line+12,1);
+            }
         fclose(out);
     } else { close(output[0]); ok=false; }
     int status;
@@ -196,19 +210,22 @@ static bool installer_dispatch(int fd,unsigned op,JV *j,const InstallOps *ops,bo
     char *result=verb_run(&check);
     JV *plan=result?jv_parse(result):NULL;
     const JV *verified=jv_get(plan,"verified");
+    const char *seq=jv_str(j,"diskseq");
     bool valid=plan && (op==LIST_DISKS ? plan->type==JV_ARR :
         verified && verified->type==JV_BOOL && verified->flag &&
+        jv_str(plan,"diskseq") && (!seq || !strcmp(seq,jv_str(plan,"diskseq"))) &&
         jv_str(plan,"name") && !strcmp(disk,jv_str(plan,"name")));
     jv_free(plan);
     if (!valid || op!=RUN_INSTALL) {
         bool sent=valid ? install_reply(fd,200,result) :
             install_reply(fd,409,"Disk unavailable or media verification failed. Refresh disks.");
-        free(result); free(seed.buf);
+        free(result); clear_secret(seed.buf,seed.len); free(seed.buf);
         return sent;
     }
     free(result);
     bool sent=install_reply(fd,200,disk);
-    if (sent) *done=run_install(fd,ops,disk,&seed);
+    if (sent) *done=run_install(fd,ops,disk,seq,&seed);
+    clear_secret(seed.buf,seed.len);
     free(seed.buf);
     return sent && send_bytes(fd,*done?"D":"E",1);
 }
@@ -221,6 +238,7 @@ static void installer_loop(int fd,const InstallOps *ops) {
            read_exact(fd,body,frame.length) && !memchr(body,0,frame.length)) {
         body[frame.length]=0;
         JV *j=jv_parse(body);
+        clear_secret(body,frame.length);
         bool sent=installer_dispatch(fd,frame.op,j,ops,&done);
         jv_free(j);
         if (!sent) break;
@@ -241,7 +259,7 @@ static void installer_disconnect(void) {
 
 static void installer_poll(void) {
     static const char *const progress[]={
-        "Verifying media", "Partitioning blank disk", "Flashing and verifying A",
+        "Verifying media and checking the full disk for existing data", "Partitioning blank disk", "Flashing and verifying A",
         "Flashing and verifying B", "Writing setup seed", "Verifying EFI", "Syncing"
     };
     if (installer_fd<0) return;
@@ -301,7 +319,9 @@ static void installer_route(Resp *r,const char *method,const char *path,const ch
         post && !strcmp(path,"install") ? RUN_INSTALL :
         post && !strcmp(path,"reboot") ? INSTALL_REBOOT : 0;
     if (!op) { nas_error(r,404,"Unknown installer route"); return; }
-    if (!live_boot() || (post && !csrf)) { nas_error(r,403,"Live setup and same-origin requests required"); return; }
+    if (!live_boot() || strcmp(hemlin_env("HEMLIN_ROLE",""),"live") || (post && !csrf)) {
+        nas_error(r,403,"Live setup and same-origin HTTPS or localhost requests required"); return;
+    }
     if (installer_fd<0) { nas_error(r,503,"Installer worker unavailable"); return; }
     if (install_job && !strcmp(install_job->state,"running")) { nas_error(r,409,"Installation running"); return; }
     if (get) body="{}";

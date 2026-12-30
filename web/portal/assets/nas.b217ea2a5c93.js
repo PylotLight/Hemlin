@@ -24,7 +24,7 @@ const button = (text, run, cls = "pill sm") => {
 };
 async function api(path, options) {
   const response = await fetch("/api/" + path, {cache:"no-store", ...options});
-  const result = await response.json();
+  const result = await response.json().catch(()=>{throw Error("Invalid host response. Check the connection.");});
   if (!response.ok) throw Object.assign(Error(result.error || "Host request failed"),{status:response.status});
   return result;
 }
@@ -35,11 +35,15 @@ const bytes = n => {
   while (n >= 1024 && i < 5) { n /= 1024; i++; }
   return Number(n).toFixed(i ? 1 : 0) + " " + ["B","KiB","MiB","GiB","TiB","PiB"][i];
 };
-function table(labels, rows, limit = 8) {
+function table(labels, rows, limit = 8, badge = null) {
   if (!rows.length) return note("No entries reported.");
   const wrap = el("div", null, "nas-table");
   const t = el("table"), thead = el("thead"), tbody = el("tbody"), tr = el("tr");
-  for (const label of labels) tr.append(el("th", label));
+  for (const label of labels) {
+    const th=el("th",label);
+    th.scope="col";
+    tr.append(th);
+  }
   thead.append(tr);
   t.append(thead, tbody);
   let shown = limit;
@@ -47,7 +51,12 @@ function table(labels, rows, limit = 8) {
     tbody.replaceChildren();
     for (const row of rows.slice(0, shown)) {
       const line = el("tr");
-      for (const cell of row) line.append(el("td", cell ?? "—"));
+      for (const [index,cell] of row.entries()) {
+        const td=el("td");
+        if (badge && index===row.length-1) td.append(el("span",cell,"chip "+badge(cell)));
+        else td.textContent=cell ?? "—";
+        line.append(td);
+      }
       tbody.append(line);
     }
   };
@@ -160,25 +169,33 @@ function loginField(label, placeholder, iconKind, type = "text") {
   if (type === "password") {
     const toggle = el("button", null, "login-eye");
     toggle.type = "button";
-    toggle.setAttribute("aria-label", "Show access key");
+    const what=label.toLowerCase();
+    toggle.setAttribute("aria-label", "Show "+what);
+    toggle.setAttribute("aria-pressed","false");
     toggle.append(iconSvg("eye", 16));
     toggle.onclick = () => {
       const reveal = input.type === "password";
       input.type = reveal ? "text" : "password";
-      toggle.setAttribute("aria-label", reveal ? "Hide access key" : "Show access key");
+      toggle.setAttribute("aria-label", (reveal ? "Hide " : "Show ")+what);
+      toggle.setAttribute("aria-pressed",String(reveal));
       toggle.replaceChildren(iconSvg(reveal ? "eye-off" : "eye", 16));
     };
     box.append(toggle);
   }
   const err = el("span", "", "login-field-err");
+  err.id="error-"+label.toLowerCase().replace(/\W+/g,"-");
+  input.setAttribute("aria-describedby",err.id);
+  input.setAttribute("aria-label",label);
   input.onblur = () => {
     const missing = !input.value.trim();
     wrap.classList?.toggle("invalid", missing);
+    input.setAttribute("aria-invalid",String(missing));
     err.textContent = missing ? "This field is required." : "";
   };
   input.oninput = () => {
     if (input.value.trim()) {
       wrap.classList?.remove("invalid");
+      input.setAttribute("aria-invalid","false");
       err.textContent = "";
     }
   };
@@ -238,6 +255,7 @@ function signIn(optional = false) {
 
   form.onsubmit = async e => {
     e.preventDefault();
+    if (submit.disabled) return;
     if (!session?.required && optional) {
       status.textContent = "Sign-in is not required on this host.";
       return;
@@ -246,7 +264,8 @@ function signIn(optional = false) {
     try {
       await sessionPost("login", {name:name.input.value, secret:secret.input.value, code:code.input.value || ""});
       if (!(await api("session")).name) throw Error("Session cookie unavailable. Check HTTPS and browser settings.");
-      location.href = "/portal/";
+      if (screen==="login") location.href = "/portal/";
+      else location.reload();
     } catch (err) { status.textContent = err.message; }
     finally { secret.input.value = code.input.value = ""; submit.disabled = false; }
   };
@@ -254,6 +273,7 @@ function signIn(optional = false) {
   stage.append(panel);
   shell.append(buildLoginBackdrop(), topbar, stage);
   document.body.replaceChildren(shell);
+  name.input.focus?.();
 }
 
 function renderSessionChrome() {
@@ -806,6 +826,7 @@ function monitor() {
     if (!tabHost || tabHost === root) return;
     for (const [id, btn] of tabButtons) {
       btn.setAttribute("aria-selected", String(id === activeTab));
+      btn.tabIndex=id===activeTab?0:-1;
       btn.classList?.toggle("on", id === activeTab);
     }
     const dashGrid = document.querySelector(".dashboard");
@@ -823,6 +844,15 @@ function monitor() {
   if (tabHost && tabHost !== root) {
     const nav = el("div", null, "nas-nav nas-seg ov-tab-bar");
     nav.setAttribute("role", "tablist");
+    nav.setAttribute("aria-label","Dashboard views");
+    nav.onkeydown=e=>{
+      const tabs=[...tabButtons.values()], i=tabs.indexOf(e.target);
+      if (i<0 || !["ArrowRight","ArrowLeft","Home","End"].includes(e.key)) return;
+      e.preventDefault();
+      const next=e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(e.key==="ArrowRight"?1:tabs.length-1))%tabs.length;
+      tabs[next].click();
+      tabs[next].focus();
+    };
     for (const [id, label] of [["summary", "Summary"], ["health", "Health"], ["activity", "Activity"]]) {
       const b = button(label, () => { activeTab = id; syncUrl(); applyTab(); }, "pill sm ghost");
       b.setAttribute("role", "tab");
@@ -838,6 +868,14 @@ function monitor() {
     applyTab();
   }
   let enabled=false, previous=new Set(), samples=[], health=[], healthTime=0;
+  const overviewStage=root.closest?.("main.stage");
+  if (overviewStage) overviewStage.refreshRoute=()=>{
+    const params=new URLSearchParams(location.search);
+    minutes=[5,15,60].includes(+params.get("range"))?+params.get("range"):15;
+    activeTab=tabButtons.has(params.get("tab"))?params.get("tab"):"summary";
+    applyTab();
+    if (samples.length) render();
+  };
   if ("Notification" in window && window.isSecureContext) {
     const b=button("Enable desktop alerts",async()=>{
       enabled=!enabled && await Notification.requestPermission()==="granted";
@@ -1057,7 +1095,8 @@ function monitor() {
   function show() {
     if (stage?.hidden) return;
     const active=Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):"Configuration";
-    if (active===selected) return;
+    if (active===selected && !stage?.dirty) return;
+    if (stage) stage.dirty=false;
     selected=active;
     root.replaceChildren(nav);
     if (caps.admin) root.append(note(caps.worker==="connected"?"Privileged worker connected":
@@ -1074,15 +1113,47 @@ function monitor() {
     Promise.resolve(sections[active]()).catch(e=>root.append(note(e.message)));
   }
   window.addEventListener("hashchange",show);
-  if (stage) stage.refreshRoute=show;
+  if (stage) {
+    stage.refreshRoute=show;
+    stage.disposeRoute=()=>window.removeEventListener("hashchange",show);
+  }
   show();
+}
+
+function setupError(key,v,plan) {
+  const label=/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
+  const ip=s=>s.split(".").length===4 && s.split(".").every(n=>/^(0|[1-9]\d{0,2})$/.test(n)&&+n<=255);
+  const numeric=s=>s.split(".").reduce((n,part)=>n*256+Number(part),0);
+  switch (key) {
+    case "token": if (!/^[a-f0-9]{16}$/.test(v.token)) return "Enter the setup token printed on the console."; break;
+    case "hostname": if (!label.test(v.hostname)) return "Use 1–63 letters, numbers or interior hyphens."; break;
+    case "timezone": if (v.timezone.length>80 || !/^[\w+-]+(\/[\w+-]+)*$/.test(v.timezone)) return "Enter a time zone such as Australia/Melbourne."; break;
+    case "ntp": if (v.ntp.length>253 || !v.ntp.split(".").every(s=>label.test(s))) return "Enter one NTP host or IPv4 address."; break;
+    case "username": if (!/^[a-z_][a-zA-Z0-9_-]{0,31}$/.test(v.username) || ["root","nobody"].includes(v.username)) return "Choose a valid administrator name."; break;
+    case "password": if (!/^[ -~]{12,128}$/.test(v.password) || !v.password.trim()) return "Use 12 to 128 printable ASCII characters."; break;
+    case "repeat": if (!v.repeat || v.password!==v.repeat) return "Passwords do not match."; break;
+    case "ssh": if (v.ssh && (v.ssh.length>1024 || !/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/=]{32,}( [ -~]*)?$/.test(v.ssh))) return "Enter a single OpenSSH public key."; break;
+    case "confirm": if (!plan || plan.name!==v.disk || v.confirm!==v.disk) return "Preview the layout and type the exact disk name."; break;
+  }
+  if (v.network!=="static") return "";
+  if (key==="interface" && !v.interface) return "Choose a network interface.";
+  const [addr,prefix]=v.address.split("/");
+  const valid=ip(addr) && /^([1-9]|[12]\d|30)$/.test(prefix) && v.address===addr+"/"+prefix;
+  const block=2**(32-Number(prefix));
+  const usable=s=>ip(s) && !/^(0|127)\./.test(s) && +s.split(".")[0]<224 &&
+    numeric(s)%block>0 && numeric(s)%block<block-1;
+  if (key==="address" && (!valid || !usable(addr))) return "Enter a usable IPv4 address and a prefix from 1 to 30.";
+  if (key==="gateway" && valid && (!usable(v.gateway) || addr===v.gateway ||
+      Math.floor(numeric(addr)/block)!==Math.floor(numeric(v.gateway)/block))) return "Choose a different gateway on the same subnet.";
+  if (key==="dns" && (!ip(v.dns) || !numeric(v.dns))) return "Enter an IPv4 DNS server.";
+  return "";
 }
 
 // Setup secrets live only in this closure. No URL, local storage or job
 // payload carries them. Refreshing a running installation resumes its job.
 function setupWizard(boot) {
   const box=el("main",null,"setup"), panel=el("section",null,"card nas-panel");
-  box.append(panel);
+  box.append(buildLoginBackdrop(),panel);
   document.body.replaceChildren(box);
   const titles=["Welcome to Hemlin","System identity","Admin account","Network",
     "Install disk","Data storage","Review and install","Finish and reboot"];
@@ -1090,12 +1161,28 @@ function setupWizard(boot) {
   let step=0, plan=null, busy=false, generation=0;
   function page(title) {
     generation++;
-    panel.replaceChildren(el("h1",title));
+    const heading=el("h1",title), progress=el("ol",null,"setup-steps");
+    heading.tabIndex=-1;
+    progress.setAttribute("aria-label","Setup progress");
+    titles.forEach((name,i)=>{
+      const item=el("li",null,i<=step?"filled":"");
+      item.setAttribute("aria-label",name);
+      if (i===step) item.setAttribute("aria-current","step");
+      progress.append(item);
+    });
+    const brand=el("div",null,"setup-brand");
+    brand.append(iconSvg("logo",22),el("strong","Hemlin"),el("span","Step "+(step+1)+" of 8"));
+    panel.replaceChildren(brand,progress,heading);
+    box.scrollTop=0;
+    heading.focus?.({preventScroll:true});
   }
   function finish() {
+    step=7;
     page(titles[7]);
     panel.append(note("Installation verified. Remove the USB installer or eject the VM ISO before rebooting. Sign in with your admin password on the installed system."));
-    const token=field("Setup token","From the boot console","password"), status=note("");
+    const token=loginField("Setup token","From the boot console","lock","password"), status=note("");
+    token.input.autocomplete="off";
+    status.setAttribute("role","status");
     if (!data.token) panel.append(token.wrap);
     const reboot=button("Reboot",async()=>{
       if (reboot.disabled) return;
@@ -1112,16 +1199,22 @@ function setupWizard(boot) {
     panel.append(reboot,status);
   }
   async function watch(id) {
+    step=6;
     page("Installing Hemlin");
     delete data.password;
     const log=el("pre"),status=note("Checking progress…");
     log.setAttribute("aria-live","polite");
-    panel.append(log,status);
+    const bar=el("progress");
+    bar.max=8;
+    bar.setAttribute("aria-label","Installation steps");
+    status.setAttribute("role","status");
+    panel.append(bar,log,status);
     async function poll() {
       try {
         const job=(await api("jobs")).jobs.find(j=>j.id===id && j.verb==="run_install");
         if (!job) throw Error("Installation status unavailable.");
         log.textContent=job.output || "Verifying installer media…";
+        bar.value=Math.min(7,log.textContent.split("\n").length);
         if (job.state==="done") {finish();return;}
         if (job.state!=="running") {
           delete data.token;
@@ -1141,13 +1234,34 @@ function setupWizard(boot) {
     const epoch=generation, fields={}, content=el("div",null,"setup-fields"), status=note("");
     status.setAttribute("role","status");
     const actions=el("div",null,"nas-nav");
-    panel.append(note("Step "+(step+1)+" of 8"),content,status,actions);
+    panel.append(content,status,actions);
+    const values=()=>Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value || ""]));
+    const checks={};
     function add(key,label,placeholder="",type="text") {
-      const f=field(label,placeholder,type);
+      const f=type==="password"?loginField(label,placeholder,"lock",type):field(label,placeholder,type);
       fields[key]=f.input;
       f.input.name=key;
       if (data[key]!=null) f.input.value=data[key];
-      f.input.autocomplete="off";
+      f.input.autocomplete=["password","repeat"].includes(key)?"new-password":"off";
+      const err=f.err || el("span","","login-field-err");
+      if (!f.err) f.wrap.append(err);
+      err.id="setup-error-"+key;
+      f.input.setAttribute("aria-describedby",err.id);
+      f.input.setAttribute("aria-label",label);
+      checks[key]=()=>{
+        const problem=setupError(key,values(),plan);
+        f.input.setAttribute("aria-invalid",String(!!problem));
+        f.wrap.classList?.toggle("invalid",!!problem);
+        f.wrap.classList?.toggle("valid",!problem && !!f.input.value);
+        err.textContent=problem;
+        return problem;
+      };
+      f.input.onblur=checks[key];
+      f.input.oninput=()=>{
+        checks[key]();
+        if (key==="password" && fields.repeat?.value) checks.repeat();
+        if (key==="address" && fields.gateway?.value) checks.gateway();
+      };
       content.append(f.wrap);
       return f;
     }
@@ -1174,7 +1288,7 @@ function setupWizard(boot) {
       const mode=add("network","Address assignment",["dhcp","static"]).input;
       const settings=[add("interface","Interface",boot.interfaces.map(i=>i.name)),
         add("address","IPv4 / prefix","192.168.1.20/24"),add("gateway","Gateway","192.168.1.1"),add("dns","DNS server","192.168.1.1")];
-      mode.onchange=()=>settings.forEach(f=>f.wrap.hidden=mode.value!=="static");
+      mode.onchange=()=>settings.forEach(f=>{f.wrap.hidden=f.input.disabled=mode.value!=="static";});
       mode.onchange();
     } else if (step===4) {
       plan=null;
@@ -1185,7 +1299,8 @@ function setupWizard(boot) {
         if (generation!==epoch) return;
         status.textContent="";
         content.append(table(["Disk","Size","Model","Serial / ID","Transport","Eligibility"],disks.map(d=>
-          [d.name,bytes(d.size_bytes),d.model,d.serial || d.by_id,d.transport,d.eligible?"Blank":d.reason]),disks.length));
+          [d.name,bytes(d.size_bytes),d.model,d.serial || d.by_id,d.transport,d.eligible?"Candidate":(d.reason || "unavailable").replaceAll("_"," ")]),disks.length,
+          reason=>reason==="Candidate"?"ok":"warn"));
         const eligible=disks.filter(d=>d.eligible).map(d=>d.name);
         if (!eligible.length) throw Error("No eligible blank disk. Existing data cannot be wiped here.");
         if (!eligible.includes(data.disk)) delete data.disk;
@@ -1193,22 +1308,46 @@ function setupWizard(boot) {
         const preview=el("div");
         content.append(preview);
         const confirm=add("confirm","Type the exact disk name to partition it").input;
-        disk.onchange=()=>{plan=null;confirm.value="";preview.replaceChildren();};
-        content.append(button("Preview layout",async()=>{
+        let attempt=0;
+        disk.onchange=()=>{
+          attempt++; plan=null; confirm.value=""; preview.replaceChildren();
+          status.textContent="";
+          confirm.setAttribute("aria-invalid","false");
+          confirm.closest?.("label")?.classList.remove("valid","invalid");
+          const error=confirm.closest?.("label")?.querySelector(".login-field-err");
+          if (error) error.textContent="";
+        };
+        const previewButton=button("Preview layout",async()=>{
           const target=disk.value;
           disk.onchange();
+          const request=attempt;
           status.textContent="Verifying media…";
           try {
             const result=await sessionPost("installer/plan",{disk:target});
-            if (generation!==epoch || disk.value!==target) return;
-            if (!result.verified || result.name!==target || result.label!=="gpt" || !result.partitions?.length)
+            if (generation!==epoch || request!==attempt) return;
+            if (result.diskseq!==disks.find(d=>d.name===target)?.diskseq)
+              throw Error("Disk changed. Refresh the disk list before continuing.");
+            if (result.verified!==true || result.name!==target || result.label!=="gpt" ||
+                typeof result.diskseq!=="string" || !/^\d{1,20}$/.test(result.diskseq) ||
+                !Array.isArray(result.partitions) || result.partitions.length!==4 ||
+                result.partitions.some((p,i)=>p.name!=="HEMLIN-"+["EFI","A","B","STATE"][i] ||
+                  !Number.isSafeInteger(p.size_bytes) || p.size_bytes<=0))
               throw Error("Unverified disk layout.");
-            preview.replaceChildren(note("SHA-256 verified · GPT on "+target),
+            const layout=el("div",null,"setup-layout");
+            layout.setAttribute("aria-hidden","true");
+            for (const p of result.partitions) {
+              const segment=el("span");
+              segment.style.flexGrow=String(p.size_bytes);
+              layout.append(segment);
+            }
+            preview.replaceChildren(note("SHA-256 verified · GPT on "+target),layout,
               table(["Partition","Start","Size"],result.partitions.map(p=>[p.name,bytes(p.start_byte),bytes(p.size_bytes)])));
             plan=result;
             status.textContent="";
-          } catch (e) {status.textContent=e.message;}
-        }));
+            confirm.focus?.();
+          } catch (e) {if (generation===epoch && request===attempt) status.textContent=e.message;}
+        });
+        content.append(previewButton,button("Refresh disks",draw,"pill sm ghost"));
       } catch (e) {
         status.textContent=e.message;
         actions.append(button("Back",()=>{step--;draw();}),button("Refresh disks",draw));
@@ -1221,34 +1360,19 @@ function setupWizard(boot) {
         ["Host",data.hostname],["Time",data.timezone+" · "+data.ntp],["Administrator",data.username],
         ["SSH key",data.ssh?"Enrol shared key":"None"],["Network",data.network==="dhcp"?"DHCP":[data.interface,data.address,data.gateway,data.dns].join(" · ")],
         ["Partition",data.disk+" · "+bytes(plan.size_bytes)],["Other disks","Unchanged"]]));
-      content.append(note("This writes a new partition table and both system slots. Keep the computer powered on."));
+      content.append(note("Hemlin checks the entire disk for existing data before writing the partition table and both system slots. Large disks can take hours. Keep the computer powered on."));
     }
     const back=button("Back",()=>{if (!busy) {step--;draw();}});
     if (step) actions.append(back);
     const next=button(step===6?"Install on "+data.disk:step===5?"Skip data storage":"Continue",async()=>{
-      if (busy) return;
-      const v=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value || ""]));
-      const invalid=message=>{status.textContent=message;};
-      if (step===0 && !/^[a-f0-9]{16}$/.test(v.token)) return invalid("Enter the setup token printed on the console.");
-      if (step===1 && (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(v.hostname) ||
-          !/^[\w+-]+(\/[\w+-]+)*$/.test(v.timezone) || !/^[a-z0-9][a-z0-9.-]*$/i.test(v.ntp)))
-        return invalid("Check the hostname, time zone and NTP server.");
-      if (step===2) {
-        if (!/^[a-z_][a-zA-Z0-9_-]{0,31}$/.test(v.username) || ["root","nobody"].includes(v.username)) return invalid("Choose a valid administrator name.");
-        if (!/^[ -~]{12,128}$/.test(v.password) || !v.password.trim()) return invalid("Use 12 to 128 printable ASCII characters.");
-        if (v.password!==v.repeat) return invalid("Passwords do not match.");
-        delete v.repeat;
+      if (busy || generation!==epoch) return;
+      const v=values();
+      for (const key of Object.keys(fields)) {
+        if (checks[key]()) {fields[key].focus?.();return;}
       }
-      if (step===3) {
-        if (v.network==="dhcp") v.interface=v.address=v.gateway=v.dns="";
-        else {
-          const ip=s=>s.split(".").length===4 && s.split(".").every(n=>/^(0|[1-9]\d{0,2})$/.test(n)&&+n<=255);
-          const [addr,prefix]=v.address.split("/");
-          if (!v.interface || !ip(addr) || !/^([1-9]|[12]\d|30)$/.test(prefix) || v.address!==addr+"/"+prefix ||
-              !ip(v.gateway) || !ip(v.dns)) return invalid("Enter IPv4 addresses and a prefix from 1 to 30.");
-        }
-      }
-      if (step===4 && (!plan || plan.name!==v.disk || v.confirm!==v.disk)) return invalid("Preview the layout and type the exact disk name.");
+      delete v.repeat;
+      if (v.network==="dhcp") v.interface=v.address=v.gateway=v.dns="";
+      if (step===4) v.diskseq=plan.diskseq;
       Object.assign(data,v);
       if (step<6) {step++;return draw();}
       busy=next.disabled=back.disabled=true;
@@ -1259,8 +1383,11 @@ function setupWizard(boot) {
         return watch(result.id);
       } catch (e) {
         if (e.status===400 || e.status===403 || e.status===409) {
-          if (e.status===403) {delete data.token;step=0;await draw();panel.append(note(e.message));}
-          else invalid(e.message);
+          if (e.status===403) {
+            delete data.token;delete data.password;step=0;await draw();panel.append(note(e.message));
+          } else if (e.status===409) {
+            step=4;await draw();panel.append(note(e.message));
+          } else status.textContent=e.message;
           busy=next.disabled=back.disabled=false;
         } else {
           delete data.password;
@@ -1270,6 +1397,12 @@ function setupWizard(boot) {
       }
     },"pill primary");
     actions.append(next);
+    content.onkeydown=e=>{
+      if (e.key==="Enter" && !e.isComposing && e.target.tagName==="INPUT") {
+        e.preventDefault();
+        next.click();
+      }
+    };
   }
   if (!window.isSecureContext || !boot.worker_connected) draw();
   else if (boot.completed) finish();
@@ -1285,6 +1418,11 @@ function softRouter(stage, mount) {
   if (!rail || !stage || !window.history?.pushState) return;
   const path=url=>url.pathname==="/"?"/portal/":url.pathname.replace(/\/(index\.html)?$/,"")+"/";
   const views=new Map([[path(location),stage]]);
+  const stale=new Set();
+  window.addEventListener("hemlin-change",()=>{
+    for (const key of views.keys()) if (key!=="/portal/") stale.add(key);
+    if (stage.refreshRoute && path(location)==="/portal/manage/") stage.dirty=true;
+  });
   let ticket=0;
   const highlight=url=>{
     const links=rail.querySelectorAll(".rail-nav a");
@@ -1298,10 +1436,10 @@ function softRouter(stage, mount) {
   };
   async function go(url,push) {
     const request=++ticket, key=path(url);
-    let next=views.get(key);
+    let next=stale.has(key) && views.get(key)!==stage?null:views.get(key);
     try {
       if (!next) {
-        const response=await fetch(key,{mode:"same-origin",redirect:"error"});
+        const response=await fetch(key,{cache:"no-store",mode:"same-origin",redirect:"error"});
         if (!response.ok) throw Error("Page unavailable");
         const doc=new DOMParser().parseFromString(await response.text(),"text/html");
         if (request!==ticket) return;
@@ -1322,15 +1460,21 @@ function softRouter(stage, mount) {
         stage.hidden=true;
         stage=next;
         stage.hidden=false;
-        if (!views.has(key)) {
+        if (views.get(key)!==stage) {
+          const old=views.get(key);
+          stale.delete(key);
           views.set(key,stage);
           document.body.append(stage);
           mount(stage.querySelector("[data-nas]"));
+          old?.disposeRoute?.();
+          old?.remove();
         }
         stage.querySelector("h2")?.focus({preventScroll:true});
       }
       highlight(url);
       stage.refreshRoute?.();
+      const heading=stage.querySelector("h2")?.textContent;
+      if (heading) document.title=heading+" · Hemlin";
     } catch {
       if (request===ticket) location.assign(url.href);
     }
@@ -1345,6 +1489,7 @@ function softRouter(stage, mount) {
   });
   window.addEventListener("popstate",()=>go(new URL(location.href),false));
   window.addEventListener("hashchange",()=>highlight(location));
+  window.addEventListener("pageshow",e=>{if (e.persisted) location.reload();});
   highlight(location);
 }
 
@@ -1352,18 +1497,38 @@ function shareSystemReads() {
   const send=window.fetch.bind(window);
   let snapshot, at=0;
   window.fetch=async (url,opts={})=>{
-    if (url!=="/api/system" || (opts.method && opts.method!=="GET")) return send(url,opts);
+    if (typeof url!=="string" || !url.startsWith("/api/")) return send(url,opts);
+    if (opts.method && opts.method!=="GET") {
+      snapshot=null;
+      try {
+        const response=await send(url,opts);
+        if (response.ok) window.dispatchEvent?.(new Event("hemlin-change"));
+        return response;
+      } finally {snapshot=null;}
+    }
+    if (url!=="/api/system") {
+      const response=await send(url,opts);
+      if (response.status===401 || url==="/api/session") snapshot=null;
+      return response;
+    }
     if (!snapshot || Date.now()-at>=3000) {
       at=Date.now();
-      snapshot=send(url,opts).catch(e=>{snapshot=null;throw e;});
+      snapshot=send(url,opts);
     }
-    const response=await snapshot;
-    if (!response.ok) snapshot=null;
-    return response.clone();
+    const pending=snapshot;
+    try {
+      const response=await pending;
+      if (!response.ok && snapshot===pending) snapshot=null;
+      return response.clone();
+    } catch (e) {
+      if (snapshot===pending) snapshot=null;
+      throw e;
+    }
   };
 }
 
 async function init() {
+  document.documentElement?.classList.add("js");
   const boot=await api("installer/status").catch(()=>api("health").catch(()=>null));
   if (boot?.mode==="installer" && boot.installed===false) {setupWizard(boot);return;}
   session=await api("session");
@@ -1380,4 +1545,4 @@ async function init() {
   softRouter(document.querySelector("main.stage"),mount);
   await mount(root);
 }
-init().catch(e=>root.append(note("NAS information unavailable. "+e.message)));
+init().catch(e=>root.append(note("NAS information unavailable. "+e.message),button("Retry connection",()=>location.reload())));

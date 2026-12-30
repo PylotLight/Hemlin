@@ -248,6 +248,8 @@ static void generation_fixture(const char *dir) {
     assert(!close(fd) && !rmdir(root));
 }
 
+#define LOCAL_HEADERS "Host: localhost:18199\r\nOrigin: http://localhost:18199\r\nX-Hemlin: 1\r\n\r\n"
+
 static void session_fixture(const char *dir) {
     char path[600],req[1024],cookie[128],code[7];
     snprintf(path,sizeof path,"%s/operators",dir);
@@ -267,7 +269,7 @@ static void session_fixture(const char *dir) {
     for (int i=0;i<3;i++) {
         Operator *op=&operators[i];
         assert(totp(op->key,time(NULL)/30,code));
-        snprintf(req,sizeof req,"POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n"
+        snprintf(req,sizeof req,"POST /api/login HTTP/1.1\r\n" LOCAL_HEADERS
             "{\"name\":\"%s\",\"secret\":\"%s\",\"code\":\"%s\"}",op->name,op->secret,code);
         check(req,"200 OK","Secure; HttpOnly; SameSite=Strict");
         assert(current);
@@ -277,9 +279,9 @@ static void session_fixture(const char *dir) {
         check(req,"200 OK",op->admin?"\"writes_allowed\":true":"\"writes_allowed\":false");
         snprintf(req,sizeof req,"GET /api/generations HTTP/1.1\r\n%s\r\n",cookie);
         check(req,"200 OK","\"available\":");
-        snprintf(req,sizeof req,"POST /api/jobs HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n{\"verb\":\"lsblk\"}",cookie);
+        snprintf(req,sizeof req,"POST /api/jobs HTTP/1.1\r\n%s" LOCAL_HEADERS "{\"verb\":\"lsblk\"}",cookie);
         check(req,op->admin?"200 OK":"403",op->admin?"done":"Read-only");
-        snprintf(req,sizeof req,"POST /api/logout HTTP/1.1\r\n%sX-Hemlin: 1\r\n\r\n",cookie);
+        snprintf(req,sizeof req,"POST /api/logout HTTP/1.1\r\n%s" LOCAL_HEADERS,cookie);
         check(req,"200 OK","Max-Age=0");
         snprintf(req,sizeof req,"GET /api/jobs HTTP/1.1\r\n%s\r\n",cookie);
         check(req,"401","Sign in");
@@ -483,10 +485,10 @@ static void admin_fixture(const char *dir, const char *self) {
     }
 }
 #define USERS_GET "GET /api/users HTTP/1.1\r\n\r\n"
-#define SETUP(path) "POST /api/installer/" path " HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n"
+#define SETUP(path) "POST /api/installer/" path " HTTP/1.1\r\n" LOCAL_HEADERS
 #define SETUP_KEY "\"token\":\"0123456789abcdef\""
 #define CONFIG "\"hostname\":\"nas\",\"timezone\":\"UTC\",\"ntp\":\"pool.ntp.org\"," \
-    "\"username\":\"cedar\",\"password\":\"fixture password\",\"network\":\"dhcp\""
+    "\"username\":\"cedar\",\"password\":\"fixture password\",\"network\":\"dhcp\",\"diskseq\":\"42\""
 #define RUN_SETUP SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\"}"
 #define FIXTURE_HASH "$y$fixture$0123456789abcdef0123456789abcdef"
 
@@ -502,13 +504,13 @@ static int fake_installer(int argc,char **argv) {
         puts("[{\"name\":\"vda\",\"eligible\":true}]");
         return 0;
     }
-    assert(argc==3);
     if (!strcmp(argv[1],"json-plan")) {
+        assert(argc==3);
         if (strcmp(argv[2],"vda")) return 1;
-        puts("{\"name\":\"vda\",\"verified\":true}");
+        puts("{\"name\":\"vda\",\"verified\":true,\"diskseq\":\"42\"}");
         return 0;
     }
-    assert(!strcmp(argv[1],"--seed") && !strcmp(argv[2],"vda"));
+    assert(argc==4 && !strcmp(argv[1],"--seed") && !strcmp(argv[2],"vda") && !strcmp(argv[3],"42"));
     char buf[1024]={0};
     assert(fread(buf,1,sizeof buf,stdin)<sizeof buf && feof(stdin));
     assert(!strcmp(buf,"INSTALL vda\nnas\nUTC\npool.ntp.org\ncedar\n" FIXTURE_HASH "\n\ndhcp\n\n\n\n\n"));
@@ -518,7 +520,35 @@ static int fake_installer(int argc,char **argv) {
     return 0;
 }
 
+static bool frame_ok(const char *wire) {
+    int pair[2];
+    char req[REQ_BUF];
+    size_t n;
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    assert(send_bytes(pair[0],wire,strlen(wire)));
+    close(pair[0]);
+    bool ok=read_request(pair[1],req,&n);
+    if (ok) assert(n==strlen(wire));
+    close(pair[1]);
+    return ok;
+}
+
 static void installer_fixture(const char *dir,const char *binary) {
+    assert(frame_ok("POST / HTTP/1.1\r\nContent-Length:2\r\n\r\n{}"));
+    assert(!frame_ok("POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\n{}"));
+    assert(!frame_ok("POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}"));
+    assert(!frame_ok("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"));
+    assert(!frame_ok("POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\n{}"));
+    assert(trusted_origin("nas.lan:444","https://nas.lan:444"));
+    assert(trusted_origin("[::1]:8199","http://[::1]:8199"));
+    assert(!trusted_origin("localhost.evil","http://localhost.evil"));
+    assert(!trusted_origin("nas.lan","http://nas.lan"));
+    assert(!trusted_origin("localhost:8199","http://localhost:8188"));
+    assert(!trusted_origin("localhost","null"));
+    assert(!trusted_origin("localhost:0","http://localhost:0"));
+    setenv("HEMLIN_READONLY","1",1);
+    check("POST /api/jobs HTTP/1.1\r\n\r\n{\"verb\":\"lsblk\"}","403","Read-only");
+    unsetenv("HEMLIN_READONLY");
     char program[PATH_MAX],path[PATH_MAX];
     assert(realpath(binary,program));
     setenv("HEMLIN_ROLE","live",1);
@@ -548,6 +578,8 @@ static void installer_fixture(const char *dir,const char *binary) {
     check("GET /api/installer/status HTTP/1.1\r\n\r\n","200 OK","\"setup_required\":true");
     check("GET /api/installer/disks HTTP/1.1\r\n\r\n","200 OK","\"eligible\":true");
     check("POST /api/installer/plan HTTP/1.1\r\n\r\n{\"disk\":\"vda\"}","403","same-origin");
+    check("POST /api/installer/plan HTTP/1.1\r\nHost: other\r\n" LOCAL_HEADERS "{}","403","same-origin");
+    check("POST /api/installer/plan HTTP/1.1\r\nOrigin: null\r\n" LOCAL_HEADERS "{}","403","same-origin");
     check(SETUP("plan") "{\"disk\":\"vda\"}","200 OK","\"verified\":true");
     check(SETUP("plan") "{\"disk\":\"vdb\"}","409","unavailable");
     check(SETUP("plan") "{\"disk\":\"../sda\"}","400","Invalid");
@@ -556,7 +588,11 @@ static void installer_fixture(const char *dir,const char *binary) {
     check(SETUP("plan") "{\"disk\":\"vd\\u0061\"}","200 OK","\"verified\":true");
     check(SETUP("plan") "{\"disk\":\"vd\\qa\"}","400","Invalid");
     check(SETUP("plan") "{\"disk\":\"vda\",\"wipe\":true}","400","Invalid");
-    check(SETUP("install") "{\"disk\":\"vda\",\"token\":\"1123456789abcdef\"}","403","token");
+    check(SETUP("install") "{\"disk\":\"vda\",\"diskseq\":\"42\",\"token\":\"1123456789abcdef\"}","403","token");
+    char changed[]=RUN_SETUP;
+    *strstr(changed,"42")='5';
+    check(changed,"409","unavailable");
+    check(SETUP("install") "{" SETUP_KEY ",\"disk\":\"vda\"}","400","Invalid");
     check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vdb\"}","400","confirmation");
     check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\",\"wipe\":true}","400","Invalid");
     check(SETUP("install") "{" SETUP_KEY "," CONFIG ",\"disk\":\"vda\",\"confirm\":\"vda\",\"ssh\":\"x\\nkey\"}","400","Invalid");
@@ -584,8 +620,8 @@ static void installer_fixture(const char *dir,const char *binary) {
     setenv("HEMLIN_ROLE","nas-full",1);
     setenv("HEMLIN_OPERATORS_FILE","/run/hemlin-admin",1);
     check("GET /api/session HTTP/1.1\r\n\r\n","200 OK","\"password\":true");
-    check("POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n{\"name\":\"cedar\",\"secret\":\"wrong\",\"code\":\"\"}","401","failed");
-    check("POST /api/login HTTP/1.1\r\nX-Hemlin: 1\r\n\r\n{\"name\":\"cedar\",\"secret\":\"fixture password\",\"code\":\"\"}","200 OK","\"role\":\"admin\"");
+    check("POST /api/login HTTP/1.1\r\n" LOCAL_HEADERS "{\"name\":\"cedar\",\"secret\":\"wrong\"}","401","account and password");
+    check("POST /api/login HTTP/1.1\r\n" LOCAL_HEADERS "{\"name\":\"cedar\",\"secret\":\"fixture password\"}","200 OK","\"role\":\"admin\"");
 }
 
 int main(int argc, char **argv) {
@@ -1265,6 +1301,11 @@ int main(int argc, char **argv) {
     check(health_get, "200 OK", "\"installed\":false");
     check(health_get, "200 OK", "\"copytoram\":false");
     check(health_get, "200 OK", "\"boot_source\":null}");
+    snprintf(path,sizeof path,"%s/hemlin-mode",dir);
+    assert(!symlink("missing",path) && !live_boot() && !unlink(path));
+    pf=fopen(path,"w");
+    assert(pf && fwrite("live\0extra",1,10,pf)==10 && !fclose(pf));
+    assert(!live_boot() && !unlink(path));
     snprintf(path, sizeof(path), "%s/hemlin-mode", dir);
     pf = fopen(path, "w");
     assert(pf);
@@ -1296,9 +1337,8 @@ int main(int argc, char **argv) {
     assert(pf);
     fputs("A\n", pf);
     fclose(pf);
-    /* The recorded installer mode wins while it exists; with the mode
-     * file gone, the slot alone marks an installed boot. */
-    check(system_get, "200 OK", "\"mode\":\"installer\"");
+    /* An installed slot always disables setup, including conflicting flags. */
+    check(system_get, "200 OK", "\"mode\":\"installed\"");
     check(system_get, "200 OK", "\"installed\":true");
     check(RUN_SETUP,"403","Live setup");
     snprintf(path, sizeof(path), "%s/hemlin-mode", dir);
@@ -1328,6 +1368,7 @@ int main(int argc, char **argv) {
     check("GET /portal/disks/ HTTP/1.1\r\n\r\n", "200 OK", "Manage data volumes");
     check("GET /portal/shares/ HTTP/1.1\r\n\r\n", "200 OK", "Create a directory");
     check("GET / HTTP/1.1\r\n\r\n", "200 OK", "/portal/assets/live.");
+    check("GET /?tab=health&range=5 HTTP/1.1\r\n\r\n","200 OK","data-nas=\"overview\"");
     check("GET /portal/ HTTP/1.1\r\n\r\n", "200 OK", "/portal/users/");
     check("GET /portal/users/?test HTTP/1.1\r\n\r\n", "200 OK", "Compare managed accounts");
     check("GET /portal/jobs HTTP/1.1\r\n\r\n", "200 OK", "Run a diagnostic");
@@ -1349,6 +1390,20 @@ int main(int argc, char **argv) {
     check("GET /portal/index.html HTTP/1.1\r\n\r\n", "200 OK", "text/html");
     check("GET /portal/assets/nope.js HTTP/1.1\r\n\r\n", "404", "not found");
     check("GET /portal/../web/index.html HTTP/1.1\r\n\r\n", "404", "not found");
+    char saved_root[sizeof WEB_ROOT];
+    strcpy(saved_root,WEB_ROOT);
+    assert(strlen(dir)<sizeof WEB_ROOT);
+    strcpy(WEB_ROOT,dir);
+    snprintf(path,sizeof path,"%s/assets",dir);
+    assert(!symlink(".",path));
+    check("GET /portal/assets/jobs.json HTTP/1.1\r\n\r\n","404","not found");
+    assert(!unlink(path) && !mkdir(path,0700));
+    char linked[1024];
+    snprintf(linked,sizeof linked,"%s/assets/link.js",dir);
+    assert(!symlink("../jobs.json",linked));
+    check("GET /portal/assets/link.js HTTP/1.1\r\n\r\n","404","not found");
+    assert(!unlink(linked) && !rmdir(path));
+    strcpy(WEB_ROOT,saved_root);
 
     /* bounded read-only log search (D21): fixed source allowlist,
      * symlink rejection, case-insensitive URL-decoded filter, limit. */

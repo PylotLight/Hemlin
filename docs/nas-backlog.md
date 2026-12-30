@@ -6,7 +6,8 @@ workflow is verified. Record partial support and deployment gaps separately.
 
 Current focus: **Phase A (browser-based first-boot installer & setup)** first,
 then **Phase B/C (portal IA, SPA navigation, core NAS workflows)**. The
-**glassy visual overhaul** (Phase D) is queued for after setup works end-to-end.
+**glass UI foundation** (Phase D) is in the generated portal. Browser and
+guest qualification are still open.
 
 ## Foundation
 
@@ -32,7 +33,7 @@ then **Phase B/C (portal IA, SPA navigation, core NAS workflows)**. The
 
 ## Phase A — First-boot installer & setup wizard (Next)
 
-The live portal can install to a verified blank whole disk. RAM boot releases
+The live portal targets an empty whole disk. RAM boot releases
 the source but never overrides the read-only, partition, signature or activity
 guards. A rebuilt ISO and a disposable guest boot drill are still required.
 
@@ -41,10 +42,13 @@ guards. A rebuilt ISO and a disposable guest boot drill are still required.
   `hemlin=install` with sufficient RAM, copy `root.sfs` (SHA-256 verified) into
   `tmpfs` and unmount/release the boot media before `/sbin/init`. Keep direct
   read-only loop mount as fallback for low-RAM hosts. Implemented and
-  fixture-tested (`ram_copy` checks MemAvailable against the payload plus a
+  fixture-tested (`ram_copy` checks MemAvailable against the root image plus a
   512 MiB margin, lifts `root.sfs`, `esp.img`, `system.conf` and
   `SHA256SUMS` into `/rammnt`, re-verifies both, releases the stick and
-  records `/run/hemlin-copytoram`); ISO rebuild + guest boot pending.
+  records `/run/hemlin-copytoram`). Writable USB sticks mount read-only.
+  Boot pins the root hash and saves the three-file checksum list for later
+  comparisons. Verify the ISO independently before boot. The checksum list
+  alone cannot authenticate the EFI image. Guest boot remains pending.
 - [~] Mode detection in `S98nas` + `/api/health` / `/api/system`: expose
   `mode` (`installer` vs `installed`), `installed` boolean, `boot_source`
   (so the UI never offers the boot stick as a target unless `copytoram` ran),
@@ -73,7 +77,12 @@ guards. A rebuilt ISO and a disposable guest boot drill are still required.
   `POST /api/installer/plan` reuse the console inventory and verified GPT
   preview. Model, serial, transport and by-id links depend on guest support.
   Verify hardware identity and hotplug before relying on them.
-- [~] `POST /api/installer/install` requires a token and exact disk name.
+- [~] `POST /api/installer/install` requires the console token, exact disk name
+  and decimal `diskseq` string from the verified plan. Refresh inventory
+  if the kernel sequence changes. Devices without this identifier are blocked.
+  Inventory checks signatures and activity. After confirmation, the worker
+  reads the whole disk against zeros before partitioning. Large disks may take
+  hours. A refusal after taking the lock requires a new live boot.
   The helper repeats the blank-disk guard, takes a per-boot lock, writes and
   compares both slots, saves the protected seed and commits the installed
   marker after EFI verification. `GET /api/jobs` exposes allowlisted steps.
@@ -84,8 +93,9 @@ guards. A rebuilt ISO and a disposable guest boot drill are still required.
 
 ### A3. First-boot setup wizard
 
-Use HTTPS or a localhost forward for credentials. The ISO serves HTTP and
-does not terminate TLS. Browser fixtures exercise the following workflow,
+Use HTTPS or a localhost forward for credentials. The ISO serves HTTP.
+Preserve the external Host and Origin at the TLS proxy and restrict direct
+access to its backend. Browser fixtures exercise the following workflow,
 with real browser, guest and reboot checks pending.
 
 - [~] Welcome shows RAM status, boot source and console token entry.
@@ -112,7 +122,8 @@ with real browser, guest and reboot checks pending.
 ### A4. Dev/test ergonomics
 
 - [~] The serial/VGA CLI retains its own confirmation path and shares the
-  final disk guard, layout and verification. Console boot test pending.
+  final disk guard, layout and verification. Console installs have no seeded
+  administrator and start a read-only portal. Console boot test pending.
 - [ ] End-to-end automated VM test via `HemVM`: boot fresh empty disk from GHCR
   ISO → complete installer API flow → eject ISO → reboot → verify `nas-full`
   answers `/api/health` and login works with the seeded admin account.
@@ -124,7 +135,8 @@ with real browser, guest and reboot checks pending.
 - [~] Sidebar navigation uses pushState and popstate. The rail persists
   while visited stages stay connected and hidden so blood-dom can reuse
   its Wasm instance and preserve drafts and scroll position. Shared system
-  reads are coalesced for three seconds. Check browser memory, data
+  reads are coalesced for three seconds. Writes invalidate cached views
+  on the next visit. Check browser memory, data
   freshness and back/forward behaviour during the guest drill.
 - [~] Direct route HTML and real links remain available without JavaScript.
   Live data and interactive forms still require JavaScript.
@@ -206,22 +218,23 @@ administrative capabilities below remain incomplete.
 11. [ ] UPS — NUT, battery status and automatic shutdown.
 12. [ ] Certificates — HTTPS, certificate management and renewal.
 
-## Phase D — Visual overhaul (Queued for later, after setup works)
+## Phase D — Glass UI foundation
 
 Design direction captured from owner references (ZimaOS / CasaOS / frosted
 glass + Surffish `fishkit_ui` tokens in [ui-plan.md](ui-plan.md)):
 
-- [ ] **Glass dashboard shell:** single translucent dark backdrop material,
+- [~] **Glass dashboard shell:** single translucent dark backdrop material,
   hairline borders, 16px radii, whisper-thin hover/active fills, borderless
   pill controls, and teal (`#7ee8da`) accent.
-- [ ] **System / Settings modal or drawer:** clean two-column settings surface
+- [~] **System / Settings:** desktop tabs and panels use two columns.
+  A modal or drawer remains open
   (ZimaOS-style: icon rail on left, hardware summary card + tidy setting rows
   on right, power button at bottom of rail).
-- [ ] **Streamlined frosted-glass setup & login card:** centered translucent
+- [~] **Streamlined frosted-glass setup & login card:** centered translucent
   card over a clean full-bleed dark/scenic backdrop (CasaOS/ZimaOS-style
   minimal login + stepped first-boot wizard with inline checkmarks and password
   visibility toggle).
-- [ ] **Reduce-transparency / accessibility fallback:** opaque surfaces when
+- [~] **Reduce-transparency / accessibility fallback:** opaque surfaces when
   `prefers-reduced-transparency: reduce` is set; crisp focus rings and keyboard
   navigation throughout.
 - [ ] **Dashboard widgets:** draggable/rearrangeable tiles with live CPU/RAM
