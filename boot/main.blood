@@ -3,7 +3,7 @@ namespace hemlin.boot
 // The boot-qualification entry point: the same verbs the lifecycle CLI
 // re-exports (bin/hemlin boot|efi|slots), built standalone as
 // bin/hemlin-boot for the OS repo's image and boot stages.
-const BOOT_CLI_VERSION: str = "0.4.1"
+const BOOT_CLI_VERSION: str = "0.4.2"
 const BOOT_CLI_USAGE: str = "usage: hemlin-boot boot --images DIR | --seed ARCHIVE [--daemon BIN] [--require-blood]\n       hemlin-boot efi --images DIR [--firmware FD]\n       hemlin-boot slots ROOT stage [--images DIR | --kernel MANIFEST_SHA256]\n       hemlin-boot slots ROOT boot|rollback|status\n       hemlin-boot boot --check-kernel DIR\n       hemlin-boot --help | --version"
 
 pub fn main() -> u8 {
