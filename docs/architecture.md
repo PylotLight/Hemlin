@@ -22,7 +22,7 @@ Status colors in the diagram:
 ## Layer order
 
 1. **Sources, build and qualification** — three repos, Buildroot, Blood
-   0.0.27, manifests and per-repo CI. Public release mechanics remain.
+   0.0.28, manifests and per-repo CI. Public release mechanics remain.
 2. **OS image classes** — ARM64 base/daemon/runtime images, x86-64
    minimal base and x86-64 live ISO. Installed x86 and physical SBC
    profiles are the next gaps.

@@ -8,7 +8,7 @@ doesn't enable Docker, start a cluster, or authorize kernel boot.
 
 ## Host and user profiles
 
-Build HemVM with its staged Blood 0.0.27 SDK. The new commands are in
+Build HemVM with its staged Blood 0.0.28 SDK. The new commands are in
 [HemVM source](https://github.com/PylotLight/hemvm/commit/bcf0030), after
 0.3.5. They use the embedded library, including its store locks. Use
 absolute `--home` and `--bin` paths per **user** store. `install` resolves

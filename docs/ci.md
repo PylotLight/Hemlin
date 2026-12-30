@@ -19,7 +19,7 @@ cd tools && blood run -- ci --strict slots guestagent  # require both offline st
 `--release` and `--strict` fail on any selected skip, including a missing
 x86-64 artifact boot. Use the full matrix for release evidence. A filtered
 run covers only the named stages. Stage logs land in a temp directory
-printed at the end. The host harness uses Blood 0.0.27.
+printed at the end. The host harness uses Blood 0.0.28.
 Selected stages build `bin/hemlin` (the lifecycle CLI) and
 `bin/hemlin-boot` (the boot-qualification tool, the `build boot` verb)
 as needed. The lifecycle stage also builds `bin/hemlin-tests` from
@@ -111,7 +111,7 @@ one at hemvm HEAD, not a copy of an older record.
 | Dependency | Provides | Stages | Install |
 |---|---|---|---|
 | Xcode CLT `cc` | host C fixture | host-c, native-daemon, onboard | `xcode-select --install` |
-| `blood` + toolchain **0.0.27** | Blood test/lint/build dispatch (the manifests pin 0.0.27; the brew launcher may be older) | blood-cli, blood-nasd, cli-lifecycle, native-*, onboard, lima-offline, boot-*, efi, slots, guestagent*, hemlin-in-hemlin | `brew install anomalyco/tap/blood && blood toolchain install 0.0.27` |
+| `blood` + toolchain **0.0.28** | Blood test/lint/build dispatch (the manifests pin 0.0.28; the brew launcher may be older) | blood-cli, blood-nasd, cli-lifecycle, native-*, onboard, lima-offline, boot-*, efi, slots, guestagent*, hemlin-in-hemlin | `brew install anomalyco/tap/blood && blood toolchain install 0.0.28` |
 | `qemu-system-aarch64` | TCG boots of hemlin-os | boot-*, efi | `brew install qemu` |
 | `e2fsprogs` (`debugfs`, `mke2fs`) | rootfs extraction + the EFI state disk | boot-*, efi | `brew install e2fsprogs` |
 | `cpio` | initramfs assembly for the seed boot | boot-seed* | ships with macOS |
@@ -128,10 +128,10 @@ matching the tests' own fallback.
 |---|---|---|---|
 | host-c | `blood run -- test host` | cc | no cc |
 | portal | `bash tests/portal.sh` | — (static greps) | never |
-| blood-cli | `blood test hemlin.cli && blood lint` in `cli/`, then the `build cli` verb | blood 0.0.27 | no blood/toolchain |
-| blood-boot | the `build boot` verb, then `blood test hemlin.boot --skip-tag slots && blood lint` in `boot/` | blood 0.0.27 | no blood/toolchain |
-| blood-reconcile | Test, lint and build the boot role selector in `os/reconcile` | Blood 0.0.27 | no toolchain |
-| blood-nasd | `blood test && blood lint` in `nasd/`, then the `build nasd` verb | blood 0.0.27 | no blood/toolchain |
+| blood-cli | `blood test hemlin.cli && blood lint` in `cli/`, then the `build cli` verb | blood 0.0.28 | no blood/toolchain |
+| blood-boot | the `build boot` verb, then `blood test hemlin.boot --skip-tag slots && blood lint` in `boot/` | blood 0.0.28 | no blood/toolchain |
+| blood-reconcile | Test, lint and build the boot role selector in `os/reconcile` | Blood 0.0.28 | no toolchain |
+| blood-nasd | `blood test && blood lint` in `nasd/`, then the `build nasd` verb | blood 0.0.28 | no blood/toolchain |
 | docker-mock | `bash tests/docker.sh` | — (fully mocked) | never |
 | cli-lifecycle | `bin/hemlin-tests cli` including SSH tunnel rollback, lifecycle guards and template drift | Blood, jq | any missing |
 | instances | `bash tests/instances.sh` | limactl and reference template | either missing |
@@ -467,9 +467,9 @@ jobs:
       - name: Install dependencies
         run: |
           brew install anomalyco/tap/blood qemu e2fsprogs
-          # Both manifests pin toolchain 0.0.27; the brew launcher stays
+          # Both manifests pin toolchain 0.0.28; the brew launcher stays
           # older and dispatches every verb to the installed compiler.
-          blood toolchain install 0.0.27
+          blood toolchain install 0.0.28
 
       - name: Run the Hemlin matrix
         run: cd tools && blood run -- ci

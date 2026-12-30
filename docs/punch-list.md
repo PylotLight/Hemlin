@@ -43,7 +43,7 @@ replay both green on img `05f6db65…`, iso `51d73940…`.
 - **nasd ABI + shipping (H1.2, cutover A3).** The de-facto decision
   has landed: nasd ships **in the image**, built by the blood
   toolchain (`BLOOD_CPU=generic blood build --release`, now
-  [Blood 0.0.27](../workspace.blood); check the specific image's
+  [Blood 0.0.28](../workspace.blood); check the specific image's
   `blood=` manifest line for its build version), with privileged
   NAS ops through the **scoped guest helper** (`16def86`:
   `hemlin-helper.socket`, `/opt/hemlin/bin/helper`, the `/nfs` +

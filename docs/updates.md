@@ -9,7 +9,7 @@ rollback target. Show that consequence before asking for approval.
 ## ARM64 QEMU drill
 
 Use a private directory on a local filesystem and trusted build inputs.
-Run from the repository root with Blood 0.0.27 installed.
+Run from the repository root with Blood 0.0.28 installed.
 
 ```sh
 blood run tools -- build boot
