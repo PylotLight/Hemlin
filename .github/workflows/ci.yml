@@ -45,6 +45,13 @@ jobs:
           # older and dispatches every verb to the installed compiler.
           blood toolchain install 0.0.28
 
+      - name: Test and cross-build multi-arch Thorn importer
+        working-directory: os/thorn
+        run: |
+          go test -v ./...
+          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/import
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/import
+
       - name: Run the Hemlin matrix
         # Every stage degrades to SKIPPED when a dependency or artifact is
         # missing (no seed image, no built OS images), so the offline half

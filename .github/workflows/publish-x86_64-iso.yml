@@ -78,6 +78,7 @@ jobs:
           name: hemlin-os-${{ steps.meta.outputs.version }}-x86_64-installer
           path: |
             bin/x86_64-installer/${{ steps.meta.outputs.iso }}
+            bin/x86_64-installer/capabilities.json
             bin/x86_64-installer/MANIFEST
             bin/x86_64-installer/SHA256SUMS
           retention-days: 30
@@ -95,6 +96,7 @@ jobs:
           oras push "${ref}:${version}" \
             --artifact-type application/vnd.hemlin.os.iso.v1 \
             "${iso}:application/vnd.efi.iso" \
+            "capabilities.json:application/json" \
             "MANIFEST:text/plain" \
             "SHA256SUMS:text/plain"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]] || [ "${{ inputs.tag_latest }}" = "true" ]; then
@@ -109,4 +111,4 @@ jobs:
         run: |
           tag="v${{ steps.meta.outputs.version }}"
           iso="${{ steps.meta.outputs.iso }}"
-          gh release upload "$tag" "$iso" MANIFEST SHA256SUMS --clobber
+          gh release upload "$tag" "$iso" capabilities.json MANIFEST SHA256SUMS --clobber
