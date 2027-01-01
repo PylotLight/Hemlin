@@ -42,6 +42,36 @@ pub fn home_dir() -> str needs { std.sys.Env } {
     std.sys.Env.var("HOME").unwrap_or("")
 }
 
+// The shared Buildroot / vendored compiler / seed workspace used by the
+// OS-side builds. HEMLIN_BUILD wins; otherwise use the first existing
+// conventional location. The more specific BLOOD_DIR, BUILDROOT and SEED
+// overrides still win at each call site. Keeping the resolution here means
+// the workspace can move without editing every build and CI stage.
+pub fn vendor_root() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let home = home_dir()
+    let fallback = "".clone()
+    for path in ["$home/repos/Vendor/bloodos", "$home/repos/Personal/bloodos", "$home/hemlin-build"] {
+        if std.sys.Fs.exists(path)? { fallback = path.clone(); break }
+    }
+    if fallback.is_empty() { fallback = "$home/repos/Vendor/bloodos" }
+    env_value("BUILD", fallback)
+}
+
+pub fn vendor_compiler(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let root = vendor_root()?
+    "$root/vendor/$name"
+}
+
+pub fn vendor_buildroot() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let root = vendor_root()?
+    "$root/buildroot"
+}
+
+pub fn vendor_seed() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let root = vendor_root()?
+    "$root/sdcard.img.gz"
+}
+
 // The ambient environment plus extra KEY=VALUE pairs. A pair the extras
 // replace wins (the shell-assignment contract of the bash originals):
 // the ambient copy of that key is dropped, never shadowed.

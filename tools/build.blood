@@ -42,13 +42,13 @@ fn print_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 fn split_words(text: str) -> Vec<str> { text.split_whitespace() }
 
-// The vendored Linux ARM64 compiler the guest builds with (build.sh's
-// BLOOD_DIR contract; the pin defaults the way the bash did).
-fn vendored_compiler(default_version: str) -> str needs { std.sys.Env } {
-    let home = home_dir()
+// The vendored Linux ARM64 compiler the guest builds with (BLOOD_DIR wins,
+// then HEMLIN_BUILD, then the conventional shared workspace).
+fn vendored_compiler(default_version: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
-    let vendor = if !flagged.is_empty() { flagged } else { "$home/repos/Vendor/bloodos/vendor/blood-$default_version" }
-    "$vendor/blood"
+    if !flagged.is_empty() { return "$flagged/blood" }
+    let compiler = hemlin.tools.vendor_compiler("blood-$default_version")?
+    "$compiler/blood"
 }
 
 fn pin_from_manifest(path: str, fallback: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -186,13 +186,13 @@ fn platform_for(value: str) -> Option<Platform> {
     .None
 }
 
-// Resolve the platform's vendored toolchain directory (BLOOD_DIR wins).
-fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
-    let home = home_dir()
+// Resolve the platform's vendored toolchain directory (BLOOD_DIR wins,
+// then HEMLIN_BUILD, then the conventional shared workspace).
+fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
     if !flagged.is_empty() { return flagged }
     let suffix = picked.vendor.replace("@V@", version)
-    "$home/repos/Vendor/bloodos/vendor/$suffix"
+    hemlin.tools.vendor_compiler(suffix)?
 }
 
 // Build hemlin-nasd with the vendored Blood compiler inside a container
@@ -213,7 +213,7 @@ pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
     let image = picked.image.clone()
     let artifact_name = picked.artifact.clone()
     let machine = picked.machine.clone()
-    let vendor = vendor_dir(picked, version)
+    let vendor = vendor_dir(picked, version)?
     let compiler = "$vendor/blood"
     if !std.sys.Fs.exists(compiler)? || !std.sys.Fs.exists("$vendor/std-store/sysroot.k2")?
             || !std.sys.Fs.exists("$vendor/share")? {
@@ -536,16 +536,15 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
         std.sys.Stdio.eprintln("Use --target sbc-minimal|cloud-base|nas-full|runtime|bootstrap")
         return 2u8
     }
-    let home = home_dir()
     let flagged = std.sys.Env.var("BUILDROOT").unwrap_or("")
-    let br = if !flagged.is_empty() { flagged } else { "$home/repos/Vendor/bloodos/buildroot" }
+    let br = if !flagged.is_empty() { flagged } else { hemlin.tools.vendor_buildroot()? }
     let makefile = try { hemlin.boot.load("$br/Makefile")? } catch { std.sys.IoError { .. } => return 1u8 }
     if !makefile.lines().contains("export BR2_VERSION := 2026.11") {
         std.sys.Stdio.eprintln("Unexpected Buildroot in $br")
         return 1u8
     }
     let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.30")?
-    let compiler = vendored_compiler(version)
+    let compiler = vendored_compiler(version)?
     if !expect_elf(compiler, "aarch64")? { return 1u8 }
 
     let inputs = input_paths(br)?
@@ -588,7 +587,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
         }
     }
     let vendor = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
-    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Vendor/bloodos/vendor/blood-$version" }
+    let vendor = if !vendor.is_empty() { vendor } else { hemlin.tools.vendor_compiler("blood-$version")? }
     if builder == "docker" { return docker_os(root, target, br, vendor, der, check)? }
     if !guest_pin(root)? { return 1u8 }
     let setup = std.text.concat(GUEST_GUARD, "\n")

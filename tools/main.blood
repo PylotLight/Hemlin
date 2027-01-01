@@ -56,6 +56,7 @@ Environment:
   HEMLIN_SEED / HEMLIN_FIRMWARE  seed image / EDK II firmware overrides
   HEMVM_BIN                  the hemvm binary the ci native-qemu stage uses
   BUILDROOT, BLOOD_DIR, JOBS, PLATFORM, PORT, IMAGES, HEMLIN_CHECKOUT
+  HEMLIN_BUILD            shared Buildroot/compiler/seed workspace root
 "#
 
 fn arg_value(args: Vec<str>, index: u64, flag: str) -> Option<str> {

@@ -30,6 +30,20 @@ fn require(value: bool, message: str) fails { std.sys.IoError } {
     if !value { fail invalid(message) }
 }
 
+// Same shared Buildroot/compiler workspace contract as tools/host.blood,
+// kept local because guestbuilder also runs inside the Fedora guest with
+// no workspace or boot dependency. HEMLIN_BUILD wins; BLOOD_DIR and
+// BUILDROOT still win at their call sites.
+fn vendor_root() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    let fallback = "".clone()
+    for path in ["$home/repos/Vendor/bloodos", "$home/repos/Personal/bloodos", "$home/hemlin-build"] {
+        if std.sys.Fs.exists(path)? { fallback = path.clone(); break }
+    }
+    if fallback.is_empty() { fallback = "$home/repos/Vendor/bloodos" }
+    std.sys.Env.var("HEMLIN_BUILD").unwrap_or(fallback.clone())
+}
+
 fn exit_ok(out: std.sys.Output) -> bool {
     !out.timed_out && out.status == std.sys.Exit.Code { code: 0 }
 }
@@ -451,8 +465,8 @@ pub fn main() -> u8 {
         let target = profile.clone()
 
         try {
-            let home = std.sys.Env.var("HOME").unwrap_or("")
-            let br = std.sys.Env.var("BUILDROOT").unwrap_or("$home/repos/Vendor/bloodos/buildroot")
+            let root = vendor_root()?
+            let br = std.sys.Env.var("BUILDROOT").unwrap_or("$root/buildroot")
             let makefile = load("$br/Makefile")?
             require(makefile.lines().contains("export BR2_VERSION := 2026.11"), "Unexpected Buildroot in $br")?
 
@@ -473,7 +487,7 @@ pub fn main() -> u8 {
             }
             require(!blood.is_empty(), "No toolchain pin in os/reconcile/package.blood")?
 
-            let vendored = std.sys.Env.var("BLOOD_DIR").unwrap_or("$home/repos/Vendor/bloodos/vendor/blood-$blood")
+            let vendored = std.sys.Env.var("BLOOD_DIR").unwrap_or("$root/vendor/blood-$blood")
             let compiler = "$vendored/blood"
             let out = "bin/$profile-build"
             let dest = "bin/$profile"
