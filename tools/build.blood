@@ -128,7 +128,7 @@ pub fn build_cli(root: str) -> u8 needs {
 
 // Build the blood-web portal: the live-data island (freestanding
 // wasm32) and the static site (SSR chrome + hashed assets) under
-// web/portal/. Requires Blood 0.0.28 and lld for the wasm link.
+// web/portal/. Requires Blood 0.0.30 and lld for the wasm link.
 pub fn build_portal(root: str) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
@@ -201,7 +201,7 @@ fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
 pub fn build_nasd(root: str, platform: str, check: bool) -> u8 needs {
     std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio
 } fails { std.sys.IoError, std.Malformed } {
-    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.28")?
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.30")?
     let plat = platform.clone()
     let picked = match platform_for(plat) {
         .Some(value) => value,
@@ -544,7 +544,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
         std.sys.Stdio.eprintln("Unexpected Buildroot in $br")
         return 1u8
     }
-    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.28")?
+    let version = pin_from_manifest("$root/os/reconcile/package.blood", "0.0.30")?
     let compiler = vendored_compiler(version)
     if !expect_elf(compiler, "aarch64")? { return 1u8 }
 

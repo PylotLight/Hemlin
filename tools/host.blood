@@ -77,11 +77,11 @@ pub fn which(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
     std.sys.which(program, .BinaryOnly).unwrap_or("")
 }
 
-// The manifests pin toolchain 0.0.28; brew's launcher may be older.
+// The manifests pin toolchain 0.0.30; brew's launcher may be older.
 pub fn blood_ok() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     if !have("blood") { return false }
     let listed = try { hemlin.boot.capture(["blood", "toolchain", "list"])? } catch { std.sys.IoError { .. } => return false }
-    listed.contains("0.0.28")
+    listed.contains("0.0.30")
 }
 
 // e2fsprogs ships off-PATH on this host; the sbin fallback is the

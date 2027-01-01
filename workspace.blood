@@ -11,5 +11,5 @@ Workspace {
         "web/blood",
         "web/blood/live",
     ]
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
 }

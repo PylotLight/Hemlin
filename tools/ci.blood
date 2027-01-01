@@ -100,20 +100,20 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     // ------------------------------------------------------- blood package legs --
     if name == "blood-cli" {
         if !blood_ok()? || !std.sys.Fs.exists("$root/cli")? {
-            return skip_plan("no blood or toolchain 0.0.28, or no lifecycle CLI here")
+            return skip_plan("no blood or toolchain 0.0.30, or no lifecycle CLI here")
         }
         return plan_of([step(["blood", "test", "hemlin.cli"], "$root/cli"),
             step(["blood", "lint"], "$root/cli"),
             verb(tools, ["build", "cli"])])
     }
     if name == "blood-boot" {
-        if !blood_ok()? { return skip_plan("no blood or toolchain 0.0.28 not installed") }
+        if !blood_ok()? { return skip_plan("no blood or toolchain 0.0.30 not installed") }
         return plan_of([verb(tools, ["build", "boot"]),
             step(["blood", "test", "hemlin.boot", "--skip-tag", "slots", "--skip-tag", "in-hemlin"], "$root/boot"),
             step(["blood", "lint"], "$root/boot")])
     }
     if name == "blood-reconcile" {
-        if !blood_ok()? { return skip_plan("need Blood 0.0.28") }
+        if !blood_ok()? { return skip_plan("need Blood 0.0.30") }
         let build: Vec<str> = ["blood", "build", "--release"]
         for flag in build_release_flags() { build.push(flag.clone()) }
         build.push("-o")
@@ -124,7 +124,7 @@ fn stage_plan(name: str, ctx: Context) -> Plan needs {
     }
     if name == "blood-nasd" {
         if !blood_ok()? || !std.sys.Fs.exists("$root/nasd")? {
-            return skip_plan("no blood or toolchain 0.0.28, or no daemon package here")
+            return skip_plan("no blood or toolchain 0.0.30, or no daemon package here")
         }
         let build: Vec<str> = ["blood", "build", "--release"]
         for flag in build_release_flags() { build.push(flag.clone()) }
@@ -336,7 +336,7 @@ fn stage_plan_gated(name: str, ctx: Context) -> Plan needs {
         "native-vm", "native-qemu", "hemlin-in-hemlin"]
     let gated_hit = false
     for entry in gated { if entry == name { gated_hit = true } }
-    if gated_hit && !blood_ok()? { return skip_plan("need Blood 0.0.28") }
+    if gated_hit && !blood_ok()? { return skip_plan("need Blood 0.0.30") }
     stage_plan(name, ctx)?
 }
 
