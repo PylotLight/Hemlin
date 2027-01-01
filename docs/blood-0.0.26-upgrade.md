@@ -24,7 +24,7 @@ release's `SHA256SUMS.txt`:
 | `api-diff.txt` | `18cadcf90bf281d384d3d525e2fe5a5cbe29308ec6c487a2bd3aa9a9fef6b2ae` |
 
 Both Linux archives also passed `sha256sum -c` in Fedora. The vendor
-directories under `~/repos/Personal/bloodos/vendor` are `blood-0.0.26`
+directories under `~/repos/Vendor/bloodos/vendor` are `blood-0.0.26`
 and `blood-0.0.26-x86_64` on both machines. The staged ARM64 compiler
 in `~/hemlin-build/compiler` reports `#be87d287`; macOS reports
 `#26b18274`. Both report store vintage `#33f2e756`.

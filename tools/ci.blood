@@ -351,7 +351,7 @@ pub fn ci(root: str, strict: bool, only: Vec<str>) -> u8 needs {
 } fails { std.sys.IoError, std.Malformed } {
     let tools = if root == "." { "tools" } else if root == ".." { "." } else { "$root/tools" }
     let home = home_dir()
-    let seed = env_value("SEED", "$home/repos/Personal/bloodos/sdcard.img.gz")
+    let seed = env_value("SEED", "$home/repos/Vendor/bloodos/sdcard.img.gz")
     let firmware = env_value("FIRMWARE", "/opt/homebrew/share/qemu/edk2-aarch64-code.fd")
     let archive = env_value("GUESTAGENT", "/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz")
     let version = project_version(root)?

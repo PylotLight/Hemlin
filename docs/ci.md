@@ -44,7 +44,7 @@ Set `HEMLIN_GUESTAGENT` to override the pinned agent archive path
 (`/opt/homebrew/share/lima/lima-guestagent.Linux-aarch64.gz`).
 Other overrides include `HEMLIN_SEED` (the bloodos `sdcard.img.gz`
 for the seed boot tests, default
-`~/repos/Personal/bloodos/sdcard.img.gz`) and `HEMLIN_FIRMWARE` (EDK II
+`~/repos/Vendor/bloodos/sdcard.img.gz`) and `HEMLIN_FIRMWARE` (EDK II
 aarch64 firmware for the EFI test, default
 `/opt/homebrew/share/qemu/edk2-aarch64-code.fd`). These resolve through
 the tools' env policy (`tools/host.blood`'s `env_value`), so `HEMLIN_*`

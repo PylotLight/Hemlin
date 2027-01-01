@@ -22,7 +22,7 @@ Two halves already exist, neither is a NAS yet:
 
 | Piece | Where | What it proves |
 |---|---|---|
-| **Blood OS (panel appliance)** | `~/repos/Personal/bloodos/` (own repo; `buildroot/` is gitignored inside it) | Buildroot 2026.11, kernel 6.18.70, glibc (Blood needs glibc, not musl), Mesa/Panfrost + Cage, **BusyBox init** (`BR2_INIT_BUSYBOX`), A/B GPT (`boot` FAT32 + `rootfs_a/b` 700M + `data`), `wallfish-os-update` (inactive slot only) + `wallfish-app-update` (atomic flip + 6s rollback), zero baked-in creds + `/onboard`, **96 MB RAM used after boot** on the Radxa ZERO 3W. Defconfig: `bloodos_radxa_zero3w_defconfig` (98 lines). |
+| **Blood OS (panel appliance)** | `~/repos/Vendor/bloodos/` (own repo; `buildroot/` is gitignored inside it) | Buildroot 2026.11, kernel 6.18.70, glibc (Blood needs glibc, not musl), Mesa/Panfrost + Cage, **BusyBox init** (`BR2_INIT_BUSYBOX`), A/B GPT (`boot` FAT32 + `rootfs_a/b` 700M + `data`), `wallfish-os-update` (inactive slot only) + `wallfish-app-update` (atomic flip + 6s rollback), zero baked-in creds + `/onboard`, **96 MB RAM used after boot** on the Radxa ZERO 3W. Defconfig: `bloodos_radxa_zero3w_defconfig` (98 lines). |
 | **Blood services** | this repo `native/server/` (~153 KB) + `native/panel/` (~217 KB) | The pattern that matters: `main.blood` is a ~20-line orchestrator over a **C host FFI** (`extern service ServerHost` → `wf_srv_start/tick/stop`). Blood owns state/API; C does the hard system work. Already running in production on k3s (`deploy/k8s/base.yaml`: Blood server + Mosquitto, 1 Gi PVC). |
 
 Gaps vs a NAS: ARM64/RK3566 only (no x86_64 defconfig, no SATA/NVMe-tuned

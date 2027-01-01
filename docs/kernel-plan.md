@@ -42,7 +42,7 @@ it is a reference/build guest, not the product. Colima's guest
 ## 2. Per-target matrix
 
 Facts checked 2026-12-27 against kernel.org, the vendored Buildroot 2026.11
-tree (`~/repos/Personal/bloodos/buildroot`) and the running guest.
+tree (`~/repos/Vendor/bloodos/buildroot`) and the running guest.
 
 | Target (fleet profile) | Kernel today | Latest available | Recommended | Action |
 |---|---|---|---|---|
@@ -118,7 +118,7 @@ Verdict per candidate:
 
 ## 5. What Buildroot 2026.11 offers
 
-The vendored tree (`~/repos/Personal/bloodos/buildroot`, `BR2_VERSION :=
+The vendored tree (`~/repos/Vendor/bloodos/buildroot`, `BR2_VERSION :=
 2026.11`) `linux/Config.in` kernel choices:
 
 | Choice | Version | Note |
@@ -227,7 +227,7 @@ From the t3os README note (checked 2026-12-25, forwarded this shift):
   (HEMLIN_BOOT_OK). Its EFI and daemon overlay runs need the daemon+web
   payload, so those ran against the final image below.
 - **dl cache warmed** (gitignored, sha256-verified): `linux-6.18.71.tar.xz`
-  and `linux-7.3.11.tar.xz` in `~/repos/Personal/bloodos/buildroot/dl/linux`.
+  and `linux-7.3.11.tar.xz` in `~/repos/Vendor/bloodos/buildroot/dl/linux`.
 - **7.3.11 bump (commit `3b98754`)** — the same six files;
   `scripts/build-os.sh --with-daemon` rebuilt clean: zero warnings,
   Buildroot's config fixups absorbed the 6.18→7.3 drift.

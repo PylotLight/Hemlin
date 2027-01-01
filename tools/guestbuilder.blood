@@ -452,7 +452,7 @@ pub fn main() -> u8 {
 
         try {
             let home = std.sys.Env.var("HOME").unwrap_or("")
-            let br = std.sys.Env.var("BUILDROOT").unwrap_or("$home/repos/Personal/bloodos/buildroot")
+            let br = std.sys.Env.var("BUILDROOT").unwrap_or("$home/repos/Vendor/bloodos/buildroot")
             let makefile = load("$br/Makefile")?
             require(makefile.lines().contains("export BR2_VERSION := 2026.11"), "Unexpected Buildroot in $br")?
 
@@ -473,7 +473,7 @@ pub fn main() -> u8 {
             }
             require(!blood.is_empty(), "No toolchain pin in os/reconcile/package.blood")?
 
-            let vendored = std.sys.Env.var("BLOOD_DIR").unwrap_or("$home/repos/Personal/bloodos/vendor/blood-$blood")
+            let vendored = std.sys.Env.var("BLOOD_DIR").unwrap_or("$home/repos/Vendor/bloodos/vendor/blood-$blood")
             let compiler = "$vendored/blood"
             let out = "bin/$profile-build"
             let dest = "bin/$profile"

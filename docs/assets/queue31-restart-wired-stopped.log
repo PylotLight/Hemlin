@@ -1,6 +1,6 @@
 time="2026-12-28T08:43:03+11:00" level=info msg="`vm/lima.yaml`: OK"
 /opt/homebrew/bin/docker
-/Users/lochy/repos/Personal/bloodos/vendor/blood-0.0.25/blood: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=4616570aeab5215a5c3e8dfa89b77aab2e63256c, stripped
+/Users/lochy/repos/Vendor/bloodos/vendor/blood-0.0.25/blood: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=4616570aeab5215a5c3e8dfa89b77aab2e63256c, stripped
 Inputs ready for hemlin-build:fedora45-arm64
 std-store/sysroot.k2
 time="2026-12-28T08:43:04+11:00" level=info msg="Using the existing instance `hemlin`"
@@ -171,7 +171,7 @@ tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.proven
 tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
 tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
 ok: built hemlin.nasd.main -> /var/tmp/hemlin-build.ZvOH7Af2/hemlin-nasd
-/Users/lochy/repos/Personal/bloodos/vendor/blood-0.0.25/blood: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=4616570aeab5215a5c3e8dfa89b77aab2e63256c, stripped
+/Users/lochy/repos/Vendor/bloodos/vendor/blood-0.0.25/blood: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=4616570aeab5215a5c3e8dfa89b77aab2e63256c, stripped
 Inputs ready for hemlin-build:fedora45-arm64
 bin/.hemlin-nasd.QhcWObbX: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, stripped
 Built bin/hemlin-nasd in the Hemlin guest

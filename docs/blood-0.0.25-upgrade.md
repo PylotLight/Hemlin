@@ -40,11 +40,11 @@ experimental in 0.x; the signatures are not consumed here).
 Each Linux archive was extracted twice — once into the vendor tree, once
 into a scratch directory — and `diff -r` confirmed every file in the
 vendor tree matches its archive, the same check the 0.0.24 note
-records. The vendor trees live under `~/repos/Personal/bloodos/vendor`
+records. The vendor trees live under `~/repos/Vendor/bloodos/vendor`
 (`blood-0.0.25`, `blood-0.0.25-x86_64`), with the release's
 `SHA256SUMS.txt`/`UPGRADE.md`/`api-diff.txt` copied alongside for
 provenance, and the Fedora guest keeps its own copy under its
-`~/repos/Personal/bloodos/vendor`.
+`~/repos/Vendor/bloodos/vendor`.
 
 `blood toolchain install 0.0.25` installed the macos-arm64 toolchain
 under `~/.blood/toolchains/v0.0.25`; its `blood` binary is
@@ -155,7 +155,7 @@ in `c1dffbd`. Homebrew still provides the 0.0.19 launcher. Install
 
 Both Linux archives matched the release's `SHA256SUMS.txt`. Every regular
 file in each extracted toolchain matched its archive. The vendor trees
-live under `~/repos/Personal/bloodos/vendor`, outside this repository.
+live under `~/repos/Vendor/bloodos/vendor`, outside this repository.
 
 | Target | Vendor directory | Archive SHA-256 |
 | --- | --- | --- |

@@ -23,7 +23,7 @@ upgrade checklist, kept current on every upgrade.
   ours is exactly 0.0.23, and the in-container/in-guest compilers are 0.0.23
   too, so dispatch resolves to *run in place* everywhere.
 - **Vendored toolchains.** `blood-0.0.23` (linux-arm64) and
-  `blood-0.0.23-x86_64` extracted into `~/repos/Personal/bloodos/vendor`
+  `blood-0.0.23-x86_64` extracted into `~/repos/Vendor/bloodos/vendor`
   following the existing pattern (tarball + `UPGRADE.md` + `SHA256SUMS.txt`
   kept beside the ARM64 tree; checksums verified against the release
   `SHA256SUMS.txt`). `scripts/build.sh` and `scripts/build-in-guest.sh`

@@ -98,7 +98,7 @@ Everything on the latest Blood (v0.0.23, released Dec 25, commit `f3fc22c`,
 [release notes](https://github.com/anomalyco/blood/releases/tag/v0.0.23)).
 Current state: brew `blood` = **0.0.19**; vendored toolchains
 `blood-0.0.19`/`blood-0.0.21`/`blood-0.0.21-x86_64` under
-`~/repos/Personal/bloodos/vendor`; docs/scripts reference 0.0.19/0.0.21
+`~/repos/Vendor/bloodos/vendor`; docs/scripts reference 0.0.19/0.0.21
 (README, nasd/package.blood, build.sh, build-in-guest.sh, Dockerfile.build,
 report/fleet/blood-nas-os docs).
 
@@ -106,7 +106,7 @@ report/fleet/blood-nas-os docs).
    assets (macos-arm64 + linux-arm64 + linux-x86_64 tarballs, UPGRADE.md,
    api-diff.txt from the v0.0.23 tag).
 2. **Vendor** `blood-0.0.23` (+ `blood-0.0.23-x86_64`) into
-   `~/repos/Personal/bloodos/vendor` following the existing pattern.
+   `~/repos/Vendor/bloodos/vendor` following the existing pattern.
 3. **Update pins/refs**: manifest pins (OLDEST_CHECKOUT_PIN is now 0.0.23 —
    raise older pins or set BLOOD_TOOLCHAIN), scripts/build.sh,
    scripts/build-in-guest.sh, scripts/Dockerfile.build (BLOOD_DIR/vendor),
@@ -243,7 +243,7 @@ Surffish uses.
 
 - Investigate first: `~/repos/Personal/Surffish` (Native Blood + WebKit
   macOS app; read its AGENTS.md, docs/, poc/fishkit resources) and Blood's
-  UI/graphics capabilities (blood docs; `~/repos/Personal/bloodos`).
+  UI/graphics capabilities (blood docs; `~/repos/Vendor/bloodos`).
 - Decide: native Blood-rendered UI vs WebKit shell vs refined static
   portal — with effort/risk; write `docs/ui-plan.md`.
 - Implement the chosen path for the core screens: inventory, disks, jobs,

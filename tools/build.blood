@@ -47,7 +47,7 @@ fn split_words(text: str) -> Vec<str> { text.split_whitespace() }
 fn vendored_compiler(default_version: str) -> str needs { std.sys.Env } {
     let home = home_dir()
     let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
-    let vendor = if !flagged.is_empty() { flagged } else { "$home/repos/Personal/bloodos/vendor/blood-$default_version" }
+    let vendor = if !flagged.is_empty() { flagged } else { "$home/repos/Vendor/bloodos/vendor/blood-$default_version" }
     "$vendor/blood"
 }
 
@@ -192,7 +192,7 @@ fn vendor_dir(picked: Platform, version: str) -> str needs { std.sys.Env } {
     let flagged = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
     if !flagged.is_empty() { return flagged }
     let suffix = picked.vendor.replace("@V@", version)
-    "$home/repos/Personal/bloodos/vendor/$suffix"
+    "$home/repos/Vendor/bloodos/vendor/$suffix"
 }
 
 // Build hemlin-nasd with the vendored Blood compiler inside a container
@@ -538,7 +538,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
     }
     let home = home_dir()
     let flagged = std.sys.Env.var("BUILDROOT").unwrap_or("")
-    let br = if !flagged.is_empty() { flagged } else { "$home/repos/Personal/bloodos/buildroot" }
+    let br = if !flagged.is_empty() { flagged } else { "$home/repos/Vendor/bloodos/buildroot" }
     let makefile = try { hemlin.boot.load("$br/Makefile")? } catch { std.sys.IoError { .. } => return 1u8 }
     if !makefile.lines().contains("export BR2_VERSION := 2026.11") {
         std.sys.Stdio.eprintln("Unexpected Buildroot in $br")
@@ -588,7 +588,7 @@ pub fn build_os(root: str, target: str, check: bool, builder: str) -> u8 needs {
         }
     }
     let vendor = std.sys.Env.var("BLOOD_DIR").unwrap_or("")
-    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Personal/bloodos/vendor/blood-$version" }
+    let vendor = if !vendor.is_empty() { vendor } else { "$home/repos/Vendor/bloodos/vendor/blood-$version" }
     if builder == "docker" { return docker_os(root, target, br, vendor, der, check)? }
     if !guest_pin(root)? { return 1u8 }
     let setup = std.text.concat(GUEST_GUARD, "\n")
